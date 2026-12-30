@@ -213,3 +213,16 @@ test('forget last positions preserves visible contacts, noise, hostility and clo
  assert.equal(next.tick,m.tick);assert.equal(next.hostile,true);assert.equal(next.alerted,m.alerted);assert.equal(next.noise,m.noise);assert.equal(memoryView(next,['other']).lost.length,0);
  assert.equal(m.records.length,2);
 });
+
+test('locked search falls back to regular RPG route only if assigned; memory is unchanged',async()=>{
+ const {limitBehavior,domainCapabilities}=await import('../scripts/development.mjs');
+ let m=observeMemory(emptyMemory(),[pc],{alarmTrigger:'aggression'});
+ m=observeMemory(m,[],{advance:true,alarmTrigger:'aggression'});
+ const view=memoryView(m),saved=JSON.stringify(m),behavior={mode:'search'};
+ const base=domainCapabilities({strategy:0,adaptation:0});
+ assert.deepEqual(limitBehavior(behavior,base,view,{assigned:1}).mode,'patrol');
+ assert.equal(limitBehavior(behavior,base,view,{assigned:1}).resumePatrol,true);
+ assert.equal(limitBehavior(behavior,base,view,{assigned:0}).mode,null);
+ assert.equal(limitBehavior(behavior,domainCapabilities({adaptation:2}),view,{assigned:1}).mode,'search');
+ assert.equal(JSON.stringify(m),saved);
+});

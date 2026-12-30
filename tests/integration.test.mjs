@@ -586,7 +586,7 @@ test('GM development domains restrict automatic behavior while retaining manual 
  await api.setProfile('cover');assert.ok(api.plan(2,true).every(p=>p.mode==='cover'));
  await api.setProfile('auto');await api.setDevelopmentStat('adaptation',1);assert.ok(api.plan(2,true).every(p=>p.mode==='cover'));
  stealth.document.hidden=true;await api.observe();
- assert.deepEqual(api.plan(2,true),[]);
+ assert.ok(api.plan(2,true).length&&api.plan(2,true).every(p=>p.mode==='patrol'));
  await api.setDevelopmentStat('adaptation',2);assert.ok(api.plan(2,true).some(p=>p.mode==='search'));
  await api.setDevelopmentStat('adaptation',3);
 });
@@ -666,4 +666,37 @@ test('GM session clear last positions preserves unrelated RPG settings and curre
  assert.equal(scene.getFlag('cpr-horde-controller','alertOverride'),3);
  assert.equal(JSON.stringify(game.settings.get('cpr-horde-controller','developmentStats')),stats);
  assert.equal(JSON.stringify(game.settings.get('cpr-horde-controller','alertNetworks')),net);
+});
+
+test('full initial RPG session: patrol, one fictional event, actual contact, lost contact, return to patrol',async()=>{
+ const stealth=tokens.find(t=>t.id==='stealth');
+ for(const t of tokens.filter(t=>t!==a&&t!==b)){t.document.x=1100;t.document.y=1100;t.document.hidden=true;}
+ a.document.x=100;a.document.y=100;b.document.x=100;b.document.y=600;b.document.hidden=false;
+ for(const t of [a,b]){t.actor.system.stats={move:{value:2}};t.document.sight.enabled=true;t.document.sight.range=null;}
+ scene.walls.splice(0);canvas.tiles={placeables:[],controlled:[]};canvas.regions={placeables:[],controlled:[]};
+ game.users=[{isGM:false,character:{id:'stealth'}}];game.user.targets.clear();
+ await game.settings.set('cpr-horde-controller','alarmTrigger','aggression');
+ await game.settings.set('cpr-horde-controller','patrolStrategy','ordered');
+ await game.settings.set('cpr-horde-controller','pointTolerance',0);
+ await api.setAlertGroup(false);await api.resetMemory();await api.setAlertOverride(null);await api.setProfile('auto');
+ await api.setDevelopmentStat('strategy',0);await api.setDevelopmentStat('adaptation',0);
+ const left=token('scenario-left',500,100),right=token('scenario-right',500,600);
+ for(const t of [left,right])Object.assign(t.document,{width:100,height:100,rotation:0});
+ canvas.tiles.placeables=[left,right];canvas.tiles.controlled=[left];await api.markPatrolPoints('Scenario A',1,3);
+ canvas.tiles.controlled=[right];await api.markPatrolPoints('Scenario B',1,3);
+ canvas.tokens.controlled=[a];await api.assignPatrol('Scenario A');
+ canvas.tokens.controlled=[b];await api.assignPatrol('Scenario B');
+ const normal=await api.stepAres(2,true);assert.ok(normal.length===2&&normal.every(p=>p.mode==='patrol'&&p.path.length>0));
+ await api.apply();
+ await api.reportNoise({x:350,y:350},8);
+ const event=await api.stepAres(2,true);assert.equal(event.filter(p=>p.noise).length,1);assert.equal(event.filter(p=>p.mode==='patrol').length,1);
+ await api.apply();await api.clearNoise();
+ stealth.document.hidden=false;stealth.document.x=700;stealth.document.y=100;
+ const contact=await api.stepAres(2,true);assert.ok(contact.some(p=>p.investigate));assert.ok(contact.every(p=>!p.adjacent));assert.equal(scene.getFlag('cpr-horde-controller','memory').hostile,false);
+ stealth.document.hidden=true;stealth.document.x=1100;stealth.document.y=1100;
+ const lost=await api.stepAres(2,true);assert.ok(lost.length&&lost.every(p=>p.mode==='patrol'));
+ assert.equal(scene.getFlag('cpr-horde-controller','memory').records.find(r=>r.id==='stealth').x,700);
+ await api.apply();
+ await api.clearLastPositions();assert.ok(!scene.getFlag('cpr-horde-controller','memory').records.some(r=>r.id==='stealth'));
+ const calm=await api.stepAres(2,true);assert.ok(calm.length&&calm.every(p=>p.mode==='patrol'));
 });

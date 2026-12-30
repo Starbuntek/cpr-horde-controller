@@ -13,7 +13,7 @@ export function developmentCapabilities(value){
     network:level>=4
   };
 }
-export function limitBehavior(behavior,value,view=null){
+export function limitBehavior(behavior,value,view=null,{assigned=0}={}){
   const c=value&&typeof value==='object'?value:developmentCapabilities(value);
   const mode=behavior.mode;
   if((mode==='cover'&&!c.cover)||(mode==='retreat'&&!c.retreat)||(mode==='charge'&&!c.charge))
@@ -21,6 +21,10 @@ export function limitBehavior(behavior,value,view=null){
   if(mode==='guardpatrol'&&!c.guards&&c.patrol)return {mode:'patrol',message:'Podstawowy patrol — zaawansowane pilnowanie punktów wymaga Strategii 3.'};
   if(mode==='search'&&!c.search&&c.noise&&view?.noise)
     return {mode:'noise',message:'Podstawowa dywersja - poszukiwanie zapamiętanej pozycji wymaga Adaptacji 2.'};
+  // Na początkowym poziomie NPC nie poznaje pozycji ukrytej postaci.
+  // Jeśli nie ma jeszcze wyuczonego poszukiwania, wraca do istniejącej trasy.
+  if(mode==='search'&&!c.search&&c.patrol&&view&&assigned>0)
+    return {mode:'patrol',resumePatrol:true,message:'Utracono kontakt. Kontynuuj zwykły patrol; poszukiwanie wymaga Adaptacji 2.'};
   if((mode==='patrol'&&!c.patrol)||(mode==='guardpatrol'&&!c.guards)||(mode==='noise'&&!c.noise)||(mode==='search'&&!c.search))
     return {mode:null,message:c.name+' — brak odblokowanego zachowania po utracie kontaktu. MG decyduje o ruchu.'};
   return behavior;

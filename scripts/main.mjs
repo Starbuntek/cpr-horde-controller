@@ -162,10 +162,13 @@ const memoryEnabled=()=>game.settings.get(ID,'memoryEnabled')===true;
 const memoryTTL=()=>Math.max(1,Math.min(20,Number(game.settings.get(ID,'memoryTTL'))||3));
 const currentMemory=()=>canvas.scene.getFlag?.(ID,'memory')??emptyMemory();
 const memoryViewFor=state=>memoryView(currentMemory(),memoryEnabled()&&visionEnabled()?state.visible.map(t=>t.id):[],memoryTTL());
-const behaviorFor=(state=visionState(),routes=patrolRoutes())=>limitBehavior(networkBehavior({
-  view:memoryViewFor(state),shared:visionEnabled(),memory:memoryEnabled(),eyes:state.enabled,errors:state.errors.length,alarmResponse:alarmResponse(),alarmTrigger:alarmTrigger(),override:alertOverride(),
-  assigned:horde().filter(t=>regularRoutes(routes).has(t.document.getFlag(ID,'patrolRoute'))).length
-},sharedLevel()),development(),memoryViewFor(state));
+const behaviorFor=(state=visionState(),routes=patrolRoutes())=>{
+  const regular=regularRoutes(routes),view=memoryViewFor(state);
+  const assigned=horde().filter(t=>regular.has(t.document.getFlag(ID,'patrolRoute'))).length;
+  return limitBehavior(networkBehavior({
+    view,shared:visionEnabled(),memory:memoryEnabled(),eyes:state.enabled,errors:state.errors.length,alarmResponse:alarmResponse(),alarmTrigger:alarmTrigger(),override:alertOverride(),assigned
+  },sharedLevel()),development(),view,{assigned});
+};
 // Zapisujemy tylko zmianę obserwacji na aktualnej scenie. Nigdy przy wyłączonej wspólnej wizji.
 function observe({advance=false,checked=[],roomStart=[],roomVisited=[],roomDone=[],inspectionVisited=[],hostility=null,noiseEvent=undefined,noiseChecked=false,noiseResponder=null}={}){
   const scene=canvas.scene;
@@ -556,7 +559,7 @@ function plan(budget, autoMove = false) {
   if(patrolling){
     if(!visionEnabled())throw new Error('Patrol wymaga wspólnego wzroku.');
     if(marked.length&&!forcedCalm)throw new Error('Wykryto cel — patrol zatrzymany.');
-    if(!forcedCalm&&memoryEnabled()&&memoryViewFor(state).lost.length)throw new Error('Trwa poszukiwanie — wybierz profil Poszukiwanie.');
+    if(!forcedCalm&&!behavior?.resumePatrol&&memoryEnabled()&&memoryViewFor(state).lost.length)throw new Error('Trwa poszukiwanie — wybierz profil Poszukiwanie.');
     if(!guarding&&(!routes.size||!mobs.some(t=>routes.has(t.document.getFlag(ID,'patrolRoute')))))throw new Error('Oznacz punkty trasy i przypisz do niej NPC.');
   }
   const lost=searching&&memoryEnabled()&&visionEnabled()?memoryViewFor(state).lost:[];

@@ -258,3 +258,6 @@ Spójniejsza paleta, mocniej wyróżniony aktywny stan alarmu, duże pola rozwoj
 
 ### 0.3.29 – Wyczyść ostatnie pozycje
 W zakładce Sesja znajduje się osobny przycisk usuwający pozycje utraconych kontaktów oraz ich wcześniejsze sygnały na bieżącej scenie. Aktualnie widoczne postacie są nadal wykrywane. Nie czyści dywersji, wrogości, ręcznego poziomu alarmu, alarmu sieci ani rozwoju Aresa. Pełny reset pamięci nadal znajduje się w Debug.
+
+### 0.3.30 – Ciągłość podstawowego zachowania
+Jeśli Ares nie odblokował jeszcze poszukiwania (Adaptacja 0–1) i utracił kontakt, NPC z wyznaczoną rutynową trasą wracają do zwykłego patrolu zamiast bezczynnie czekać na wygaśnięcie pamięci. Zgłoszona dywersja jest nadal obsługiwana, a pamięć ostatniej pozycji nie jest kasowana. Adaptacja 2 nadal odblokowuje poszukiwanie. Test przechodzi pełny cykl fikcyjnej sceny od patrolu przez sygnał i kontakt po jego utratę.
