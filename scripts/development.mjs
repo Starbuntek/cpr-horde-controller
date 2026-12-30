@@ -18,6 +18,7 @@ export function limitBehavior(behavior,value){
   const mode=behavior.mode;
   if((mode==='cover'&&!c.cover)||(mode==='retreat'&&!c.retreat)||(mode==='charge'&&!c.charge))
     return {mode:'rush',message:c.name+' — ta reakcja jeszcze niedostępna; Ares używa podstawowego ruchu wręcz.'};
+  if(mode==='guardpatrol'&&!c.guards&&c.patrol)return {mode:'patrol',message:'Podstawowy patrol — zaawansowane pilnowanie punktów wymaga Strategii 3.'};
   if((mode==='patrol'&&!c.patrol)||(mode==='guardpatrol'&&!c.guards)||(mode==='noise'&&!c.noise)||(mode==='search'&&!c.search))
     return {mode:null,message:c.name+' — brak odblokowanego zachowania po utracie kontaktu. MG decyduje o ruchu.'};
   return behavior;
@@ -35,7 +36,7 @@ export function normalizeDomains(raw={}){
 export function domainCapabilities(raw){
   const stats=normalizeDomains(raw),s=stats.strategy,t=stats.technology,a=stats.adaptation;
   return {mode:'domains',name:'Dziedziny',stats,
-    formation:s>=1,patrol:s>=2,noise:s>=2,guards:s>=3,analysis:s>=4,
+    formation:true,patrol:true,noise:true,adaptivePatrol:s>=1,fastResponse:s>=2,guards:s>=3,analysis:s>=4,
     cover:a>=1,retreat:a>=2,search:a>=2,charge:a>=3,
     cameras:t>=2,network:t>=5
   };

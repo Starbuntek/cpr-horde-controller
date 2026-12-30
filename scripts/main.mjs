@@ -586,14 +586,14 @@ function plan(budget, autoMove = false) {
   const roomGoal=searching&&!noiseMode&&!investigating&&!marked.length&&!lost.some(r=>!r.checked)?lost.find(r=>r.roomSearch):null;
   const roomPlan=roomGoal?planRoomSearch({members,goal:roomGoal,zones:searchZones,searchPoints,walls:canvas.scene.walls,obstacles:searchObstacles,step,bounds,budget,canStep:collision,doorStates:{normal:CONST.WALL_DOOR_TYPES?.DOOR??1,closed:CONST.WALL_DOOR_STATES?.CLOSED??0,open:CONST.WALL_DOOR_STATES?.OPEN??1},allowDoorOpen:doorPolicy()==='open',tolerance:pointTolerance()}):null;
   const contactPlan=investigating?planContactInvestigation({members,goals:marked.map(t=>({...rect(t),elevation:t.document.elevation??0,inspected:currentMemory().records.find(r=>r.id===t.id)?.inspected??[]})),zones:searchZones,searchPoints,walls:canvas.scene.walls,obstacles:searchObstacles,step,bounds,budget,canStep:collision,canContact,missing:auto&&!caps.analysis?0:Math.max(0,expectedCount(state)-marked.length),radius:Number(game.settings.get(ID,'riskRadius'))||12,doorStates:{normal:CONST.WALL_DOOR_TYPES?.DOOR??1,closed:CONST.WALL_DOOR_STATES?.CLOSED??0,open:CONST.WALL_DOOR_STATES?.OPEN??1},allowDoorOpen:doorPolicy()==='open',tolerance:pointTolerance()}):null;
-  const adapting=(patrolling||noiseMode)&&adaptivePatrol();
+  const adapting=(patrolling||noiseMode)&&adaptivePatrol()&&(!auto||caps.adaptivePatrol);
   const patrolPlanner=adapting?planAdaptivePatrol:planPatrol;
   const noise=noiseMode?memoryViewFor(state).noise:null;
-  const keepers=noiseMode?protectedPatrolIds(members,routes,step,pointTolerance()):new Set();
+  const keepers=noiseMode&&caps.guards?protectedPatrolIds(members,routes,step,pointTolerance()):new Set();
   // Jeśli nikt nie zastępuje patrolu ważnego punktu, nie odrywamy go.
   // Nie zmieniamy przydziału przy kolejnych krokach już rozpoczętej dywersji.
   const noiseCandidates=members.filter(t=>!keepers.has(t.id)||t.id===noise?.responder);
-  const noiseTasks=noiseMode?planNoise({members:noiseCandidates,noise,obstacles:searchObstacles,step,budget,bounds,canStep:collision,canContact}):[];
+  const noiseTasks=noiseMode?planNoise({members:noiseCandidates,noise,obstacles:searchObstacles,step,budget,bounds,canStep:collision,canContact,prioritizeMove:caps.fastResponse}):[];
   // Sygnał w grze zajmuje tylko jednostkę wyznaczoną do sprawdzenia.
   // Pozostali NPC zachowują własne trasy i kursory.
   const noiseIds=new Set(noiseTasks.map(p=>p.id));

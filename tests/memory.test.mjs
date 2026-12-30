@@ -173,9 +173,9 @@ test('independent development domains start at the requested values and affect d
  assert.deepEqual(defaultDomains(),{strategy:0,technology:5,adaptation:0,behaviorism:0});
  const initial=domainCapabilities(defaultDomains());
  assert.equal(initial.cameras,true);assert.equal(initial.network,true);
- assert.equal(initial.formation,false);assert.equal(initial.cover,false);assert.equal(initial.search,false);
+ assert.equal(initial.formation,true);assert.equal(initial.patrol,true);assert.equal(initial.noise,true);assert.equal(initial.adaptivePatrol,false);assert.equal(initial.fastResponse,false);assert.equal(initial.cover,false);assert.equal(initial.search,false);
  const learned=domainCapabilities({strategy:2,technology:0,adaptation:2,behaviorism:0});
- assert.equal(learned.patrol,true);assert.equal(learned.cover,true);assert.equal(learned.search,true);
+ assert.equal(learned.patrol,true);assert.equal(learned.adaptivePatrol,true);assert.equal(learned.fastResponse,true);assert.equal(learned.cover,true);assert.equal(learned.search,true);
  assert.equal(learned.network,false);assert.equal(learned.guards,false);
  const social=domainCapabilities({...learned.stats,behaviorism:10});
  assert.equal(social.patrol,learned.patrol);assert.equal(social.cover,learned.cover);assert.equal(social.search,learned.search);

@@ -606,3 +606,20 @@ test('separate development tab and independent domains preserve memory and only 
  assert.equal(JSON.stringify(scene.getFlag('cpr-horde-controller','memory')),saved);
  assert.equal(game.settings.get('cpr-horde-controller','developmentStats').behaviorism,10);
 });
+
+
+test('Strategy zero allows a routine patrol and one basic fictional event check',async()=>{
+ const stealth=tokens.find(t=>t.id==='stealth');stealth.document.hidden=true;
+ for(const t of tokens.filter(t=>t!==a&&t!==b)){t.document.x=1100;t.document.y=1100;t.document.hidden=true;}
+ a.document.x=100;a.document.y=100;b.document.x=100;b.document.y=600;b.document.hidden=false;
+ for(const t of [a,b]){t.actor.system.stats={move:{value:2}};t.document.sight.enabled=true;t.document.sight.range=null;}
+ await api.setDevelopmentStat('strategy',0);await api.setDevelopmentStat('adaptation',0);
+ await api.resetMemory();await api.setProfile('auto');game.users=[{isGM:false,character:{id:'stealth'}}];game.user.targets.clear();
+ const waypoint=token('basic-patrol',400,600);Object.assign(waypoint.document,{width:100,height:100,rotation:0});
+ canvas.tiles={placeables:[waypoint],controlled:[waypoint]};await api.markPatrolPoints('Baseline',1,5);
+ canvas.tokens.controlled=[b];await api.assignPatrol('Baseline');await game.settings.set('cpr-horde-controller','patrolStrategy','adaptive');
+ const calm=await api.stepAres(2,true);assert.ok(calm.some(p=>p.id==='b'&&p.mode==='patrol'&&!p.adaptive));
+ await api.reportNoise({x:350,y:150},8);
+ const tasks=await api.stepAres(2,true);
+ assert.ok(tasks.some(p=>p.noise));assert.ok(tasks.some(p=>p.mode==='patrol'));
+});

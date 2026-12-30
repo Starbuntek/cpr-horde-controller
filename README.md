@@ -239,3 +239,7 @@ Początkowe progi gry: Strategia 1–4 stopniowo udostępnia koordynację, patro
 ### Jedyny model rozwoju: dziedziny (0.3.23)
 
 Usunięto przełącznik i dotychczasowe liniowe etapy z zakładki Rozwój. Cztery niezależne dziedziny są jedynym aktywnym modelem; zachowują zapisane wartości i nie wymagają dodatkowej aktywacji. Ręczne profile MG, rzeczywiste wykrycia i pamięć scen pozostają niezależne. Wcześniejsze wersje opisywano powyżej wyłącznie jako historię zmian.
+
+### Podstawy Strategii dostępne od zera (0.3.24)
+
+Fikcyjny Ares od początku potrafi obliczać drogę, utrzymywać podstawową koordynację tokenów, patrolować stałe trasy oraz wyznaczać jedną jednostkę do sprawdzenia zdarzenia. Strategia 1 pozwala stosować w automatycznym profilu zmienne priorytety patroli (jeśli włączone przez MG), Strategia 2 wybiera dostępnego NPC według MOVE zamiast najkrótszej drogi, Strategia 3 zachowuje obsadę punktów 5 przed dywersją i uruchamia ochronę oznaczonych miejsc, a Strategia 4 dodaje analizę ryzyka i pomieszczeń. Progi dotyczą wyłącznie automatycznych zachowań tokenów gry, a ręczne profile pozostają dostępne. Adaptacja i Technologia nadal regulują własne możliwości.

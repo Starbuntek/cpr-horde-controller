@@ -224,3 +224,11 @@ test('fictional event prioritizes available MOVE then shortest walkable route an
  assert.equal(run([slow,fast],{canStep:t=>t.id!=='fast'}).id,'slow');
  assert.equal(run([slow,fast],{noise:{...noise,responder:'slow'}}).id,'slow');
 });
+
+
+test('basic RPG event assignment prioritizes accessible route distance instead of MOVE',async()=>{
+ const {planNoise}=await import('../scripts/planner.mjs');
+ const near={...r('near',400,100),budget:2},far={...r('far',100,700),budget:6},noise=r('event',600,100);
+ const out=planNoise({members:[near,far],noise,obstacles:[near,far],step:100,budget:4,bounds:{x:0,y:0,w:1200,h:1200},canStep:()=>true,prioritizeMove:false});
+ assert.equal(out[0].id,'near');
+});
