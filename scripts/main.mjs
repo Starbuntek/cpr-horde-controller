@@ -5,7 +5,7 @@ import { closedDoorBlocks, crossesSegment, passableClosedDoor } from './doors.mj
 import { collectZones } from './zones.mjs';
 import { assessRisk, threatValue } from './risk.mjs';
 import { limitBehavior, defaultDomains, normalizeDomains, domainCapabilities, appendExperience } from './development.mjs';
-import { emptyMemory, observeMemory, memoryView, setHostility, checkMemory, updateRoomMemory, updateInspectionMemory, cameraSweep, nextCamera, aresBehavior, alertLevel, setNoise, mergedAlertLevel, localBroadcastLevel, networkBehavior } from './memory.mjs';
+import { emptyMemory, observeMemory, memoryView, forgetLastPositions, setHostility, checkMemory, updateRoomMemory, updateInspectionMemory, cameraSweep, nextCamera, aresBehavior, alertLevel, setNoise, mergedAlertLevel, localBroadcastLevel, networkBehavior } from './memory.mjs';
 import { collectRoutes, routeName, patrolWeight, regularRoutes, planPatrol, planAdaptivePatrol, advancePatrolHistory, autoAssignRoutes, planGuards, protectedPatrolIds } from './patrol.mjs';
 import { escape, panelMarkup, experienceMarkup, patrolEditorMarkup, alertMeterMarkup, metricsMarkup, detectedMarkup, tokenLabels, stateMarkup, visibilityMarkup, membersMarkup, planMarkup, riskMarkup, memoryMarkup, patrolMarkup } from './panel.mjs';
 
@@ -213,6 +213,20 @@ async function configureCamera(span,step,enabled=true){
 }
 async function resetMemory(){
   gm();await memoryQueue.catch(()=>{});await canvas.scene.unsetFlag(ID,'memory');draft=null;lastPlan=null;refresh();
+}
+async function clearLastPositions(){
+  gm();
+  const scene=canvas.scene;
+  const job=memoryQueue.catch(()=>{}).then(async()=>{
+    if(!canvas.ready||canvas.scene.id!==scene.id)throw new Error('Zmieniono scenę. Wyczyść pozycje na właściwej mapie.');
+    const state=visionState(),old=currentMemory();
+    const visible=visionEnabled()&&state.enabled&&!state.errors.length?state.visible.map(t=>t.id):[];
+    const next=forgetLastPositions(old,visible);
+    if(JSON.stringify(old)!==JSON.stringify(next))await scene.setFlag(ID,'memory',next);
+    draft=null;lastPlan=null;refresh();
+    info('Usunięto zapamiętane pozycje utraconych kontaktów. Wrogość, dywersja i alarm sieci pozostają.');
+  });
+  memoryQueue=job;return job;
 }
 function autoTargets() {
   gm();
@@ -982,7 +996,7 @@ function open() {
           },
           'network-save':()=>setAlertGroup(html.find('[data-network-name]').val()),'network-off':()=>setAlertGroup(false),'network-reset':resetAlertNetwork,'network-broadcast':broadcastAlertNetwork,
           'alert-auto':()=>setAlertOverride(null),'alert-level-1':()=>setAlertOverride(1),'alert-level-2':()=>setAlertOverride(2),'alert-level-3':()=>setAlertOverride(3),'alert-level-4':()=>setAlertOverride(4),
-          'open-patrol-editor':openPatrolEditor,'noise-placement':()=>toggleNoisePlacement(Number(html.find('[data-noise-ttl]').val())),'clear-noise':clearNoise,
+          'open-patrol-editor':openPatrolEditor,'noise-placement':()=>toggleNoisePlacement(Number(html.find('[data-noise-ttl]').val())),'clear-noise':clearNoise,'clear-last-positions':clearLastPositions,
           'report-aggression':async()=>{await reportAggression(true);if(cfg()==='auto')plan(Number(html.find('[data-budget]').val()),html.find('[data-auto-move]').prop('checked'));},'clear-aggression':()=>reportAggression(false),
           'select-auto':()=>setProfile('auto'),'step-observe':stepObservation,'step-ares':()=>stepAres(Number(html.find('[data-budget]').val()),html.find('[data-auto-move]').prop('checked')),'capture-observe':()=>observe(),'reset-memory':resetMemory,'camera-sweep':()=>configureCamera(Number(html.find('[data-camera-span]').val()),Number(html.find('[data-camera-step]').val())),'camera-static':()=>configureCamera(180,45,false),
           reveal, initiative, plan:()=>plan(Number(html.find('[data-budget]').val()),html.find('[data-auto-move]').prop('checked')), apply, undo };
@@ -1031,7 +1045,7 @@ Hooks.once('init', () => {
   });
 });
 Hooks.once('ready', () => {
-  if (game.user.isGM) game.modules.get(ID).api = { open, openPatrolEditor, autoAssignPatrols, includePatrol, reportAggression, reportNoise, clearNoise, setAlertOverride, setDevelopmentStat, addExperience, setAlertGroup, resetAlertNetwork, broadcastAlertNetwork, mark, plan, apply, undo, initiative, autoTargets, visionState, markZone, setThreat, observe, stepObservation, stepAres, configureCamera, resetMemory, markPatrolPoints, createPatrolPointAt, setPatrolWeight, setProfile, setPanelView, assignPatrol, clearPatrol };
+  if (game.user.isGM) game.modules.get(ID).api = { open, openPatrolEditor, autoAssignPatrols, includePatrol, reportAggression, reportNoise, clearNoise, setAlertOverride, setDevelopmentStat, addExperience, setAlertGroup, resetAlertNetwork, broadcastAlertNetwork, mark, plan, apply, undo, initiative, autoTargets, visionState, markZone, setThreat, observe, stepObservation, stepAres, configureCamera, resetMemory, clearLastPositions, markPatrolPoints, createPatrolPointAt, setPatrolWeight, setProfile, setPanelView, assignPatrol, clearPatrol };
 });
 Hooks.on('getSceneControlButtons', controls => {
   if (!game.user.isGM) return;

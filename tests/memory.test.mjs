@@ -202,3 +202,14 @@ test('fictional event remains available when remembered search capability is loc
  assert.equal(behavior.mode,'search');assert.equal(limitBehavior(behavior,domainCapabilities({adaptation:0}),view).mode,'noise');
  assert.equal(limitBehavior(behavior,domainCapabilities({adaptation:2}),view).mode,'search');
 });
+
+test('forget last positions preserves visible contacts, noise, hostility and clock',async()=>{
+ const {forgetLastPositions,setNoise,setHostility}=await import('../scripts/memory.mjs');
+ let m=observeMemory(emptyMemory(),[pc,{...pc,id:'other',x:400}],{alarmTrigger:'aggression'});
+ m=observeMemory(m,[{...pc,id:'other',x:400}],{advance:true,alarmTrigger:'aggression'});
+ m=setNoise(setHostility(m,true),{x:500,y:500,w:100,h:100},8);
+ const next=forgetLastPositions(m,['other']);
+ assert.deepEqual(next.records.map(r=>r.id),['other']);assert.deepEqual(next.recent.map(r=>r.id),['other']);
+ assert.equal(next.tick,m.tick);assert.equal(next.hostile,true);assert.equal(next.alerted,m.alerted);assert.equal(next.noise,m.noise);assert.equal(memoryView(next,['other']).lost.length,0);
+ assert.equal(m.records.length,2);
+});

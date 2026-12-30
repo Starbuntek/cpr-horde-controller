@@ -255,3 +255,6 @@ Ręczny stan alarmu 1 nie blokuje już osobnego sygnału wskazanego przez MG. Pr
 
 ### 0.3.28 – Odświeżenie wyglądu panelu
 Spójniejsza paleta, mocniej wyróżniony aktywny stan alarmu, duże pola rozwoju, czytelniejsze przyciski i wpisy dziennika, lepszy kontrast formularzy oraz focus klawiatury. Zmiany dotyczą tylko prezentacji; nie zmieniają planowania ruchu, pamięci i zachowania NPC.
+
+### 0.3.29 – Wyczyść ostatnie pozycje
+W zakładce Sesja znajduje się osobny przycisk usuwający pozycje utraconych kontaktów oraz ich wcześniejsze sygnały na bieżącej scenie. Aktualnie widoczne postacie są nadal wykrywane. Nie czyści dywersji, wrogości, ręcznego poziomu alarmu, alarmu sieci ani rozwoju Aresa. Pełny reset pamięci nadal znajduje się w Debug.

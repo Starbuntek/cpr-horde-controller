@@ -20,6 +20,11 @@ export function observeMemory(previous,visible,{ttl=3,advance=false,alarmTrigger
   const recent=[...signals.values()].sort((a,b)=>b.tick-a.tick||a.id.localeCompare(b.id)).slice(0,64);
   return {tick,contactSince,alerted,hostile,records:[...records.values()].sort((a,b)=>a.id.localeCompare(b.id)),recent,noise:base.noise&&tick<=base.noise.until?base.noise:null};
 }
+// Osobna operacja MG: usuwa wyłącznie pozycje utraconych kontaktów.
+export function forgetLastPositions(memory,visibleIds=[]){
+  const m=memory??emptyMemory(),visible=new Set(visibleIds);
+  return {...m,records:(m.records??[]).filter(r=>visible.has(r.id)),recent:(m.recent??[]).filter(r=>visible.has(r.id))};
+}
 export function memoryView(memory,visibleIds=[],ttl=3){
   const m=memory??emptyMemory(),visible=new Set(visibleIds);
   const records=(m.records??[]).filter(r=>m.tick-r.lastSeen<ttl||roomActive(r,m.tick)||visible.has(r.id)).map(r=>({...r,visible:visible.has(r.id),age:m.tick-r.lastSeen}));

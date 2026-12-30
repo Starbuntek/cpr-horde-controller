@@ -647,3 +647,23 @@ test('manual stage one permits one RPG noise investigator at initial development
   assert.equal(scene.getFlag('cpr-horde-controller','memory').hostile,false);
   await api.clearNoise();await api.setAlertOverride(null);
 });
+
+test('GM session clear last positions preserves unrelated RPG settings and current signal',async()=>{
+ const stealth=tokens.find(t=>t.id==='stealth');
+ stealth.document.hidden=false;stealth.document.x=400;stealth.document.y=100;
+ await api.resetMemory();await api.setAlertOverride(3);await api.reportAggression(true);
+ await api.setAlertOverride(3);await api.observe();
+ stealth.document.hidden=true;stealth.document.x=1100;stealth.document.y=1100;
+ await api.reportNoise({x:350,y:150},8);
+ const before=scene.getFlag('cpr-horde-controller','memory');
+ assert.ok(before.records.some(r=>r.id==='stealth'));
+ const stats=JSON.stringify(game.settings.get('cpr-horde-controller','developmentStats'));
+ const net=JSON.stringify(game.settings.get('cpr-horde-controller','alertNetworks'));
+ await api.clearLastPositions();
+ const after=scene.getFlag('cpr-horde-controller','memory');
+ assert.ok(!after.records.some(r=>r.id==='stealth'));assert.ok(!after.recent.some(r=>r.id==='stealth'));
+ assert.equal(after.hostile,before.hostile);assert.deepEqual(after.noise,before.noise);assert.equal(after.tick,before.tick);
+ assert.equal(scene.getFlag('cpr-horde-controller','alertOverride'),3);
+ assert.equal(JSON.stringify(game.settings.get('cpr-horde-controller','developmentStats')),stats);
+ assert.equal(JSON.stringify(game.settings.get('cpr-horde-controller','alertNetworks')),net);
+});
