@@ -191,3 +191,7 @@ W panelu MG ustaw liczbę kroków (domyślnie 8), kliknij **Wskaż dywersję** i
 ### Dywersja bez zatrzymywania patroli (0.3.16)
 
 Sam punkt dywersji na mapie nie przerywa rutyny wszystkich NPC. Tylko jedna wyznaczona jednostka sprawdza zdarzenie; inni nadal korzystają z przypisanych tras (stałych lub zmiennych priorytetów). Jeśli weryfikacja wymaga kilku tur, zachowywany jest przydział tej jednostki, o ile nadal może dotrzeć do punktu. Nie zmieniamy kursora jej własnego patrolu. Wykrycie rzeczywistej postaci nadal ma pierwszeństwo i pozwala przejść do odpowiedniej reakcji Aresa.
+
+### Przydział dywersji według MOVE (0.3.17)
+
+Do nowego zgłoszenia na planszy wyznaczana jest dostępna jednostka z najwyższym efektywnym MOVE. Przy remisie wybierana jest najkrótsza osiągalna droga; niedostępne jednostki są pomijane. Już przydzielony NPC zachowuje zadanie do sprawdzenia zdarzenia, o ile może nadal do niego dotrzeć. Reszta kontynuuje swoje patrole.

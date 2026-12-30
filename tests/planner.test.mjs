@@ -211,3 +211,16 @@ test('fictional event keeps a previously assigned investigator until completion'
  const out=planNoise({members:[a,b],noise,obstacles:[a,b],step:100,budget:2,bounds:{x:0,y:0,w:1200,h:1200},canStep:()=>true});
  assert.equal(out.length,1);assert.equal(out[0].id,'a');assert.ok(out[0].noise);
 });
+
+
+test('fictional event prioritizes available MOVE then shortest walkable route and keeps a current assignment',async()=>{
+ const {planNoise}=await import('../scripts/planner.mjs');
+ const slow={...r('slow',400,100),budget:2},fast={...r('fast',100,700),budget:6},near={...r('near',400,300),budget:6};
+ const noise=r('event',600,100),bounds={x:0,y:0,w:1200,h:1200};
+ const base={noise,step:100,budget:4,bounds,canStep:()=>true};
+ const run=(members, extra={})=>planNoise({...base,members,obstacles:members,...extra})[0];
+ assert.equal(run([slow,fast]).id,'fast');
+ assert.equal(run([slow,fast,near]).id,'near');
+ assert.equal(run([slow,fast],{canStep:t=>t.id!=='fast'}).id,'slow');
+ assert.equal(run([slow,fast],{noise:{...noise,responder:'slow'}}).id,'slow');
+});

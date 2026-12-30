@@ -274,7 +274,7 @@ export function selectStepBatch({plans,indices,positions,canStep=()=>true}){
 }
 
 // Weryfikacja punktu fikcyjnego zdarzenia. Wybiera tylko jednego dostępnego
-// NPC według długości ścieżki na planszy, a nie odległości przez ściany.
+// NPC według dostępnego MOVE, a przy remisie według długości ścieżki.
 export function planNoise({members,noise,obstacles,step,budget,bounds,canStep,canContact=canStep}){
   if(!noise)return [];
   let best=null;
@@ -289,8 +289,9 @@ export function planNoise({members,noise,obstacles,step,budget,bounds,canStep,ca
     for(const choice of paths){
       const c=center({...token,...choice}),dist=Math.hypot(c.x-g.x,c.y-g.y);
       if(dist>radius||dist>step*.1&&!canContact(token,choice,goalPos))continue;
-      const score=choice.path.length+(dist>step*.1?3:0)-(token.id===noise.responder?1000:0);
-      if(!best||score<best.score)best={token,choice,cap,score,goalPos,g};
+      const score=choice.path.length+(dist>step*.1?3:0),assigned=Number(token.id===noise.responder);
+      if(!best||assigned>best.assigned||(assigned===best.assigned&&(cap>best.cap||(cap===best.cap&&score<best.score))))
+        best={token,choice,cap,score,assigned,goalPos,g};
     }
   }
   if(!best)return [];
