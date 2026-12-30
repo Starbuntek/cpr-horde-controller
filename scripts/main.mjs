@@ -4,6 +4,7 @@ import { planRoomSearch, planContactInvestigation, ordinaryDoor } from './room-s
 import { closedDoorBlocks, crossesSegment, passableClosedDoor } from './doors.mjs';
 import { collectZones } from './zones.mjs';
 import { assessRisk, threatValue } from './risk.mjs';
+import { decisionReport as buildDecisionReport } from './diagnostics.mjs';
 import { limitBehavior, defaultDomains, normalizeDomains, domainCapabilities, appendExperience } from './development.mjs';
 import { emptyMemory, observeMemory, memoryView, forgetLastPositions, setHostility, checkMemory, updateRoomMemory, updateInspectionMemory, cameraSweep, nextCamera, aresBehavior, alertLevel, setNoise, mergedAlertLevel, localBroadcastLevel, networkBehavior } from './memory.mjs';
 import { collectRoutes, routeName, patrolWeight, regularRoutes, planPatrol, planAdaptivePatrol, advancePatrolHistory, autoAssignRoutes, planGuards, protectedPatrolIds } from './patrol.mjs';
@@ -169,6 +170,30 @@ const behaviorFor=(state=visionState(),routes=patrolRoutes())=>{
     view,shared:visionEnabled(),memory:memoryEnabled(),eyes:state.enabled,errors:state.errors.length,alarmResponse:alarmResponse(),alarmTrigger:alarmTrigger(),override:alertOverride(),assigned
   },sharedLevel()),development(),view,{assigned});
 };
+// Raport lokalny, bez kroku obserwacji, ruchu i ujawniania ukrytych współrzędnych.
+function decisionReport(){
+  gm();
+  const state=visionState(),routes=patrolRoutes(),view=memoryViewFor(state),behavior=behaviorFor(state,routes),group=networkGroup(),network=sharedLevel();
+  const selected=draft??lastPlan;
+  return buildDecisionReport({
+    version:game.modules.get(ID)?.version,profile:cfg(),behavior:cfg()==='auto'?behavior:{mode:cfg(),message:'Ręcznie wybrany profil MG.'},
+    stats:developmentStats(),alert:{local:alertLevel(view),network,override:alertOverride(),effective:mergedAlertLevel(view,alertOverride(),network),groupSize:group?.scenes.length??0},
+    vision:{shared:visionEnabled(),observers:state.enabled,errors:state.errors.length,visible:state.visible.length,candidates:state.candidates.length,cameras:sensors().length},
+    memory:{enabled:memoryEnabled(),tick:view.tick,status:view.status,hostile:view.hostile,remembered:view.records.length,lost:view.lost.length,noise:view.noise?{remaining:Math.max(0,view.noise.until-view.tick),responder:view.noise.responder}:null},
+    routes:[...routes].map(([name,points])=>({name,points:points.filter(p=>p.weight>0).length,searchOnly:points.filter(p=>p.weight===0).length})),
+    members:horde().map(t=>{
+      const route=t.document.getFlag(ID,'patrolRoute'),cursor=t.document.getFlag(ID,'patrolCursor');
+      return {id:t.id,move:moveStat(t),route,routeOrder:routes.get(route)?.find(p=>p.id===cursor)?.order};
+    }),
+    plan:selected?.output??[],planState:draft?'draft':lastPlan?'last-approved':'none',doorPolicy:doorPolicy(),patrolStrategy:adaptivePatrol()?'adaptive':'ordered',pointTolerance:pointTolerance()
+  });
+}
+function exportDecisionReport(){
+  const data=decisionReport();
+  if(typeof saveDataToFile!=='function')throw new Error('Zapis pliku nie jest dostępny w tej wersji Foundry.');
+  saveDataToFile(JSON.stringify(data,null,2),'application/json','ares-decision-report.json');
+  info('Raport zapisany lokalnie. Możesz go przejrzeć przed udostępnieniem.');
+}
 // Zapisujemy tylko zmianę obserwacji na aktualnej scenie. Nigdy przy wyłączonej wspólnej wizji.
 function observe({advance=false,checked=[],roomStart=[],roomVisited=[],roomDone=[],inspectionVisited=[],hostility=null,noiseEvent=undefined,noiseChecked=false,noiseResponder=null}={}){
   const scene=canvas.scene;
@@ -985,6 +1010,10 @@ function open() {
       html.on('change','[data-domain]',ev=>run(()=>setDevelopmentStat(ev.currentTarget.dataset.domain,Number(ev.currentTarget.value))));
       html.on('click','[data-action]', ev => {
         const name=ev.currentTarget.dataset.action;
+        if(name==='export-decision-report'){
+          if(!busy)try{exportDecisionReport();}catch(error){warn(error.message??String(error));}
+          return;
+        }
         if(['view-session','view-debug','view-development'].includes(name)){
           if(!busy)setPanelView(name.replace('view-','')).catch(error=>warn(error.message));
           return;
@@ -1048,7 +1077,7 @@ Hooks.once('init', () => {
   });
 });
 Hooks.once('ready', () => {
-  if (game.user.isGM) game.modules.get(ID).api = { open, openPatrolEditor, autoAssignPatrols, includePatrol, reportAggression, reportNoise, clearNoise, setAlertOverride, setDevelopmentStat, addExperience, setAlertGroup, resetAlertNetwork, broadcastAlertNetwork, mark, plan, apply, undo, initiative, autoTargets, visionState, markZone, setThreat, observe, stepObservation, stepAres, configureCamera, resetMemory, clearLastPositions, markPatrolPoints, createPatrolPointAt, setPatrolWeight, setProfile, setPanelView, assignPatrol, clearPatrol };
+  if (game.user.isGM) game.modules.get(ID).api = { open, openPatrolEditor, autoAssignPatrols, includePatrol, reportAggression, reportNoise, clearNoise, setAlertOverride, setDevelopmentStat, addExperience, decisionReport, setAlertGroup, resetAlertNetwork, broadcastAlertNetwork, mark, plan, apply, undo, initiative, autoTargets, visionState, markZone, setThreat, observe, stepObservation, stepAres, configureCamera, resetMemory, clearLastPositions, markPatrolPoints, createPatrolPointAt, setPatrolWeight, setProfile, setPanelView, assignPatrol, clearPatrol };
 });
 Hooks.on('getSceneControlButtons', controls => {
   if (!game.user.isGM) return;

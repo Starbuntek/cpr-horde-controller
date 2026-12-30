@@ -261,3 +261,6 @@ W zakładce Sesja znajduje się osobny przycisk usuwający pozycje utraconych ko
 
 ### 0.3.30 – Ciągłość podstawowego zachowania
 Jeśli Ares nie odblokował jeszcze poszukiwania (Adaptacja 0–1) i utracił kontakt, NPC z wyznaczoną rutynową trasą wracają do zwykłego patrolu zamiast bezczynnie czekać na wygaśnięcie pamięci. Zgłoszona dywersja jest nadal obsługiwana, a pamięć ostatniej pozycji nie jest kasowana. Adaptacja 2 nadal odblokowuje poszukiwanie. Test przechodzi pełny cykl fikcyjnej sceny od patrolu przez sygnał i kontakt po jego utratę.
+
+### 0.3.31 – Raport decyzji Aresa
+Debug / konfiguracja → Pamięć i alarm → Pobierz raport JSON. Jest to lokalny odczyt stanu gry, bez ruchu, zmiany pamięci i kroku obserwacji. Raport obejmuje dziedziny rozwoju, profil i powód decyzji, alarm, widoczność, liczby zapamiętanych kontaktów, dywersję, przypisania tras i zadania NPC. Nie eksportuje nazw postaci, kart aktorów, identyfikatorów kont ani współrzędnych mapy; przed wysłaniem można go przejrzeć. Makro MG może również wywołać `game.modules.get('cpr-horde-controller').api.decisionReport()`.

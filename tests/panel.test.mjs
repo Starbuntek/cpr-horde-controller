@@ -146,3 +146,5 @@ test('experience journal controls and escaped note; newest entries appear first'
   journal=appendExperience(journal,{session:'Session Two',domain:'behaviorism',note:'Narrative note'},{behaviorism:1});
   const html=experienceMarkup(journal);assert.ok(html.indexOf('Session Two')<html.indexOf('Session One'));assert.match(html,/&lt;script&gt;/);assert.doesNotMatch(html,/<script>/);assert.match(html,/A 2/);
 });
+
+test('debug panel exposes a local diagnostic report download',()=>{assert.match(panelMarkup({debug:true}),/data-action="export-decision-report"/);});

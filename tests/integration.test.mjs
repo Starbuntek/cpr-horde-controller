@@ -700,3 +700,18 @@ test('full initial RPG session: patrol, one fictional event, actual contact, los
  await api.clearLastPositions();assert.ok(!scene.getFlag('cpr-horde-controller','memory').records.some(r=>r.id==='stealth'));
  const calm=await api.stepAres(2,true);assert.ok(calm.length&&calm.every(p=>p.mode==='patrol'));
 });
+
+test('decision report is read-only and omits hidden coordinates, actor names and raw IDs',async()=>{
+ const saved=JSON.stringify(scene.getFlag('cpr-horde-controller','memory'));
+ const stats=JSON.stringify(game.settings.get('cpr-horde-controller','developmentStats'));
+ const coords=tokens.map(t=>[t.id,t.document.x,t.document.y]);
+ const report=api.decisionReport();
+ assert.equal(report.profile,'auto');assert.equal(report.decision.mode,'patrol');assert.equal(report.planState,'draft');
+ assert.ok(report.members.every(m=>/^NPC \d+$/.test(m.npc)));
+ assert.equal(report.vision.visible,0);assert.equal(report.memory.hostile,false);
+ assert.equal(JSON.stringify(scene.getFlag('cpr-horde-controller','memory')),saved);
+ assert.equal(JSON.stringify(game.settings.get('cpr-horde-controller','developmentStats')),stats);
+ assert.deepEqual(tokens.map(t=>[t.id,t.document.x,t.document.y]),coords);
+ const json=JSON.stringify(report);assert.doesNotMatch(json,/"x":|"y":|"actor":|"id":|"name":"stealth"/);
+ game.user.isGM=false;try{assert.throws(()=>api.decisionReport(),/Tylko MG/);}finally{game.user.isGM=true;}
+});
