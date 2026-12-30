@@ -1,0 +1,163 @@
+/* Logika planszy RPG; żadnych zależności od Foundry. */
+const key = p => `${p.x},${p.y}`;
+export const overlaps = (a,b) => a.x < b.x+b.w && a.x+a.w > b.x && a.y < b.y+b.h && a.y+a.h > b.y;
+export const center = r => ({x:r.x+r.w/2,y:r.y+r.h/2});
+export const separation = (a,b) => Math.hypot(Math.max(0,a.x-b.x-b.w,b.x-a.x-a.w),Math.max(0,a.y-b.y-b.h,b.y-a.y-a.h));
+
+// Czy odcinek na mapie przecina wnętrze prostokąta osłony?
+export function intersectsCover(a,b,r) {
+  const inset = Math.min(1,r.w/10,r.h/10);
+  const minX=r.x+inset, maxX=r.x+r.w-inset, minY=r.y+inset, maxY=r.y+r.h-inset;
+  const dx=b.x-a.x,dy=b.y-a.y;
+  let t0=0,t1=1;
+  for (const [p,q] of [[-dx,a.x-minX],[dx,maxX-a.x],[-dy,a.y-minY],[dy,maxY-a.y]]) {
+    if(p===0){if(q<0)return false;continue;}
+    const t=q/p;
+    if(p<0)t0=Math.max(t0,t); else t1=Math.min(t1,t);
+    if(t0>t1)return false;
+  }
+  return t1>0 && t0<1 && t1-t0>1e-8;
+}
+export function shortestPaths(start,step,budget,isPassable){
+  const root={x:start.x,y:start.y,path:[]};
+  const queue=[root], seen=new Set([key(root)]);
+  for(let i=0;i<queue.length;i++){
+    const cur=queue[i];
+    if(cur.path.length>=budget)continue;
+    for(const [dx,dy] of [[0,-1],[-1,0],[1,0],[0,1]]){
+      const p={x:cur.x+dx*step,y:cur.y+dy*step};
+      if(seen.has(key(p))||!isPassable(cur,p))continue;
+      seen.add(key(p)); queue.push({...p,path:[...cur.path,p]});
+    }
+  }
+  return queue;
+}
+const closestDistance = (rect,targets) => Math.min(...targets.map(t=>separation(rect,t)));
+// Osiem sektorów na siatce. Rozstawienie dotyczy planowanych pól, nie faktycznych ataków.
+export function sectorOf(rect,target) {
+  const a=center(rect),b=center(target);
+  return (Math.round(Math.atan2(a.y-b.y,a.x-b.x)/(Math.PI/4))+8)%8;
+}
+function formationPenalty(rect,target,previous,step){
+  const sector=sectorOf(rect,target);
+  let penalty=0;
+  for(const p of previous){
+    const a=center(rect),b=center(p.rect);
+    // Lekka preferencja wolnych pól; mocniejsza dla kolejki w tym samym sektorze celu.
+    if(Math.hypot(a.x-b.x,a.y-b.y)<=step*1.01)penalty+=0.18;
+    if(p.targetId!==target.id)continue;
+    const difference=Math.abs(sector-sectorOf(p.rect,target));
+    const gap=Math.min(difference,8-difference);
+    penalty+=gap===0?2.65:gap===1?0.65:0;
+  }
+  return penalty;
+}
+function bestForTarget(token,candidates,target,covers,step,mode,canReach,previous){
+  let best=null;
+  for(const choice of candidates){
+    const rect={...token,x:choice.x,y:choice.y};
+    const dist=separation(rect,target);
+    const sharesEdge = Math.min(rect.x+rect.w,target.x+target.w)-Math.max(rect.x,target.x)>0 ||
+      Math.min(rect.y+rect.h,target.y+target.h)-Math.max(rect.y,target.y)>0;
+    const adjacent=dist<step*0.1 && sharesEdge && canReach(token,rect,target);
+    // Osłona umieszczona pod tokenem nie chroni go. Można jednak po niej przejść.
+    const cover=covers.find(c=>!overlaps(rect,c)&&separation(rect,c)<=step*0.75&&intersectsCover(center(target),center(rect),c));
+    let score=dist/step + choice.path.length*0.035;
+    if(adjacent)score-=6;
+    else if(dist<step*0.1)score+=2;
+    if(mode==='cover'&&cover)score-=1.4;
+    if(covers.some(c=>overlaps(rect,c)))score+=0.25;
+    score+=formationPenalty(rect,target,previous,step);
+    if(best===null||score<best.score)best={score,choice,target,adjacent,cover,distance:dist};
+  }
+  return {...best,progress:separation(token,target)-best.distance};
+}
+
+// Wycofanie w grze: preferuj pole ukryte przed wszystkimi znanymi celami.
+// Jeśli nie ma takiego pola, maksymalizuj dystans do najbliższego celu.
+function bestRetreat(token,candidates,targets,step,canHide){
+  const nearest=[...targets].sort((a,b)=>separation(token,a)-separation(token,b)||String(a.id).localeCompare(String(b.id)))[0];
+  let best=null;
+  for(const choice of candidates){
+    const rect={...token,x:choice.x,y:choice.y};
+    const hidden=targets.filter(t=>canHide(token,rect,t)).length;
+    const distances=targets.map(t=>separation(rect,t)/step);
+    const distance=Math.min(...distances);
+    const fullHide=hidden===targets.length;
+    const score=[Number(fullHide),distance,hidden,distances.reduce((a,b)=>a+b,0),-choice.path.length];
+    if(!best||score.some((v,i)=>v>best.score[i]+1e-8&&score.slice(0,i).every((n,j)=>Math.abs(n-best.score[j])<=1e-8))){
+      best={score,choice,target:nearest,adjacent:false,cover:null,hidden,fullHide};
+    }
+  }
+  return best;
+}
+
+// Szukaj oznaczonego celu także za limitem bieżącej tury, ale wykonaj tylko jej MOVE.
+function plannedZoneRetreat(token,candidates,targets,zones,budget,canHide){
+  let best=null;
+  for(const choice of candidates){
+    const rect={...token,x:choice.x,y:choice.y};
+    for(const z of zones){
+      if(!z.contains(center(rect),token.elevation))continue;
+      const hidden=targets.length>0&&targets.every(t=>canHide(token,rect,t));
+      const score=[-(z.risk??0),z.kind==='exit'?1:0,Number(hidden),-choice.path.length,targets.length?closestDistance(rect,targets):0];
+      if(!best||score.some((v,i)=>v>best.score[i]+1e-8&&score.slice(0,i).every((n,j)=>Math.abs(n-best.score[j])<=1e-8)))best={score,choice,zone:z};
+    }
+  }
+  if(!best)return null;
+  const path=best.choice.path.slice(0,budget),end=path.at(-1)??{x:token.x,y:token.y};
+  const rect={...token,...end};
+  return {choice:{...end,path},zone:best.zone,arrived:best.zone.contains(center(rect),token.elevation),fullHide:targets.length>0&&targets.every(t=>canHide(token,rect,t))};
+}
+
+// Plan tylko proponuje ruch. Osłony są nakładkami na planszę, nie ścianami.
+// Kwoty przydziału zapobiegają gromadzeniu wszystkich NPC przy jednej postaci.
+export function planHorde({members,targets,obstacles,covers,step,budget,mode,bounds,canStep,canReach,priorityId=null,distribution='balanced',canHide=()=>false,zones=[]}) {
+  if(!Number.isFinite(step)||step<=0||!Number.isInteger(budget)||budget<0||budget>24)throw new Error('Nieprawidłowa siatka lub budżet.');
+  if (!members.length || (!targets.length && !(mode==='retreat'&&zones.length))) return [];
+  const coverIds = new Set(covers.map(c=>c.id));
+  const occupied=new Map(obstacles.filter(o=>!coverIds.has(o.id)).map(o=>[o.id,o]));
+  const assigned=new Map(targets.map(t=>[t.id,0]));
+  const baseCap = Math.max(1,Math.ceil(members.length/targets.length));
+  const cap = t => baseCap + (t.id===priorityId ? 1 : 0);
+  const plans=[], previous=[];
+  const retreat=mode==='retreat', multiplier=retreat||mode==='charge'?2:1;
+  // Najbliższe NPC najpierw, rozpatrywanie pozycji innych NPC jest deterministyczne.
+  const sorted=[...members].sort((a,b)=>(retreat?-1:1)*(closestDistance(a,targets)-closestDistance(b,targets))||String(a.id).localeCompare(String(b.id)));
+  for(const token of sorted){
+    const tokenBudget = multiplier*(Number.isInteger(token.budget) ? Math.min(24, Math.max(0, token.budget)) : budget);
+    const horizon=retreat&&zones.length&&tokenBudget>0?Math.min(64,tokenBudget*2):tokenBudget;
+    const candidates=shortestPaths(token,step,horizon,(from,to)=>{
+      const next={...token,...to};
+      if(next.x<bounds.x||next.y<bounds.y||next.x+next.w>bounds.x+bounds.w||next.y+next.h>bounds.y+bounds.h)return false;
+      if([...occupied.values()].some(o=>o.id!==token.id&&overlaps(next,o)))return false;
+      return canStep(token,from,to);
+    });
+    if(retreat){
+      const destination=plannedZoneRetreat(token,candidates,targets,zones,tokenBudget,canHide);
+      const nearest=targets.length?[...targets].sort((a,b)=>separation(token,a)-separation(token,b))[0]:null;
+      const best=destination??(nearest?bestRetreat(token,candidates.filter(c=>c.path.length<=tokenBudget),targets,step,canHide):{choice:{x:token.x,y:token.y,path:[]},fullHide:false});
+      const end={...token,x:best.choice.x,y:best.choice.y};
+      occupied.set(token.id,end);
+      plans.push({id:token.id,name:token.name,start:{x:token.x,y:token.y},end:{x:end.x,y:end.y},path:best.choice.path,targetId:best.zone?.id??best.target?.id??null,targetName:best.zone?.name??best.target?.name??'Brak znanego celu',budget:tokenBudget,mode:'retreat',adjacent:false,coverName:null,hidden:best.fullHide,zone:best.zone?.kind??null,zoneRisk:best.zone?.risk??null,zoneRiskStatus:best.zone?.status??null,arrived:best.arrived??false});
+      continue;
+    }
+    let choices=targets.map(target=>bestForTarget(token,candidates,target,covers,step,mode,canReach,previous));
+    // Unikaj przydziału do celu, do którego NPC w ogóle nie może się zbliżyć.
+    const improving=choices.filter(p=>p.adjacent||p.progress>1e-6);
+    if(improving.length)choices=improving;
+    if(distribution==='balanced'){
+      const hasCapacity=choices.filter(p=>assigned.get(p.target.id)<cap(p.target));
+      if(hasCapacity.length)choices=hasCapacity;
+    }
+    const rank = p => p.score + (distribution==='balanced'?assigned.get(p.target.id)*2:0) - (p.target.id===priorityId?4:0) - (priorityId?0:((p.target.threat??10)-10)*0.12);
+    choices.sort((a,b)=>rank(a)-rank(b)||String(a.target.id).localeCompare(String(b.target.id)));
+    const best=choices[0];
+    const end={...token,x:best.choice.x,y:best.choice.y};
+    occupied.set(token.id,end);
+    previous.push({rect:end,targetId:best.target.id});
+    assigned.set(best.target.id,assigned.get(best.target.id)+1);
+    plans.push({id:token.id,name:token.name,start:{x:token.x,y:token.y},end:{x:end.x,y:end.y},path:best.choice.path,targetId:best.target.id,targetName:best.target.name,budget:tokenBudget,mode,adjacent:best.adjacent,coverName:best.cover?.name??null});
+  }
+  return plans;
+}

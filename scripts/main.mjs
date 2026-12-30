@@ -1,0 +1,451 @@
+import { planHorde, overlaps } from './planner.mjs';
+import { createObserver, sharedSight } from './vision.mjs';
+import { closedDoorBlocks } from './doors.mjs';
+import { collectZones } from './zones.mjs';
+import { assessRisk, threatValue } from './risk.mjs';
+import { escape, panelMarkup, metricsMarkup, tokenLabels, stateMarkup, visibilityMarkup, membersMarkup, planMarkup, riskMarkup } from './panel.mjs';
+
+// Identyfikator modułu jest również przestrzenią nazw dla flag i ustawień Foundry.
+const ID = 'cpr-horde-controller';
+const FLAG = 'role';
+let panel = null;
+let draft = null; // plan czekający na akceptację MG
+let last = null; // pozycje pozwalające cofnąć ostatni ruch
+let lastPlan = null;
+let busy = false;
+let priorityId = null; // priorytet MG dla danej sceny
+let targetMode = 'auto';
+let distribution = 'balanced';
+let visionCache = null;
+
+const cfg = () => game.settings.get(ID, 'mode');
+const visionEnabled = () => game.settings.get(ID, 'sharedVision') !== false;
+const info = message => ui.notifications.info(message);
+const warn = message => ui.notifications.warn(message);
+function gm() {
+  if (!game.user.isGM) throw new Error('Tylko MG.');
+  if (!canvas?.ready || !canvas.scene) throw new Error('Otwórz scenę.');
+}
+
+// 1. Adapter do systemu CPR/Foundry. Nie zmieniamy klas Actor ani Item.
+const role = token => token.document.getFlag(ID, FLAG);
+function hp(token) {
+  const value = token.actor?.system?.derivedStats?.hp?.value;
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+const active = token => hp(token) === null || hp(token) > 0;
+const isCover = token => role(token) === 'cover' || (!role(token) && token.actor?.name === 'Cover Helper');
+const all = () => canvas.tokens.placeables;
+const horde = () => all().filter(t => role(t) === 'horde' && t.actor && active(t) && !t.document.hidden);
+const covers = () => all().filter(t => isCover(t) && active(t));
+const sensors = () => all().filter(t => role(t) === 'sensor' && active(t));
+const retreatZones=()=>collectZones({tiles:canvas.tiles?.placeables??[],regions:canvas.regions?.placeables??[],namespace:ID});
+const threatKey=t=>t.document.actorId??t.id;
+const getThreat=t=>threatValue((game.settings.get(ID,'threatRatings')??{})[threatKey(t)]);
+const expectedCount=state=>Math.max(state.visible.length,Number(game.settings.get(ID,'expectedTargets'))||state.candidates.length);
+function riskState(state){
+  return assessRisk(retreatZones(),state.visible.map(t=>({point:t.getCenterPoint(),elevation:t.document.elevation??0,threat:getThreat(t)})),{
+    expected:expectedCount(state),radius:Number(game.settings.get(ID,'riskRadius'))||12,step:canvas.grid.size
+  });
+}
+const availableZones=state=>riskState(state).zones.filter(z=>!z.blocked&&z.kind!=='area');
+async function setThreat(id,value){
+  gm();const t=byId(id);
+  if(!t||!usableTarget(t))throw new Error('NPC lub gracz jest niedostępny.');
+  const ratings={...(game.settings.get(ID,'threatRatings')??{})};
+  ratings[threatKey(t)]=threatValue(value);
+  await game.settings.set(ID,'threatRatings',ratings);draft=null;lastPlan=null;refresh();
+}
+
+const impassableToken = t => !isCover(t) && role(t) !== 'sensor';
+const byId = id => canvas.tokens.get(id);
+const usableTarget = t => !t.document.hidden && !isCover(t) && role(t) !== 'horde' && role(t) !== 'sensor' && active(t);
+function playerTokens() {
+  // Przypisanie postaci do konta gracza, niezależnie od tego, czy jest online.
+  const ids = new Set((game.users ?? []).filter(u => !u.isGM && u.character).map(u => u.character.id));
+  return all().filter(t => ids.has(t.document.actorId) && usableTarget(t));
+}
+function targetCandidates() {
+  const explicit = [...game.user.targets].filter(usableTarget);
+  if (targetMode === 'manual') return explicit;
+  const marked = all().filter(t => role(t) === 'target' && usableTarget(t));
+  // Gracze automatyczni plus ręcznie oznaczeni NPC sprzymierzeni z graczami.
+  const pool = [...new Map([...playerTokens(),...marked].map(t=>[t.id,t])).values()];
+  return pool.length ? pool : explicit;
+}
+// GM wybiera pulę kandydatów; ich dostępność wynika z widzenia hordy.
+function visionState() {
+  const candidates = targetCandidates();
+  const observers = [...horde(),...sensors()];
+  if (!visionEnabled()) return { candidates, visible:candidates, witnesses:new Map(), enabled:observers.length, errors:[] };
+  // Natywny test światła Foundry jest niezależny od aktualnie zaznaczonego tokenu MG.
+  const lights = new Map(candidates.map(t=>[t.id,Boolean(canvas.effects.testInsideLight(t.getCenterPoint(), t.document.elevation ?? 0))]));
+  const sightStamp = JSON.stringify({
+    scene:canvas.scene.id, grid:canvas.scene.grid.distance, lights:[...lights],
+    targets:candidates.map(t=>[t.id,t.document.x,t.document.y,t.document.width,t.document.height]),
+    eyes:observers.map(t=>[t.id,t.document.x,t.document.y,t.document.width,t.document.height,t.document.sight?.enabled,t.document.sight?.range,t.document.sight?.angle,t.document.rotation,t.document.detectionModes]),
+    walls:canvas.scene.walls.map(w=>[w.id,w.c,w.sight,w.door,w.ds,w.dir,w.threshold])
+  });
+  if (visionCache?.stamp === sightStamp) return visionCache.state;
+  const backend = globalThis.CONFIG?.Canvas?.polygonBackends?.sight ?? globalThis.ClockwiseSweepPolygon;
+  const sceneRect = canvas.dimensions.sceneRect;
+  const sceneDiameter = Math.hypot(sceneRect.width,sceneRect.height)+canvas.grid.size;
+  const eyes = [], errors = [];
+  for (const token of observers) {
+    try {
+      const eye = createObserver({token,gridSize:canvas.grid.size,gridDistance:canvas.scene.grid.distance,sceneDiameter,backend,isLit:t=>lights.get(t.id)===true});
+      if (eye) eyes.push(eye);
+    } catch (error) { errors.push(`${token.name}: ${error.message}`); }
+  }
+  const witnesses = sharedSight(candidates, eyes);
+  const state = { candidates, visible:candidates.filter(t=>witnesses.get(t.id)?.length), witnesses, enabled:eyes.length, lightOnly:eyes.filter(e=>e.lightOnly).length, errors };
+  visionCache = {stamp:sightStamp,state};
+  return state;
+}
+const targets = () => visionState().visible;
+function autoTargets() {
+  gm();
+  const players = [...new Map([...playerTokens(),...all().filter(t=>role(t)==='target'&&usableTarget(t))].map(t=>[t.id,t])).values()];
+  if (!players.length) return warn('Brak widocznych postaci przypisanych graczom na tej scenie. Wskaż cele ręcznie.');
+  targetMode = 'auto';
+  game.user.updateTokenTargets(players.map(t => t.id));
+  draft = null;
+  info(`Wykryto postacie graczy: ${players.length}`);
+  refresh();
+}
+function moveStat(token) {
+  const stat = token.actor?.system?.stats?.move;
+  const raw = stat?.value ?? stat?.total ?? stat;
+  if (raw === null || raw === undefined || raw === '') return null;
+  const n = Number(raw);
+  return Number.isFinite(n) && n >= 0 ? n : null;
+}
+function movementBudget(token, fallback, auto) {
+  const move = auto ? moveStat(token) : null;
+  if (move === null) return fallback;
+  // W CPR na siatce kwadratowej MOVE oznacza bezpośrednio liczbę pól.
+  // Skala sceny może mieć np. wartość 5 z innego systemu map; nie przeliczamy jej.
+  return Math.min(24, Math.max(0, Math.floor(move)));
+}
+function rect(token) {
+  const { width: w, height: h } = token.getSize();
+  return { id:token.id, name:token.name, x:token.document.x, y:token.document.y, w, h };
+}
+function physical() {
+  if (canvas.scene.grid.type !== CONST.GRID_TYPES.SQUARE) {
+    throw new Error('Wersja 0.1 obsługuje wyłącznie siatkę kwadratową.');
+  }
+  const d = canvas.dimensions.sceneRect;
+  return { step:canvas.grid.size, bounds:{ x:d.x, y:d.y, w:d.width, h:d.height } };
+}
+// Migawka pozwala odrzucić stary plan, jeśli ktoś ruszył token, drzwi lub osłonę.
+function snap() {
+  const compare = (a,b) => a[0].localeCompare(b[0]);
+  return JSON.stringify({
+    scene:canvas.scene.id, distance:canvas.scene.grid.distance, mode:cfg(), vision:visionEnabled(), targetMode, priorityId, distribution, target:targets().map(t => t.id).sort(), candidates:targetCandidates().map(t=>t.id).sort(),
+    tokens:all().map(t => [t.id,t.document.x,t.document.y,t.document.width,t.document.height,t.document.hidden,role(t),hp(t),moveStat(t),t.document.sight?.enabled,t.document.sight?.range,t.document.sight?.angle,t.document.rotation]).sort(compare),
+    walls:canvas.scene.walls.map(w => [w.id,w.c,w.move,w.sight,w.door,w.ds,w.dir,w.threshold]).sort(compare),
+    zones:retreatZones().map(z=>[z.id,z.kind,z.stamp]).sort(compare),riskSettings:[game.settings.get(ID,'expectedTargets'),game.settings.get(ID,'riskRadius'),game.settings.get(ID,'threatRatings')]
+  });
+}
+
+// 2. Operacje na oznaczeniach i osłonach. Wyłącznie na żądanie MG.
+async function mark(value) {
+  gm();
+  const selected = [...canvas.tokens.controlled];
+  if (!selected.length) return warn('Zaznacz tokeny na mapie.');
+  for (const token of selected) {
+    if (value) await token.document.setFlag(ID, FLAG, value);
+    else await token.document.unsetFlag(ID, FLAG);
+  }
+  draft = null;
+  lastPlan = null;
+  info(`Zmieniono oznaczenie ${selected.length} tokenów.`);
+  refresh();
+}
+async function markZone(kind){
+  gm();
+  const tiles=canvas.tiles?.controlled??[],regions=canvas.regions?.controlled??[];
+  const selected=kind==='exit'?tiles:(kind==='room'||kind==='area')?regions:[...tiles,...regions];
+  if(!selected.length)return warn(kind==='exit'?'Zaznacz Tile na warstwie Tiles.':(kind==='room'||kind==='area')?'Zaznacz Region na warstwie Regions.':'Zaznacz Tile lub Region.');
+  for(const t of selected){
+    if(kind)await t.document.setFlag(ID,'retreatZone',kind);
+    else await t.document.unsetFlag(ID,'retreatZone');
+  }
+  draft=null;lastPlan=null;refresh();info(`Zmieniono strefy odwrotu: ${selected.length}.`);
+}
+async function reveal() {
+  gm();
+  const selected = canvas.tokens.controlled.filter(isCover);
+  if (!selected.length) return warn('Zaznacz tokeny osłon.');
+  await canvas.scene.updateEmbeddedDocuments('Token', selected.map(t => ({
+    _id:t.id, hidden:false, displayBars:CONST.TOKEN_DISPLAY_MODES.ALWAYS,
+    bar1:{ attribute:'derivedStats.hp' }
+  })));
+  draft = null;
+  info('Odkryto osłony.');
+  refresh();
+}
+function chooseAll() {
+  gm();
+  canvas.tokens.releaseAll();
+  for (const token of horde()) token.control({ releaseOthers:false });
+  refresh();
+}
+async function initiative() {
+  gm();
+  const combat = game.combat;
+  if (!combat || combat.scene?.id !== canvas.scene.id || combat.started) {
+    throw new Error('Otwórz niezaczęte spotkanie bojowe na tej scenie.');
+  }
+  const members = horde();
+  if (!members.length) throw new Error('Najpierw oznacz hordę.');
+  const entries = members.map(token => combat.getCombatantsByToken(token.id)[0]);
+  if (entries.some(c => !c)) throw new Error('Najpierw dodaj wszystkie tokeny hordy do Combat Trackera.');
+  if (entries.some(c => c.initiative !== null && c.initiative !== undefined)) {
+    throw new Error('Horda ma już inicjatywę. Nie nadpisano istniejących wyników.');
+  }
+  const leader = entries[0];
+  await combat.rollInitiative([leader.id], { updateTurn:false });
+  const result = combat.combatants.get(leader.id)?.initiative;
+  if (!Number.isFinite(result)) throw new Error('System CPR nie zwrócił inicjatywy.');
+  await combat.updateEmbeddedDocuments('Combatant', entries.slice(1).map(c => ({ _id:c.id, initiative:result })));
+  info(`Horda: wspólna inicjatywa ${result}. Każdy nadal ma własną pozycję w trackerze.`);
+}
+
+// Natywne kolizje ścian + niezależny test zamkniętych i zablokowanych drzwi.
+function movementBlocked(token, from, to) {
+  const origin=token.getCenterPoint(from), destination=token.getCenterPoint(to);
+  return closedDoorBlocks(origin,destination,canvas.scene.walls,CONST.WALL_DOOR_STATES?.OPEN ?? 1) ||
+    token.checkCollision(destination,{origin,type:'move',mode:'any'});
+}
+
+// 3. Plan ruchu to czysta propozycja: bez zmiany położenia do czasu akceptacji.
+function plan(budget, autoMove = false) {
+  gm();
+  if (!Number.isInteger(budget) || budget < 0 || budget > 24) throw new Error('Budżet ręczny musi mieścić się w zakresie 0–24 pól.');
+  const mobs = horde();
+  const state = visionState();
+  const marked = state.visible;
+  const zones=cfg()==='retreat'?availableZones(state):[];
+  const explicitRetreat=cfg()==='retreat'&&zones.length>0;
+  if (!mobs.length || (!state.candidates.length&&!explicitRetreat)) throw new Error('Oznacz widoczną hordę i wskaż cel (T lub oznaczenie celu).');
+  if (visionEnabled() && state.errors.length && !state.enabled && !explicitRetreat) throw new Error('Nie udało się obliczyć pola widzenia: '+state.errors[0]);
+  if (!marked.length && !explicitRetreat) {
+    draft=null; refresh();
+    throw new Error(!state.enabled && visionEnabled() ? 'Żaden obserwator nie ma włączonego Vision lub aktywnej percepcji światła.' : 'Horda nie widzi żadnego celu. Ruch ofensywny wstrzymany.');
+  }
+  const { step, bounds } = physical();
+  const unsupported = mobs.filter(t => {
+    const r = rect(t);
+    return Math.abs(r.w-step)>1 || Math.abs(r.h-step)>1;
+  });
+  if (unsupported.length) throw new Error('Prototyp planuje tylko dla tokenów hordy 1×1.');
+  const collision = (token, from, to) => !movementBlocked(byId(token.id),from,to);
+  // Przy odwrocie sprawdzamy ściany typu sight od strony każdego znanego celu.
+  // Osłona, która jest wyłącznie tokenem graficznym, nie daje rzeczywistej niewidoczności.
+  const hidePolygons = new Map();
+  if(cfg()==='retreat'){
+    const backend=globalThis.CONFIG?.Canvas?.polygonBackends?.sight ?? globalThis.ClockwiseSweepPolygon;
+    if(!backend?.create)throw new Error('Brak mechanizmu widoczności Foundry.');
+    const radius=Math.hypot(bounds.w,bounds.h)+step;
+    for(const t of marked){
+      const polygon=backend.create(t.getCenterPoint(),{type:'sight',radius,angle:360,rotation:0,useThreshold:true,includeDarkness:false});
+      if(!polygon || typeof polygon.contains!=='function')throw new Error('Nie udało się obliczyć widzenia podczas wycofania.');
+      hidePolygons.set(t.id,polygon);
+    }
+  }
+  const output = planHorde({
+    members:mobs.map(t => ({...rect(t),elevation:t.document.elevation??0,budget:movementBudget(t,budget,autoMove)})), targets:marked.map(t=>({...rect(t),threat:getThreat(t)})), obstacles:all().filter(impassableToken).map(rect),
+    covers:covers().map(rect), step, budget, mode:cfg(), bounds, priorityId, distribution,zones,
+    canStep:collision,
+    canHide:(token,from,to)=>{
+      const polygon=hidePolygons.get(to.id),point=byId(token.id).getCenterPoint(from);
+      return Boolean(polygon && !polygon.contains(point.x,point.y));
+    },
+    canReach:(token,from,to) => collision(token,from,{
+      x:to.x+(to.w-token.w)/2, y:to.y+(to.h-token.h)/2
+    })
+  });
+  draft = { sceneId:canvas.scene.id, stamp:snap(), output };
+  refresh();
+  return output;
+}
+async function apply() {
+  gm();
+  if (!draft) throw new Error('Najpierw oblicz plan.');
+  if (draft.stamp !== snap()) {
+    draft = null; refresh();
+    throw new Error('Scena lub cele uległy zmianie. Oblicz nowy plan.');
+  }
+  const current = draft;
+  draft = null;
+  lastPlan = null;
+  const entries = [];
+  last = { sceneId:canvas.scene.id, entries };
+  try {
+    // Kroki wykonujemy po kolei, aby nie przemieszczać tokenów przez ściany.
+    for (const p of current.output) {
+      const token = byId(p.id);
+      if (!token || !p.path.length) continue;
+      const start = { x:token.document.x, y:token.document.y };
+      const entry = { id:p.id, start, end:start };
+      entries.push(entry);
+      for (const to of p.path) {
+        if (canvas.scene.id !== current.sceneId) throw new Error('Zmieniła się scena. Wstrzymano ruch.');
+        const pos = { x:token.document.x, y:token.document.y };
+        const occupied = all().filter(t => t.id !== token.id && impassableToken(t)).some(t => overlaps({...rect(token),...to},rect(t)));
+        const wall = movementBlocked(token,pos,to);
+        if (occupied || wall) throw new Error(`Ruch ${token.name} zablokowany; zatrzymano wykonanie.`);
+        await token.document.update({ x:to.x, y:to.y }, { animate:false });
+        entry.end = { x:token.document.x, y:token.document.y };
+      }
+    }
+    lastPlan = { sceneId:canvas.scene.id, output:current.output };
+    info(`Wykonano plan dla ${entries.length} tokenów. Rzuty i obrażenia rozlicz w CPR.`);
+  } finally { refresh(); }
+}
+async function undo() {
+  gm();
+  if (!last || !last.entries.length || last.sceneId !== canvas.scene.id) throw new Error('Brak ruchu do cofnięcia na tej scenie.');
+  for (const entry of last.entries) {
+    const t = byId(entry.id);
+    if (!t || t.document.x !== entry.end.x || t.document.y !== entry.end.y) {
+      throw new Error('Po wykonaniu planu zmieniono położenie tokenu. Nie cofnięto ruchu.');
+    }
+  }
+  const moving = new Set(last.entries.map(e => e.id));
+  for (const entry of last.entries) {
+    const t = byId(entry.id);
+    if (all().some(o => !moving.has(o.id) && impassableToken(o) && overlaps({...rect(t),...entry.start},rect(o)))) {
+      throw new Error('Początkowa pozycja jest teraz zajęta.');
+    }
+  }
+  await canvas.scene.updateEmbeddedDocuments('Token', last.entries.map(e => ({ _id:e.id,...e.start })), { animate:false });
+  last = null; draft = null; lastPlan = null;
+  refresh(); info('Cofnięto ostatni ruch.');
+}
+
+// 4. Panel MG oddziela interfejs od mechaniki i planera.
+function refresh() {
+  if (!panel?.rendered) return;
+  const root = panel.element;
+  const state = visionState();
+  const members=horde();
+  const labels=tokenLabels(all());
+  root.find('[data-summary]').html(metricsMarkup({members:members.length,visible:state.visible.length,candidates:state.candidates.length,covers:covers().length,sensors:sensors().length}));
+  const risk=riskState(state),zones=risk.zones,safe=zones.filter(z=>!z.blocked&&z.kind!=='area');
+  root.find('[data-risk]').html(riskMarkup(risk));
+  root.find('[data-zone-status]').text(`${zones.filter(z=>z.kind==='exit').length} pkt odwrotu · ${zones.filter(z=>z.kind==='room').length} pomieszczeń · ${safe.length} bez wykrytego celu`);
+  root.find('[data-state]').html(stateMarkup({members:members.length,candidates:state.candidates.length,visible:state.visible.length,enabled:state.enabled,shared:visionEnabled(),draft:!!draft,busy,retreat:cfg()==='retreat',safeZones:safe.length}));
+  root.find('[data-vision-count]').text(`${state.visible.length}/${state.candidates.length}`);
+  root.find('[data-member-count]').text(`${members.length} NPC`);
+  root.find('[data-vision-status]').text(visionEnabled()?`Aktywne oczy: ${state.enabled} (światło: ${state.lightOnly}) | Kamery: ${sensors().length}${state.errors.length?' | Błąd widzenia: '+state.errors[0]:''}`:'Wspólna wizja wyłączona (tryb ręczny).');
+  root.find('[data-seen]').html(visibilityMarkup(state.candidates,state.witnesses,labels,visionEnabled(),getThreat));
+  root.find('[data-members]').html(membersMarkup(members.map(t=>({id:t.id,name:t.name,hp:hp(t),move:moveStat(t)})),labels));
+  const shown = draft?.output ?? lastPlan?.output;
+  root.find('[data-plan]').html(planMarkup(shown,!!draft,labels));
+  const pool = state.candidates;
+  if (priorityId && !pool.some(t=>t.id===priorityId)) priorityId=null;
+  root.find('[data-priority]').html('<option value="">Brak priorytetu</option>'+pool.map(t=>`<option value="${escape(t.id)}">${escape(labels.get(t.id)??t.name)}</option>`).join('')).val(priorityId??'');
+  root.find('[data-target-mode]').val(targetMode);
+  root.find('[data-expected-targets]').val(game.settings.get(ID,'expectedTargets'));
+  root.find('[data-risk-radius]').val(game.settings.get(ID,'riskRadius'));
+  root.find('[data-distribution]').val(distribution).prop('disabled',cfg()==='retreat');
+  root.find('[data-priority]').prop('disabled',cfg()==='retreat');
+  root.find('[data-mode-help]').text(cfg()==='retreat'?'Bieg: 2× MOVE. Wybiera osiągalną strefę o najniższym ryzyku, następnie kryjówkę.':cfg()==='charge'?'Szarża: 2× MOVE i możliwość ataku (reguła kampanii, rozliczana ręcznie).':'Kontakt wręcz i koordynacja ruchu.');
+  const counts = new Map();
+  for (const p of (shown??[]).filter(p=>p.mode!=='retreat')) counts.set(p.targetId,(counts.get(p.targetId)??0)+1);
+  root.find('[data-assignments]').html([...counts].map(([id,n])=>`<span class="hc-assignment">${escape(labels.get(id)??shown.find(p=>p.targetId===id)?.targetName)} <b>${n}</b></span>`).join(''));
+  root.find('[data-action="apply"]').prop('disabled',busy||!draft);
+  root.find('[data-action="undo"]').prop('disabled',busy||!last?.entries.length||last.sceneId!==canvas.scene.id);
+  root.find('[data-action]').not('[data-action="apply"],[data-action="undo"]').prop('disabled',busy);
+}
+async function run(fn) {
+  if (busy) return;
+  busy = true; refresh();
+  try { await fn(); }
+  catch (error) { console.error(ID,error); warn(error.message??String(error)); }
+  finally { busy = false; refresh(); }
+}
+function open() {
+  gm();
+  if (panel?.rendered) { panel.bringToTop(); refresh(); return; }
+  const content = panelMarkup({hasMembers:horde().length>0});
+  panel = new Dialog({
+    title:'CPR Horde Controller', content, buttons:{close:{label:'Zamknij'}},
+    render:html => {
+      html.find('[data-mode]').val(cfg());
+      html.find('[data-shared-vision]').prop('checked',visionEnabled());
+      html.on('change','[data-shared-vision]',ev=>run(async()=>{ await game.settings.set(ID,'sharedVision',ev.currentTarget.checked); draft=null; visionCache=null; }));
+      html.on('change','[data-threat]',ev=>{const {dataset,value}=ev.currentTarget;run(()=>setThreat(dataset.threat,value));});
+      html.on('change','[data-expected-targets], [data-risk-radius]',ev=>{
+        const el=ev.currentTarget,expected=el.hasAttribute('data-expected-targets');
+        const value=Math.trunc(Number(el.value));
+        run(async()=>{
+        if(!Number.isFinite(value)||value<(expected?0:1)||value>(expected?100:64))throw new Error('Wpisz poprawną liczbę.');
+        await game.settings.set(ID,expected?'expectedTargets':'riskRadius',value);draft=null;lastPlan=null;
+        });
+      });
+      html.on('change','[data-mode]', () => run(async () => {
+        await game.settings.set(ID,'mode',html.find('[data-mode]').val()); draft = null; lastPlan=null;
+      }));
+      html.on('change','[data-budget], [data-auto-move]', () => { draft = null; refresh(); });
+      html.on('change','[data-target-mode]', ev => { targetMode=ev.currentTarget.value;priorityId=null;draft=null;refresh(); });
+      html.on('change','[data-distribution]', ev => { distribution=ev.currentTarget.value;draft=null;refresh(); });
+      html.on('change','[data-priority]', ev => { priorityId=ev.currentTarget.value||null;draft=null;refresh(); });
+      html.on('click','[data-action]', ev => {
+        const actions = { horde:()=>mark('horde'), target:()=>mark('target'), 'auto-targets':autoTargets,
+          cover:()=>mark('cover'), sensor:()=>mark('sensor'), clear:()=>mark(null), select:chooseAll,
+          'retreat-tile':()=>markZone('exit'),'retreat-room':()=>markZone('room'),'risk-room':()=>markZone('area'),'clear-zone':()=>markZone(null),
+          reveal, initiative, plan:()=>plan(Number(html.find('[data-budget]').val()),html.find('[data-auto-move]').prop('checked')), apply, undo };
+        const action = actions[ev.currentTarget.dataset.action];
+        if (action) run(action);
+      });
+      html.on('click','[data-action-card]', ev => run(() => {
+        const t = byId(ev.currentTarget.dataset.actionCard);
+        const target = byId(ev.currentTarget.dataset.targetId);
+        if (!t?.actor || !target || !active(t) || !active(target) || target.document.hidden || !targets().some(v=>v.id===target.id)) {
+          throw new Error('NPC lub cel jest niedostępny albo cel zniknął ze wspólnego pola widzenia.');
+        }
+        t.control(); target.setTarget(true,{releaseOthers:true}); t.actor.sheet.render(true);
+      }));
+      html.on('click','[data-token]', ev => {
+        const t = byId(ev.currentTarget.dataset.token);
+        if (t) { t.control(); canvas.animatePan({x:t.center.x,y:t.center.y}); }
+      });
+      setTimeout(refresh,0);
+    }, close:() => { panel = null; }
+  }, { width:700, resizable:true });
+  panel.render(true);
+}
+
+// 5. Hooki Foundry. Publiczne API służy wyłącznie MG (brak przycisków dla graczy).
+Hooks.once('init', () => {
+  game.settings.register(ID,'expectedTargets',{name:'Oczekiwana liczba celów',scope:'world',config:false,type:Number,default:0});
+  game.settings.register(ID,'riskRadius',{name:'Promień przypuszczalnej obecności',scope:'world',config:false,type:Number,default:12});
+  game.settings.register(ID,'threatRatings',{name:'Oceny zagrożenia postaci',scope:'world',config:false,type:Object,default:{}});
+  game.settings.register(ID,'sharedVision',{name:'Wspólny wzrok hordy',scope:'world',config:false,type:Boolean,default:true});
+  game.settings.register(ID,'mode',{
+    name:'Profil działania grupy', scope:'world', config:false, type:String, default:'rush',
+    choices:{ rush:'Wręcz', cover:'Wręcz + osłony', retreat:'Wycofanie (bieg)', charge:'Szarża (reguła kampanii)' }
+  });
+});
+Hooks.once('ready', () => {
+  if (game.user.isGM) game.modules.get(ID).api = { open, mark, plan, apply, undo, initiative, autoTargets, visionState, markZone, setThreat };
+});
+Hooks.on('getSceneControlButtons', controls => {
+  if (!game.user.isGM) return;
+  const token = controls.find(c => c.name === 'token');
+  if (token) token.tools.push({name:'cpr-horde-panel',title:'Horde Controller',icon:'fas fa-users',button:true,onClick:open});
+});
+Hooks.on('canvasReady', () => { draft=null; last=null; lastPlan=null; priorityId=null; targetMode='auto'; visionCache=null; refresh(); });
+Hooks.on('updateToken', () => { if (!busy) { draft=null; refresh(); } });
+Hooks.on('createToken', () => { draft=null; refresh(); });
+Hooks.on('deleteToken', () => { draft=null; refresh(); });
+Hooks.on('targetToken', () => { draft=null; refresh(); });
+
+for (const event of ['createWall','updateWall','deleteWall','updateActor','createAmbientLight','updateAmbientLight','deleteAmbientLight','updateScene','createTile','updateTile','deleteTile','createRegion','updateRegion','deleteRegion']) Hooks.on(event, () => { if(!busy) {draft=null;visionCache=null;refresh();} });
+
+// Gdy Foundry przeliczy oświetlenie, odśwież wynik bez ingerencji w źródła widzenia.
+Hooks.on('lightingRefresh', () => { if (!busy && panel?.rendered) {visionCache=null;refresh();} });

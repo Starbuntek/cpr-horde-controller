@@ -1,0 +1,82 @@
+/* Wyłącznie panel modułu; nie modyfikuje innych okien Foundry. */
+.cpr-horde {
+  --hc-bg:#151b20; --hc-card:#202831; --hc-line:#3b4a57; --hc-text:#edf1f4;
+  --hc-muted:#b4c2cd; --hc-accent:#7ecddd; --hc-green:#87d8a6; --hc-warn:#f4cd80;
+  color:var(--hc-text); background:var(--hc-bg); padding:12px; border-radius:9px;
+  font-size:13px; line-height:1.35; display:grid; gap:9px;
+}
+.cpr-horde *, .cpr-horde *::before, .cpr-horde *::after { box-sizing:border-box; }
+.cpr-horde p, .cpr-horde h2, .cpr-horde h3 { margin:0; border:0; color:inherit; }
+.cpr-horde .hc-header { display:flex; align-items:start; justify-content:space-between; gap:8px; padding:4px 2px 6px; }
+.cpr-horde .hc-eyebrow { color:var(--hc-accent); font-size:10px; font-weight:700; letter-spacing:1.1px; }
+.cpr-horde h2 { font-size:20px; font-weight:700; line-height:1.25; }
+.cpr-horde .hc-header p, .cpr-horde .hc-meta, .cpr-horde .hc-help, .cpr-horde .hc-foot { color:var(--hc-muted); font-size:11.5px; }
+.cpr-horde .hc-version { white-space:nowrap; color:var(--hc-muted); border:1px solid var(--hc-line); padding:4px 7px; border-radius:12px; font-size:10px; }
+.cpr-horde .hc-metrics { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:6px; }
+.cpr-horde .hc-metric { background:var(--hc-card); padding:9px; border:1px solid var(--hc-line); border-radius:7px; display:flex; flex-direction:column; gap:2px; min-width:0; }
+.cpr-horde .hc-metric strong { font-size:21px; line-height:1.1; color:var(--hc-accent); font-variant-numeric:tabular-nums; }
+.cpr-horde .hc-metric span { color:var(--hc-muted); font-size:11px; }
+.cpr-horde .hc-state { display:flex; align-items:center; gap:8px; padding:8px 10px; background:#1c3038; border:1px solid #335764; border-radius:6px; font-size:12px; }
+.cpr-horde .hc-dot { width:9px; height:9px; border-radius:50%; flex:0 0 9px; background:var(--hc-accent); }
+.cpr-horde .hc-dot.good { background:var(--hc-green); } .cpr-horde .hc-dot.warn { background:var(--hc-warn); }
+.cpr-horde .hc-section { background:var(--hc-card); border:1px solid var(--hc-line); border-radius:7px; min-width:0; }
+.cpr-horde .hc-section summary, .cpr-horde .hc-section h3 { padding:9px 10px; font-size:13px; font-weight:700; display:flex; align-items:center; gap:7px; }
+.cpr-horde .hc-section summary { cursor:pointer; list-style:none; user-select:none; }
+.cpr-horde .hc-section summary::-webkit-details-marker { display:none; }
+.cpr-horde .hc-section summary::after { content:'›'; margin-left:3px; color:var(--hc-muted); font-size:17px; line-height:1; transform:rotate(0); }
+.cpr-horde .hc-section[open] summary::after { transform:rotate(90deg); }
+.cpr-horde .hc-section summary:hover { background:#2b3640; border-radius:6px; }
+.cpr-horde .hc-section .hc-meta { margin-left:auto; font-weight:400; text-align:right; }
+.cpr-horde .hc-step { display:inline-grid; place-items:center; background:#324b59; color:#b5edfa; width:21px; height:21px; border-radius:5px; font-size:12px; flex:none; }
+.cpr-horde .hc-section-body { display:grid; gap:8px; padding:8px 10px 10px; border-top:1px solid var(--hc-line); min-width:0; }
+.cpr-horde .hc-action-grid, .cpr-horde .hc-command-buttons { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; }
+.cpr-horde button { display:inline-flex; align-items:center; justify-content:center; gap:5px; color:var(--hc-text); border:1px solid #586775; background:#34424d; border-radius:5px; padding:6px 8px; min-height:32px; width:100%; height:auto; line-height:1.2; text-align:center; font-size:12px; white-space:normal; cursor:pointer; }
+.cpr-horde button:hover { background:#435668; box-shadow:none; border-color:var(--hc-accent); }
+.cpr-horde button:disabled { opacity:.42; cursor:default; }
+.cpr-horde .hc-secondary-grid button { background:transparent; color:var(--hc-muted); }
+.cpr-horde button.hc-primary { background:#17647b; border-color:#4298ae; color:white; font-weight:700; }
+.cpr-horde button.hc-execute { background:#226345; border-color:#5a9e78; color:white; font-weight:700; }
+.cpr-horde .hc-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+.cpr-horde .hc-fields label { display:grid; gap:3px; min-width:0; font-size:11.5px; color:var(--hc-muted); }
+.cpr-horde select, .cpr-horde input[type=number] { width:100%; min-width:0; max-width:100%; color:var(--hc-text); background:#151b20; border:1px solid #586775; border-radius:4px; padding:4px 6px; font-size:12px; height:30px; }
+.cpr-horde option { background:#151b20; color:var(--hc-text); }
+.cpr-horde .hc-options { display:flex; align-items:center; flex-wrap:wrap; gap:6px 15px; }
+.cpr-horde .hc-check,.cpr-horde .hc-budget { display:flex; align-items:center; gap:5px; font-size:12px; }
+.cpr-horde .hc-check input { flex:none; width:17px; height:17px; margin:0; accent-color:#3595b0; }
+.cpr-horde .hc-budget { margin-left:auto; color:var(--hc-muted); }
+.cpr-horde .hc-budget input { width:55px; }
+.cpr-horde .hc-vision-toggle { border-top:1px solid var(--hc-line); padding-top:7px; }
+.cpr-horde .hc-assignments { display:flex; flex-wrap:wrap; gap:4px; }
+.cpr-horde .hc-assignments:empty { display:none; }
+.cpr-horde .hc-assignment { display:inline-flex; gap:4px; align-items:center; color:var(--hc-muted); background:#18232b; border:1px solid #465866; border-radius:5px; padding:2px 6px; font-size:11px; }
+.cpr-horde .hc-assignment b { color:var(--hc-text); }
+.cpr-horde .hc-empty { color:var(--hc-muted); padding:7px; text-align:center; font-size:12px; }
+.cpr-horde .hc-plan-empty { border:1px dashed #465866; border-radius:5px; padding:12px; }
+.cpr-horde .hc-plan-header { display:flex; justify-content:space-between; align-items:center; gap:6px; padding:4px 0 8px; font-size:12px; }
+.cpr-horde .hc-plan-header span { color:var(--hc-muted); font-size:11px; }
+.cpr-horde .hc-table-wrap { overflow-x:auto; }
+.cpr-horde .hc-table { width:100%; table-layout:auto; border-collapse:collapse; background:transparent; border:0; margin:0; font-size:12px; }
+.cpr-horde .hc-table th { color:var(--hc-muted); background:#182129; font-size:10.5px; text-align:left; font-weight:600; padding:6px; border-bottom:1px solid var(--hc-line); }
+.cpr-horde .hc-table td { padding:6px; border-bottom:1px solid #3b4a57; color:var(--hc-text); vertical-align:middle; overflow-wrap:anywhere; }
+.cpr-horde .hc-table tr:nth-child(even) { background:#25313a; }
+.cpr-horde .hc-table small { color:var(--hc-muted); }
+.cpr-horde button.hc-token-link { background:transparent; border:0; justify-content:flex-start; text-align:left; padding:0; min-height:18px; font-weight:700; color:#a3d8e6; }
+.cpr-horde button.hc-card-button { padding:4px 6px; min-height:25px; white-space:nowrap; }
+.cpr-horde .hc-pill { border-radius:12px; display:inline-block; padding:3px 7px; font-size:10.5px; white-space:nowrap; font-weight:600; }
+.cpr-horde .hc-pill.good { background:#234239; color:#a5eac0; }
+.cpr-horde .hc-pill.muted { background:#3c4148; color:#ced7df; }
+.cpr-horde .hc-pill.neutral { background:#284b5b; color:#a0deed; }
+.cpr-horde .hc-cover { display:block; font-size:10px; margin-top:3px; }
+.cpr-horde .hc-seen-row,.cpr-horde .hc-member { display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:5px 8px; padding:6px; border-bottom:1px solid var(--hc-line); }
+.cpr-horde .hc-witnesses { grid-column:1/-1; font-size:11px; color:var(--hc-muted); overflow-wrap:anywhere; }
+.cpr-horde .hc-member { grid-template-columns:minmax(0,1fr) auto auto auto; }
+.cpr-horde .hc-member button { min-height:25px; padding:4px 6px; }
+.cpr-horde .hc-stat { color:var(--hc-muted); white-space:nowrap; }
+.cpr-horde .hc-foot { padding:3px 2px; }
+
+.cpr-horde .hc-threat { display:flex; align-items:center; gap:5px; font-size:11px; color:var(--hc-muted); }
+.cpr-horde .hc-threat input { width:60px; height:26px; }
+.cpr-horde .hc-risk-row { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:5px; padding:6px; border-bottom:1px solid var(--hc-line); }
+.cpr-horde .hc-risk-row .hc-help { grid-column:1/-1; }
+.cpr-horde .hc-pill.danger { background:#623434; color:#ffcece; }
+.cpr-horde .hc-pill.warn { background:#594928; color:#ffdfa0; }

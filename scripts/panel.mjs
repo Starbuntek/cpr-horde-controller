@@ -1,0 +1,104 @@
+/* Warstwa prezentacji. Nie steruje tokenami ani nie zmienia mechaniki gry. */
+export const escape = text => String(text ?? '').replace(/[&<>"']/g,
+  c => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[c]));
+const button=(action,label,icon,cls='')=>`<button type="button" class="${cls}" data-action="${action}"><i class="fas fa-${icon}" aria-hidden="true"></i> ${label}</button>`;
+const help=(s)=>`<p class="hc-help">${s}</p>`;
+export function panelMarkup({hasMembers=false}={}) {
+  return `<section class="cpr-horde">
+    <header class="hc-header"><div><span class="hc-eyebrow">NARZĘDZIA MISTRZA GRY</span><h2>Sterowanie grupą NPC</h2><p>Planowanie ruchu na aktualnej scenie</p></div><span class="hc-version">v0.2.1 · CPR</span></header>
+    <div class="hc-metrics" data-summary aria-live="polite"></div>
+    <div class="hc-state" data-state aria-live="polite"></div>
+    <details class="hc-section" ${hasMembers?'':'open'}>
+      <summary><span class="hc-step">1</span> Przygotowanie sceny <span class="hc-meta">Oznaczenia tokenów</span></summary>
+      <div class="hc-section-body">
+        ${help('Zaznacz tokeny na mapie i przypisz im rolę. Gracze przypisani do kont są wykrywani automatycznie.')}
+        <div class="hc-action-grid">
+          ${button('horde','Dodaj NPC do hordy','users')}${button('target','Dodaj cel / sojusznika graczy','crosshairs')}${button('auto-targets','Wykryj graczy','user-check')}
+          ${button('cover','Oznacz osłonę','shield-alt')}${button('sensor','Oznacz kamerę','video')}${button('clear','Usuń oznaczenia','eraser')}
+        </div>
+        <div class="hc-action-grid hc-secondary-grid">
+          ${button('select','Zaznacz całą hordę','users')}${button('reveal','Pokaż zaznaczone osłony','eye')}${button('initiative','Wspólna inicjatywa','dice-d20')}
+        </div>
+        <p data-zone-status class="hc-help"></p>
+        <div class="hc-action-grid">
+          ${button('retreat-tile','Tile odwrotu','running')}${button('retreat-room','Region schronienia','door-closed')}${button('risk-room','Region tylko analizy','map')}${button('clear-zone','Usuń oznaczenie strefy','eraser')}
+        </div>
+        ${help('Zaznacz Tile wyjścia, Region schronienia albo Region tylko do oceny ryzyka na właściwej warstwie. Oznaczenie nie zmienia widoczności obiektu.')}
+      </div>
+    </details>
+    <details class="hc-section" open>
+      <summary><span class="hc-step">2</span> Ustawienia ruchu <span class="hc-meta">Zachowanie NPC</span></summary>
+      <div class="hc-section-body">
+        <div class="hc-fields">
+          <label>Profil<select data-mode><option value="rush">Wręcz — koordynacja</option><option value="cover">Wręcz + osłony</option><option value="retreat">Wycofanie — bieg (2× MOVE)</option><option value="charge">Szarża — 2× MOVE + atak</option></select></label>
+          <label>Rozdział celów<select data-distribution><option value="balanced">Koordynowany / rozstawienie</option><option value="nearest">Najbliższy</option></select></label>
+          <label>Źródło celów<select data-target-mode><option value="auto">Gracze + oznaczone NPC</option><option value="manual">Tylko ręcznie wskazane (T)</option></select></label>
+          <label>Priorytet zagrożenia<select data-priority><option value="">Brak priorytetu</option></select></label>
+        </div>
+        <p data-mode-help class="hc-help"></p>
+        <div class="hc-options">
+          <label class="hc-check"><input data-auto-move type="checkbox" checked> MOVE z karty postaci</label>
+          <label class="hc-budget">MOVE ręczny / zastępczy <input data-budget type="number" min="0" max="24" value="4" aria-label="Limit ruchu w polach"><small>pól</small></label>
+        </div>
+        <label class="hc-check hc-vision-toggle"><input data-shared-vision type="checkbox"> Wspólny wzrok grupy <span class="hc-meta">NPC i kamery</span></label>
+      </div>
+    </details>
+    <section class="hc-section hc-command">
+      <h3><span class="hc-step">3</span> Plan i wykonanie</h3>
+      <div class="hc-section-body">
+        <div class="hc-command-buttons">${button('plan','Oblicz plan','route','hc-primary')}${button('apply','Wykonaj ruch','play','hc-execute')}${button('undo','Cofnij ruch','undo')}</div>
+        <div data-assignments class="hc-assignments"></div>
+        <div data-plan aria-live="polite"></div>
+      </div>
+    </section>
+    <details class="hc-section"><summary><i class="fas fa-eye" aria-hidden="true"></i> Widoczność celów <span class="hc-meta" data-vision-count></span></summary>
+      <div class="hc-section-body"><p data-vision-status class="hc-help"></p><div data-seen></div>${help('Włącz Vision na NPC i kamerach. Jeden obserwator wystarczy; zamknięte ściany zasłaniają cele.')}</div>
+    </details>
+    <details class="hc-section"><summary><i class="fas fa-calculator" aria-hidden="true"></i> Kalkulacja ryzyka Aresa <span class="hc-meta">Oceny pomieszczeń</span></summary>
+      <div class="hc-section-body"><div class="hc-fields"><label>Liczba znanych przeciwników (0 = auto)<input data-expected-targets type="number" min="0" max="100" value="0"></label><label>Promień przypuszczeń (pola)<input data-risk-radius type="number" min="1" max="64" value="12"></label></div><div data-risk></div>${help('Ryzyko to estymacja, a nie pozycja niewykrytego gracza. Oceny indywidualne zmienisz w Widoczności celów.')}</div>
+    </details>
+    <details class="hc-section"><summary><i class="fas fa-users" aria-hidden="true"></i> Lista NPC <span class="hc-meta" data-member-count></span></summary><div data-members class="hc-section-body"></div></details>
+    <footer class="hc-foot">Rzuty, obrażenia i właściwy zasięg rozlicza MG. Plan nie zmienia mapy, dopóki nie klikniesz „Wykonaj ruch”.</footer>
+  </section>`;
+}
+export function tokenLabels(tokens) {
+  const counts=new Map(), labels=new Map(), seen=new Map();
+  for(const t of tokens) counts.set(t.name,(counts.get(t.name)??0)+1);
+  for(const t of [...tokens].sort((a,b)=>String(a.id).localeCompare(String(b.id)))) {
+    const n=(seen.get(t.name)??0)+1;seen.set(t.name,n);
+    labels.set(t.id,counts.get(t.name)>1?`${t.name} #${n}`:t.name);
+  }
+  return labels;
+}
+export function metricsMarkup({members,visible,candidates,covers,sensors}) {
+  return [[members,'NPC'],[`${visible}/${candidates}`,'Widoczne cele'],[covers,'Osłony'],[sensors,'Kamery']].map(([value,label])=>`<div class="hc-metric"><strong>${escape(value)}</strong><span>${label}</span></div>`).join('');
+}
+export function stateMarkup({members,candidates,visible,enabled,shared,draft,busy,retreat=false,safeZones=0}) {
+  const [type,message] = busy?['neutral','Przetwarzanie…']:!members?['warn','Zaznacz tokeny i dodaj je do hordy.']:draft?['good','Plan gotowy. Sprawdź go, następnie wykonaj ruch.']:retreat&&safeZones?['good','Gotowe do wycofania w oznaczone strefy.']:!candidates?['warn','Nie wykryto celów. Wskaż graczy lub oznacz NPC.']:shared&&!enabled?['warn','Brak aktywnych obserwatorów. Sprawdź Vision.']:!visible?['warn','Brak widocznych celów. Ruch ofensywny wstrzymany.']:['good','Gotowe do planowania.'];
+  return `<span class="hc-dot ${type}"></span>${message}`;
+}
+export function visibilityMarkup(candidates,witnesses,labels,shared,getThreat=()=>10){
+
+  if(!candidates.length)return '<p class="hc-empty">Brak celów na scenie.</p>';
+  return candidates.map(t=>{
+    const ws=shared?witnesses.get(t.id)??[]:[{id:t.id,name:'Tryb ręczny'}],names=ws.map(w=>labels.get(w.id)??w.name).join(', ');
+    return `<article class="hc-seen-row"><strong>${escape(labels.get(t.id)??t.name)}</strong><span class="hc-pill ${ws.length?'good':'muted'}" title="${escape(names)}">${shared?(ws.length?`Widoczny · ${ws.length} oczu`:'Niewidoczny'):'Tryb ręczny'}</span>${`<label class="hc-threat">Zagrożenie <input type="number" min="0" max="100" step="1" data-threat="${escape(t.id)}" value="${escape(getThreat(t))}" title="Ocena zagrożenia, zapisywana dla postaci"></label>`}${ws.length?`<span class="hc-witnesses">${escape(names)}</span>`:''}</article>`;
+  }).join('');
+}
+export function membersMarkup(members,labels){
+  if(!members.length)return '<p class="hc-empty">Brak oznaczonych NPC.</p>';
+  return members.map(t=>`<article class="hc-member"><strong>${escape(labels.get(t.id)??t.name)}</strong><span class="hc-stat">${t.hp===null?'—':escape(t.hp)+' PZ'}</span><span class="hc-stat">${t.move===null?'—':'MOVE '+escape(t.move)}</span><button type="button" data-token="${escape(t.id)}" title="Wybierz token na mapie"><i class="fas fa-map-marker-alt" aria-hidden="true"></i> Pokaż</button></article>`).join('');
+}
+export function planMarkup(shown,isDraft,labels){
+  if(!shown?.length)return '<div class="hc-empty hc-plan-empty">Brak planu. Kliknij <strong>Oblicz plan</strong>, aby zobaczyć propozycję ruchu.</div>';
+  const retreat=shown[0]?.mode==='retreat', charge=shown[0]?.mode==='charge';
+  const rows=shown.map(p=>`<tr><td><button class="hc-token-link" type="button" data-token="${escape(p.id)}" title="Pokaż NPC na mapie">${escape(labels.get(p.id)??p.name)}</button></td><td>${escape(labels.get(p.targetId)??p.targetName)}</td><td><strong>${p.path.length}/${p.budget}</strong> <small>pól</small></td><td><span class="hc-pill ${p.adjacent||p.hidden?'good':p.path.length?'neutral':'muted'}">${retreat?(p.arrived?'W strefie odwrotu':p.zone?'Do strefy':p.hidden?'Poza linią wzroku':p.path.length?'Wycofanie':'Bez ruchu'):p.adjacent?(charge?'Szarża: przy celu':'Przy celu'):p.path.length?'Podejście':'Bez ruchu'}</span>${p.zoneRisk!=null?`<small class="hc-cover">Ryzyko ${Math.round(p.zoneRisk)}</small>`:''}${p.coverName?`<small class="hc-cover">Osłona: ${escape(p.coverName)}</small>`:''}</td><td>${!retreat&&!isDraft&&p.adjacent?`<button class="hc-card-button" type="button" data-action-card="${escape(p.id)}" data-target-id="${escape(p.targetId)}" title="Otwórz kartę NPC i wskaż cel"><i class="fas fa-id-card" aria-hidden="true"></i> Karta</button>`:'—'}</td></tr>`).join('');
+  return `<div class="hc-plan-header"><strong>${isDraft?'Podgląd planu':'Ostatni wykonany plan'}</strong><span>${retreat?`${shown.filter(p=>p.hidden).length}/${shown.length} NPC poza linią wzroku`:`${shown.filter(p=>p.adjacent).length}/${shown.length} NPC przy celu`}</span></div><div class="hc-table-wrap"><table class="hc-table"><thead><tr><th>NPC</th><th>${retreat?(shown.some(p=>p.zone)?'Kierunek odwrotu':'Zagrożenie'):'Cel'}</th><th>Ruch</th><th>Status</th><th>Karta</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+}
+
+export function riskMarkup(risk){
+  const statusLabel={occupied:'Wykryte zagrożenie',potential:'Potencjalne zagrożenie',near:'W pobliżu grupy',unknown:'Brak danych',lower:'Niższe ryzyko'};
+  const head=`<p class="hc-help">Wykryto ${risk.seen}/${risk.expected} · Nieznana pozycja: ${risk.missing}</p>`;
+  if(!risk.zones.length)return head+'<p class="hc-empty">Oznacz Regiony, aby oceniać ryzyko pomieszczeń.</p>';
+  return head+risk.zones.map(z=>`<div class="hc-risk-row"><strong>${escape(z.name)}</strong><span class="hc-pill ${z.blocked?'danger':z.status==='potential'||z.status==='near'?'warn':z.status==='lower'?'good':'muted'}">${statusLabel[z.status]}</span><div class="hc-help">W środku: ${z.visibleCount} · Suma: ${Math.round(z.direct)} · W pobliżu: ${z.nearbyCount} · Ryzyko: ${Math.round(z.risk)}</div></div>`).join('');
+}

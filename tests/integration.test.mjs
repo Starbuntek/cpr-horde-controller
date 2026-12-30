@@ -1,0 +1,122 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+const handlers={};
+globalThis.Hooks={once:(event,fn)=>(handlers[event]??=[]).push(fn),on:(event,fn)=>(handlers[event]??=[]).push(fn)};
+const runHook=(event,...args)=>{for(const fn of handlers[event]??[])fn(...args);};
+const settings=new Map();const moduleRecord={};
+globalThis.game={user:{isGM:true,targets:new Set()},settings:{register:(_id,k,o)=>settings.set(k,o.default),get:(_id,k)=>settings.get(k),set:async(_id,k,v)=>settings.set(k,v)},modules:new Map([['cpr-horde-controller',moduleRecord]])};
+globalThis.CONFIG={Canvas:{polygonBackends:{sight:{create:()=>({contains:()=>true})}}}};
+globalThis.CONST={GRID_TYPES:{SQUARE:1},TOKEN_DISPLAY_MODES:{ALWAYS:50}};
+globalThis.ui={notifications:{warn:()=>{},info:()=>{}}};
+function token(id,x,y,actorName=id){
+  const flags=new Map();const doc={x,y,actorId:id,width:1,height:1,hidden:false,sight:{enabled:true,range:null,angle:360},rotation:0,getFlag:(_id,k)=>flags.get(k),setFlag:async(_id,k,v)=>flags.set(k,v),unsetFlag:async(_id,k)=>flags.delete(k),update:async(ch)=>{Object.assign(doc,ch);runHook('updateToken',doc,ch);}};
+  return {id,name:id,document:doc,actor:{name:actorName,system:{derivedStats:{hp:{value:10,max:10}}}},getSize:()=>({width:100,height:100}),getCenterPoint:p=>({x:(p??doc).x+50,y:(p??doc).y+50}),checkCollision:()=>false};
+}
+const a=token('a',100,300), b=token('b',100,400), p=token('p',700,300); const tokens=[a,b,p];
+const scene={id:'scene1',walls:[],grid:{type:1,distance:2},updateEmbeddedDocuments:async(_kind,updates)=>{for(const {_id,...ch} of updates)await tokens.find(t=>t.id===_id).document.update(ch);}};
+let lit=false;
+globalThis.canvas={ready:true,scene,effects:{testInsideLight:()=>lit},grid:{size:100},dimensions:{sceneRect:{x:0,y:0,width:1200,height:1200}},tokens:{placeables:tokens,controlled:[a,b],get:id=>tokens.find(t=>t.id===id)}};
+await import('../scripts/main.mjs');runHook('init');runHook('ready');const api=moduleRecord.api;
+test('marks selected NPCs; creates plan, applies it, undoes it, rejects stale plan',async()=>{
+  assert.ok(api);await api.mark('horde');assert.equal(a.document.getFlag('cpr-horde-controller','role'),'horde');
+  game.user.targets.add(p);const planned=api.plan(3);assert.equal(planned.length,2);assert.equal(a.document.x,100);await api.apply();assert.ok(a.document.x>100);assert.ok(b.document.x>100);await api.undo();assert.equal(a.document.x,100);assert.equal(b.document.x,100);
+  api.plan(2);p.document.x=800;await assert.rejects(api.apply(),/zmianie/);assert.equal(a.document.x,100);p.document.x=700;
+});
+test('manual movement after execution prevents undo',async()=>{api.plan(1);await api.apply();const before=a.document.x;await a.document.update({x:before+100});await assert.rejects(api.undo(),/zmieniono/);assert.equal(a.document.x,before+100);});
+test('group initiative uses system roll, refuses overwrite',async()=>{
+  const combatants = new Map([['ca',{id:'ca',initiative:null}],['cb',{id:'cb',initiative:null}]]);
+  game.combat = {scene,started:false,combatants,getCombatantsByToken:id=>[combatants.get('c'+id)],rollInitiative:async(ids)=>{assert.deepEqual(ids,['ca']);combatants.get('ca').initiative=16;},updateEmbeddedDocuments:async(_kind,updates)=>{for(const {_id,initiative} of updates)combatants.get(_id).initiative=initiative;}};
+  await api.initiative();assert.equal(combatants.get('cb').initiative,16);
+  await assert.rejects(api.initiative(),/już inicjatywę/);
+});
+test('GM-only mechanics and scene controls registration',async()=>{
+  const controls=[{name:'token',tools:[]}];runHook('getSceneControlButtons',controls);assert.equal(controls[0].tools[0].name,'cpr-horde-panel');
+  game.user.isGM=false;assert.throws(()=>api.plan(2),/Tylko MG/);const other=[{name:'token',tools:[]}];runHook('getSceneControlButtons',other);assert.equal(other[0].tools.length,0);game.user.isGM=true;
+});
+
+test('automatic PC selection and individual MOVE',async()=>{game.user.targets.clear();game.users=[{isGM:false,character:{id:'p'}},{isGM:true,character:{id:'a'}}];game.user.updateTokenTargets=ids=>{game.user.targets=new Set(tokens.filter(t=>ids.includes(t.id)));};a.actor.system.stats={move:{value:1}};b.actor.system.stats={move:{value:0}};api.autoTargets();assert.deepEqual([...game.user.targets].map(t=>t.id),['p']);game.user.targets.clear();const result=api.plan(4,true);assert.equal(result.find(x=>x.id==='a').budget,1);assert.equal(result.find(x=>x.id==='b').budget,0);assert.equal(result.find(x=>x.id==='b').path.length,0);scene.grid.distance=1;assert.equal(api.plan(4,true).find(x=>x.id==='a').budget,1);scene.grid.distance=2;assert.equal(api.plan(4,false).find(x=>x.id==='b').budget,4);});
+test('manual NPC allies join automatic PCs; cover token does not block actual movement',async()=>{
+  const ally=token('ally',700,700), table=token('table',200,300,'Cover Helper');
+  tokens.push(ally,table);a.document.x=100;a.document.y=300;b.document.x=100;b.document.y=650;p.document.x=400;p.document.y=300;
+  a.actor.system.stats={move:{value:2}};b.actor.system.stats={move:{value:2}};
+  canvas.tokens.controlled=[ally];await api.mark('target');
+  game.users=[{isGM:false,character:{id:'p'}}];game.user.targets=new Set([p]);
+  const proposed=api.plan(2,true);
+  assert.ok(proposed.some(x=>x.targetId==='p'));assert.ok(proposed.some(x=>x.targetId==='ally'));
+  const first=proposed.find(x=>x.id==='a');assert.ok(first.path.some(q=>q.x===200&&q.y===300));
+  await api.apply();assert.equal(a.document.x,300);assert.equal(table.document.x,200);
+});
+
+test('regression: MOVE 5 is five squares even on scene grid distance 5',async()=>{a.actor.system.stats={move:{value:5}};scene.grid.distance=5;const out=api.plan(2,true);assert.equal(out.find(p=>p.id==='a').budget,5);scene.grid.distance=2;});
+
+test('shared vision: hidden target omitted for everybody, one observer informs entire group, camera expands coverage', async()=>{
+  const ally=tokens.find(t=>t.id==='ally');
+  const camera=token('cam',700,700);
+  tokens.push(camera);canvas.tokens.controlled=[camera];await api.mark('sensor');
+  a.document.x=100;a.document.y=300;b.document.x=100;b.document.y=600;p.document.x=400;p.document.y=300;
+  ally.document.x=700;ally.document.y=600;
+  a.document.sight.range=0;b.document.sight.range=0;camera.document.sight.enabled=false;
+  game.users=[{isGM:false,character:{id:'p'}}];game.user.targets.clear();
+  assert.equal(api.visionState().visible.length,0); assert.throws(()=>api.plan(2,true),/nie widzi/);
+  assert.equal(api.visionState().enabled,2);
+  lit=true;assert.equal(api.visionState().visible.length,2);
+  lit=false;assert.equal(api.visionState().visible.length,0);
+  a.document.sight.range=8; // scene grid distance 2, four squares
+  const first=api.visionState();assert.ok(first.visible.some(t=>t.id==='p'));assert.ok(!first.visible.some(t=>t.id==='ally'));
+  const plan=api.plan(2,true);assert.ok(plan.every(x=>x.targetId==='p'));
+  camera.document.sight.enabled=true;camera.document.sight.range=4;
+  assert.ok(api.visionState().visible.some(t=>t.id==='ally'));
+  // Simulate sight-blocking walls. Range alone must not reveal a player.
+  CONFIG.Canvas.polygonBackends.sight.create=()=>({contains:()=>false});
+  a.document.rotation=90;camera.document.rotation=90;
+  assert.equal(api.visionState().visible.length,0);assert.throws(()=>api.plan(2,true),/nie widzi/);
+  CONFIG.Canvas.polygonBackends.sight.create=()=>({contains:()=>true});
+});
+
+test('door restriction is used by planning and execution even with permissive native collision',async()=>{
+  game.settings.set('cpr-horde-controller','sharedVision',false);
+  a.document.x=100;a.document.y=100;b.document.x=100;b.document.y=900;p.document.x=400;p.document.y=100;
+  const ally=tokens.find(t=>t.id==='ally');ally.document.x=900;ally.document.y=900;
+  const door={id:'locked',door:1,ds:2,c:[200,0,200,1200],move:0};scene.walls.push(door);
+  const closed=api.plan(3);assert.ok(closed.every(q=>q.end.x<200));
+  door.ds=1;const open=api.plan(3);assert.ok(open.some(q=>q.end.x>=200));
+  door.ds=0;await assert.rejects(api.apply(),/zmianie/);
+  door.ds=1;api.plan(3);await api.apply();assert.ok(a.document.x>=200);
+  scene.walls.splice(0);game.settings.set('cpr-horde-controller','sharedVision',true);
+});
+
+test('retreat and charge profiles use double movement via the Foundry adapter',async()=>{
+  await game.settings.set('cpr-horde-controller','sharedVision',false);
+  a.document.x=400;a.document.y=100;b.document.x=400;b.document.y=900;p.document.x=500;p.document.y=100;
+  a.actor.system.stats={move:{value:2}};b.actor.system.stats={move:{value:3}};
+  await game.settings.set('cpr-horde-controller','mode','retreat');
+  CONFIG.Canvas.polygonBackends.sight.create=()=>({contains:(x,y)=>x>=350});
+  const out=api.plan(1,true);assert.equal(out.find(q=>q.id==='a').budget,4);assert.equal(out.find(q=>q.id==='b').budget,6);assert.ok(out.every(q=>q.mode==='retreat'&&!q.adjacent));assert.ok(out.some(q=>q.hidden));
+  await api.apply();await api.undo();assert.equal(a.document.x,400);
+  await game.settings.set('cpr-horde-controller','mode','charge');
+  const charge=api.plan(1,true);assert.ok(charge.every(q=>q.mode==='charge'));assert.equal(charge.find(q=>q.id==='a').budget,4);assert.ok(charge.some(q=>q.adjacent));
+  CONFIG.Canvas.polygonBackends.sight.create=()=>({contains:()=>true});
+  await game.settings.set('cpr-horde-controller','mode','rush');await game.settings.set('cpr-horde-controller','sharedVision',true);
+});
+
+test('marked tile and region are persisted, hostile occupied region is excluded, and retreat can continue without vision',async()=>{
+  const tile=token('exit-tile',600,100);Object.assign(tile.document,{width:100,height:100,rotation:0,texture:{src:'exit.webp'}});
+  const room=token('room-region',0,0);room.document.name='Pokój';room.testPoint=p=>p.x>=450&&p.x<=650&&p.y>=100&&p.y<=200;
+  canvas.tiles={placeables:[tile],controlled:[tile]};canvas.regions={placeables:[room],controlled:[room]};
+  await api.markZone('exit');await api.markZone('room');assert.equal(tile.document.getFlag('cpr-horde-controller','retreatZone'),'exit');assert.equal(room.document.getFlag('cpr-horde-controller','retreatZone'),'room');
+  a.document.x=100;a.document.y=100;b.document.x=100;b.document.y=900;p.document.x=500;p.document.y=100;
+  a.actor.system.stats={move:{value:2}};b.actor.system.stats={move:{value:2}};
+  await game.settings.set('cpr-horde-controller','mode','retreat');await game.settings.set('cpr-horde-controller','sharedVision',false);
+  const initial=api.plan(2,true);assert.ok(initial.every(x=>x.targetId!=='region:room-region'));
+  game.users=[];game.user.targets.clear();const ally=tokens.find(t=>t.id==='ally');await ally.document.unsetFlag('cpr-horde-controller','role');
+  const out=api.plan(2,true);assert.equal(out.find(x=>x.id==='a').targetId,'tile:exit-tile');assert.equal(out.find(x=>x.id==='a').path.length,4);
+  tile.document.x=800;await assert.rejects(api.apply(),/zmianie/);
+  await api.markZone(null);assert.equal(tile.document.getFlag('cpr-horde-controller','retreatZone'),undefined);assert.equal(room.document.getFlag('cpr-horde-controller','retreatZone'),undefined);
+});
+
+test('GM can persist target threat rating by actor id across token instances',async()=>{
+  const pc=token('pc2',800,800);pc.document.actorId=p.document.actorId;tokens.push(pc);
+  await api.setThreat(p.id,20);await api.setThreat(pc.id,3);
+  assert.equal(game.settings.get('cpr-horde-controller','threatRatings')[p.document.actorId],3);
+  game.user.isGM=false;await assert.rejects(api.setThreat(p.id,19),/Tylko MG/);game.user.isGM=true;
+});

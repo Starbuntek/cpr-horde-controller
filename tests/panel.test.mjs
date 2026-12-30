@@ -1,0 +1,38 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {panelMarkup,tokenLabels,planMarkup,stateMarkup,visibilityMarkup,membersMarkup,metricsMarkup} from '../scripts/panel.mjs';
+test('new panel keeps every control and makes setup collapsible',()=>{
+  const markup=panelMarkup({hasMembers:true});
+  for(const action of ['horde','target','auto-targets','cover','sensor','clear','select','reveal','initiative','plan','apply','undo'])assert.match(markup,new RegExp(`data-action="${action}"`));
+  for(const data of ['mode','distribution','target-mode','priority','auto-move','budget','shared-vision','summary','state','vision-status','seen','members','plan','assignments'])assert.match(markup,new RegExp(`data-${data}(?:[\\s>])`));
+  assert.match(panelMarkup(),/<details class="hc-section" open>/);
+  assert.match(markup,/<details class="hc-section" >/);
+});
+test('duplicate NPC names are numbered consistently, independent of array order',()=>{
+  const tokens=[{id:'b',name:'Gangster'},{id:'a',name:'Gangster'},{id:'c',name:'Solo'}];
+  assert.deepEqual(tokenLabels(tokens),tokenLabels(tokens.reverse()));
+  assert.equal(tokenLabels(tokens).get('a'),'Gangster #1');
+  assert.equal(tokenLabels(tokens).get('b'),'Gangster #2');
+  assert.equal(tokenLabels(tokens).get('c'),'Solo');
+});
+test('plan distinguishes draft and executed movement and escapes user names',()=>{
+  const p={id:'a',name:'<NPC>',targetId:'p',targetName:'<Cel>',budget:4,path:[{}],adjacent:true,coverName:'<cover>'};
+  const preview=planMarkup([p],true,new Map());const completed=planMarkup([p],false,new Map());
+  assert.match(preview,/Podgląd planu/);assert.match(preview,/&lt;NPC&gt;/);assert.match(preview,/&lt;Cel&gt;/);assert.match(preview,/1\/4/);assert.doesNotMatch(preview,/data-action-card/);
+  assert.match(completed,/data-action-card="a" data-target-id="p"/);assert.match(completed,/data-token="a"/);
+});
+test('status widgets expose visible targets, witness count and missing observers',()=>{
+  assert.match(metricsMarkup({members:7,visible:6,candidates:7,covers:3,sensors:0}),/6\/7/);
+  assert.match(stateMarkup({members:7,candidates:7,visible:0,enabled:0,shared:true}),/Brak aktywnych obserwatorów/);
+  assert.match(stateMarkup({members:7,candidates:7,visible:6,enabled:7,shared:true,draft:true}),/Plan gotowy/);
+  const target={id:'p',name:'PC'}, w={id:'a',name:'NPC'};
+  assert.match(visibilityMarkup([target],new Map([['p',[w]]]),new Map(),true),/Widoczny · 1 oczu/);
+  assert.match(visibilityMarkup([target],new Map(),new Map(),true),/Niewidoczny/);
+  assert.match(membersMarkup([{id:'a',name:'NPC',hp:0,move:0}],new Map()),/0 PZ.*MOVE 0/);
+});
+
+test('retreat shows shelter status and cannot present an attack button',()=>{
+  const p={id:'a',name:'NPC',targetId:'p',targetName:'PC',budget:10,path:[{}],adjacent:false,mode:'retreat',hidden:true};
+  const markup=planMarkup([p],false,new Map());assert.match(markup,/Poza linią wzroku/);assert.match(markup,/Zagrożenie/);assert.doesNotMatch(markup,/data-action-card/);
+  const charge=planMarkup([{...p,mode:'charge',adjacent:true,hidden:false}],false,new Map());assert.match(charge,/Szarża: przy celu/);assert.match(charge,/data-action-card/);
+});

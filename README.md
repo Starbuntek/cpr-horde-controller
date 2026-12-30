@@ -1,0 +1,92 @@
+# CPR Horde Controller — 0.2.1
+
+Pierwszy prototyp modułu do Foundry VTT **V12** z systemem Cyberpunk RED Core (`cyberpunk-red-core`). Działa na danych sceny jako pomoc MG: nie zastępuje systemu CPR, nie korzysta z zewnętrznego API AI, nie wysyła danych i nie wymaga dodatkowego modułu.
+
+**Zgodność:** moduł nadal jest przeznaczona dla Cyberpunk RED Core na Foundry V12. Inne systemy, np. kampania WoW na D&D 5e, będą wymagać adaptera statystyk MOVE/PZ, osłon oraz testu API w używanej wersji Foundry. Sam interfejs nie jest zależny od CPR.
+
+## Instalacja (najpierw w kopii/testowym świecie)
+
+**Manifest instalacyjny / aktualizacyjny:**
+
+`https://github.com/Starbuntek/cpr-horde-controller/releases/latest/download/module.json`
+
+W Foundry lub Forge Bazaar wybierz instalację z adresu manifestu; nowsze wydania będą wykrywane przez standardowe sprawdzanie aktualizacji. Zatrzymaj lub przeładuj świat zgodnie z wymaganiami hostingu. 0.2.1 zawiera mechanikę 0.2.0, dodaje dystrybucję przez manifest. Nie publikujemy danych świata, map ani postaci.
+
+- **Lokalnie**: rozpakuj ZIP, tak żeby `Data/modules/cpr-horde-controller/module.json` znajdował się w tej lokalizacji. Uruchom ponownie Foundry, włącz „CPR Horde Controller” w Manage Modules świata Cyberpunk RED.
+- **The Forge**: w Game Configuration / Table Tools uruchom Import Wizard, wskaż ZIP lub wypakowany folder `cpr-horde-controller` i wybierz import jako moduł niestandardowy, jeśli opcja jest dostępna. Włącz go w świecie. Nie wgrywaj na produkcję bez kopii zapasowej.
+- Potwierdź przed sesją, że świat nadal ma V12; ostatnie wydania CPR na V12 to seria 0.92.x (wg znaczników wydania ostatnie 0.92.4). Inna wersja Foundry wymaga osobnego dostosowania.
+- Jeżeli przycisk na lewym pasku nie jest widoczny, stwórz makro typu Script z treścią: `game.modules.get('cpr-horde-controller').api.open();` i uruchom jako MG.
+
+## Szybki test na scenie
+
+1. Na kwadratowej siatce ustaw kilka przykładowych NPC z tokenami 1×1 i dwa cele. Tokeny hordy muszą być odkryte, aby nie poruszyć przypadkiem przygotowanych ukrytych jednostek.
+2. Zaznacz NPC, otwórz ikonę grupy osób na narzędziach tokenów i kliknij **Dodaj NPC do hordy**. Zaznacz cel i kliknij **Dodaj cel / sojusznika graczy**, albo wskaż cele standardowym T Foundry. Domyślny tryb **Gracze + oznaczone NPC** wykrywa widoczne postacie przypisane graczom, łączy je z ręcznie oznaczonymi celami (np. pomocniczy NPC korposa) i nie zawęża grupy do pojedynczego T. Jeżeli chcesz rozliczać wyłącznie ręcznie wybrane cele, przełącz na **Tylko ręcznie wskazane (T)**. Przycisk **Wykryj graczy** zaznacza automatyczną grupę jako cele.
+3. Opcjonalnie zaznacz tokeny osłon. Kliknij **Oznacz osłonę**. Tokeny utworzone przez Diwako jako Cover Helper są wykrywane po nazwie aktora. Osłony są nakładkami na planszę: planer pozwala przez nie przejść, również gdy mają 0 PZ. Jeśli jakiś obiekt ma naprawdę nie przepuszczać ruchu, ustaw zwykłą ścianę Foundry. Inne tokeny nadal blokują ruch. Osłona 0 PZ przestaje być brana pod uwagę jako ochrona. Jeśli chcesz świadomie pokazać osłonę graczom, zaznacz ją i kliknij **Pokaż zaznaczone osłony** (ustawia widoczność oraz paski HP). Obiekty muszą być tokenami z grafiką — moduł nie generuje grafiki stolika ani nie obsługuje tiles w tej wersji.
+4. Wybierz profil **Wręcz — koordynacja** lub **Wręcz + osłony**. Domyślnie moduł odczytuje MOVE z karty każdego NPC i ustala bezpośrednio limit pól według MOVE (np. MOVE 5 daje 5 pól, niezależnie od skali dystansu ustawionej w Foundry). Wyłącz **MOVE z karty postaci**, aby ustawić wspólny ręczny limit. Ten limit jest też używany, jeśli NPC nie ma danych MOVE. Limit prototypu to 24 pola. Nie potwierdzono jeszcze wszystkich modyfikatorów aktywnych efektów i obrażeń: w razie różnicy użyj ręcznego limitu.
+5. Wybierz **Koordynowany** rozdział celów, żeby horda nie skupiała się na jednym graczu. Ruch preferuje wolne sektory wokół celu zamiast kolejki za innym NPC; kontakt wręcz pozostaje priorytetem. Jeśli brak ruchu lub wolnego przejścia, NPC nie obchodzi przeszkód na siłę. Wybierz opcjonalny **Priorytet zagrożenia** — wybrana postać ma większą wagę oraz o jednego NPC większy limit przydziału, jeżeli jest osiągalna. Inni gracze nadal są brani pod uwagę. Tryb **Najbliższy** znosi limit rozdziału. Kliknij **Oblicz plan**. Sprawdź propozycję: liczba pól, wybrany cel, orientacyjny kontakt wręcz i ewentualna osłona. Dopiero **Wykonaj ruch** przesuwa tokeny. Ruch idzie po bokach pól, omija zajęte miejsca postaci i ściany przy pomocy API Foundry. Zamknięte i zablokowane drzwi są dodatkowo sprawdzane niezależnie od ustawień ruchu ścian; otwarte drzwi przepuszczają. Tokeny osłon nie blokują ruchu. Podgląd pokazuje liczbę NPC przydzielonych do każdego celu. Nie jest to pełny planer dowolnych map i pięter.
+6. **Karta** przy gotowym NPC otwiera jego zwykły arkusz i zaznacza cel w Foundry. Atak, wynik, obrażenia, efekty i rozstrzygnięcie reguły osłony pozostają w CPR/MG. Moduł nie zmienia PZ, przedmiotów ani obrażeń.
+7. Sprawdź **Cofnij ruch** (cofa tylko ostatnie pozycje, nie inne efekty/rzuty; zmiana pozycji przez kogoś innego blokuje cofnięcie). Jeżeli coś zmienisz między podglądem a wykonaniem, plan trzeba obliczyć ponownie.
+8. Opcjonalnie: przed rozpoczęciem walki dodaj hordę do standardowego Combat Trackera; przycisk **Wspólna inicjatywa** wykonuje systemowy rzut pierwszego NPC i przypisuje ten sam wynik pozostałym. Nie zmienia wcześniejszych wyników i nie scala tur. Używaj tylko wtedy, gdy chcesz wspólnej inicjatywy.
+
+## Kalkulacja ryzyka (0.2.0)
+
+- W **Widoczność celów** przypisz ocenę zagrożenia każdej postaci (0–100; domyślnie 10). Zapisywana w ustawieniach świata dla identyfikatora aktora. Przykład Solo 20, Korpo 3. Wpływa na rozdział celów i ocenę stref, ręczny priorytet nadal działa.
+- W **Kalkulacja ryzyka Aresa** ustaw znaną liczebność drużyny (np. 6; 0 pobiera liczbę kandydatów aktualnej sceny) i promień założenia, że drużyna trzyma się blisko (domyślnie 12 pól). Ares sumuje oceny wykrytych w Regionie, częściowo uwzględnia oceny wykrytych w pobliżu, a za niewykrytych nalicza szacunkową niepewność. Nie korzysta z rzeczywistych pozycji niewykrytych graczy.
+- **Region tylko analizy** pozwala oznaczyć halę, korytarz albo pokój, którego nie chcesz traktować jak schronienie. Oceny wszystkich oznaczonych stref widzisz w kalkulacji. Odwrót wybiera najniższe ryzyko spośród osiągalnych miejsc; przy podobnym ryzyku preferuje wyjście. Gdy najkorzystniejszym miejscem pozostaje bieżące schronienie, NPC może nie ruszać się dalej. Nie zakłada, że region bez wykrytego gracza jest na pewno pusty.
+
+## Oznaczone strefy odwrotu (0.1.9)
+
+- Na warstwie Tiles zaznacz jeden lub kilka tile wskazujących miejsce wyjścia. W panelu **Przygotowanie sceny** kliknij **Tile odwrotu**. Na warstwie Regions narysuj obszar bezpiecznego pomieszczenia, zaznacz go i kliknij **Region schronienia**. To ręczna klasyfikacja MG; moduł jeszcze nie rozpoznaje automatycznie pokojów z układu ścian. Zaznaczenie nie zmienia wyglądu ani widoczności obiektów.
+- Odwrót preferuje osiągalną strefę wyjścia, następnie oznaczone schronienie, następnie zwykłą kryjówkę. Strefa, w której znajduje się wykryty cel, jest pomijana. Nie zdradza położenia ukrytych graczy. Drzwi pozostają zgodne z blokadami ruchu, NPC nie otwierają ani nie zamykają ich automatycznie.
+- Plan sprawdza trasę maksymalnie na dwie tury naprzód (do 64 pól), ale wykonuje tylko 2× MOVE bieżącej tury. Odwrót do oznaczonej strefy działa także po utracie kontaktu z graczami. Po osiągnięciu strefy NPC może pozostać na miejscu. W razie braku osiągalnej strefy stosuje zwykłe wycofanie, jeśli zna pozycję zagrożenia.
+
+## Nowe profile ruchu (0.1.8)
+
+- **Wycofanie — bieg (2× MOVE):** NPC wykorzystuje maksymalnie dwukrotność własnego MOVE. Priorytetem jest dotarcie poza linię wzroku wszystkich znanych celów (ściany typu sight), a jeśli to niemożliwe, zwiększenie dystansu. Zwykła osłona bez ściany blokującej wzrok nie oznacza niewidoczności. Profil nie proponuje ataku. Używa akcji biegu i ruchu w CPR.
+- **Szarża — 2× MOVE + atak:** reguła własna kampanii, nie standardowa akcja CPR. Planer zbliża NPC do celu z podwójnym limitem ruchu. Po ruchu karta NPC + cel dostępna jest przy kontakcie wręcz, atak rozlicza MG. Nie rozlicza akcji ani obrażeń automatycznie.
+- Ręczny limit oznacza bazowy MOVE, także podwajany w obu profilach. Maksymalny bazowy limit to 24, czyli 48 pól dla biegu lub szarży. Ruch nadal respektuje granice, inne NPC i zamknięte drzwi. Jeśli nie ma znanych celów, nie zgaduje ich położenia.
+
+## Panel sterowania (0.1.7)
+
+Panel ma trzy etapy: przygotowanie, ustawienia, plan i wykonanie. Szczegóły widoczności i lista NPC są zwijane, a NPC o tej samej nazwie dostają w panelu stabilne numery (bez zmiany nazw tokenów na mapie). Kliknięcie nazwy NPC w planie wskazuje jego token. Wskaźniki w nagłówku pokazują liczebność, widoczne cele, osłony i kamery.
+
+## Wspólny wzrok Aresa (0.1.5)
+
+- Na tokenach hordy włącz Vision, ustaw Sight Range oraz Vision Angle w zakładce Vision. Moduł domyślnie ma włączony **Wspólny wzrok grupy**.
+- Zasięg jest w jednostkach dystansu sceny, tak jak konfiguracja Foundry: na siatce ustawionej na 5 jednostek/pole zasięg 15 oznacza 3 pola. To nie jest MOVE. Zasięg 0 oznacza normalny wzrok: obserwator wykrywa oświetlone cele, jeśli światło i ściany na to pozwalają. Dodatni zasięg to twardy limit Aresa, również w oświetlonych pomieszczeniach; null oznacza brak limitu.
+- Widoczność jest obliczana dla każdego tokenu oddzielnie za pomocą poligonu typu sight Foundry, z uwzględnieniem ścian blokujących widzenie, kąta i obrotu. Nie zależy od tego, co globalnie widzi MG. Cel trafia do wspólnej puli, jeśli przynajmniej jedno oko go widzi. Jeśli żadne nie widzi żadnego celu, przycisk planu wstrzyma ruch zamiast znać pozycje z ukrycia. Widoczność jest ponownie sprawdzana przy każdym planie i otwarciu karty NPC + cel. Zaplanowany ruch wykorzystuje informacje z chwili rozpoczęcia zatwierdzonego planu.
+- Dla zasięgu 0 używamy natywnego testu oświetlenia Foundry i zakresu Light Perception. Nie obsługujemy jeszcze specjalnych trybów detekcji ani efektów niewidzialności innych niż ukryty token. Można je dodać później. Oznaczenie tokenu jako hidden usuwa go z puli wroga.
+- **Oznacz kamerę**: zaznacz osobny token ostrożnie rozmieszczony na scenie, włącz mu Vision i ustaw zasięg/kąt, po czym kliknij przycisk. Dostarcza obraz hordzie, ale nie porusza się i nie blokuje ruchu. Może być ukrytym znacznikiem MG. Aby wyłączyć kamerę, wyłącz jej Vision, usuń jej oznaczenie albo ustaw 0 HP, jeśli token ma HP. Kamerę można zostawić na dalszy etap — bez niej działa wzrok samych NPC.
+- Panel pokazuje liczbę aktywnych oczu i które cele są widziane oraz przez ilu obserwatorów. Wyłącz **Wspólny wzrok grupy**, jeśli chcesz ręcznie zignorować ograniczenia na scenie testowej.
+
+## Co jest działające w prototypie i co dopracowujemy później
+
+- Trwałe nazwy/role tokenów, masowe zaznaczanie, wybór celu, panel MG i podgląd ruchu.
+- Cztery zapisywane profile zachowania w świecie. W profilu z osłonami planer preferuje użyteczne położenie za obiektem, nie jest to model AI ani gwarancja osłony RAW.
+- Odkrywanie istniejących osłon z paskiem HP, opcjonalna inicjatywa, cofanie ruchu.
+- **Następne kroki**: sprawdzenie na prawdziwym świecie V12/CPR; integracja z konkretnym szybkim makrem osłon użytkownika, test dodatkowych modyfikatorów MOVE i ran, obsługa ruchomych grafik/tile, oświetlenia i specjalnych efektów percepcji, testy właściwych rzutów i rozszerzanie zachowań. Nie uruchamiaj automatycznie ruchu kilka razy w tej samej turze; wersja 0.1 nie blokuje wielokrotnej akcji w rundzie.
+
+## Struktura kodu do nauki
+
+- `module.json`: identyfikator, wersja, system, zgodność i pliki ładowane przez Foundry.
+- `scripts/planner.mjs`: obliczanie położenia na planszy i rozdzielenie miejsc, bez zależności od Foundry; dobry pierwszy plik do samodzielnych zmian.
+- `scripts/vision.mjs`: osobne pola widzenia i sumowanie obserwacji.
+- `scripts/doors.mjs`: dodatkowa kontrola przejścia przez zamknięte drzwi.
+- `scripts/panel.mjs`: szablony panelu i czytelne numery tokenów; zmiany wyłącznie wizualne.
+- `scripts/main.mjs`: adapter Foundry, operacje na flagach i pozycjach, przyciski panelu, hooki i połączenie z planerem. Komentarze numerują główne sekcje.
+- `styles/horde.css`: wygląd panelu.
+- `tests/`: testy logiki planszy i symulacja części API Foundry. Uruchom `node --test tests/*.test.mjs` w katalogu modułu (Node.js 18+). Nie wymagają Foundry.
+
+Uwaga: testy lokalne sprawdzają logikę oraz wybrane operacje przy użyciu atrap API, nie są testem na prawdziwym serwerze. Dopóki użytkownik nie potwierdzi załadowania w swoim świecie, to kandydat do testów, nie gotowa wersja produkcyjna.
+
+## Źródła API
+- https://foundryvtt.com/article/module-development/
+- https://foundryvtt.com/api/v12/classes/client.Token.html
+- https://foundryvtt.com/api/v12/classes/client.Combat.html
+- https://foundryvtt.com/api/v12/classes/client.Dialog.html
+- https://foundryvtt.com/api/v12/classes/client.User.html
+- https://rtalsoriangames.com/wp-content/uploads/2024/07/RTG-CPR-DLC-Edgerunner-Folio.pdf
+- https://forums.forge-vtt.com/t/how-to-upload-a-modified-version-of-a-module-system/10510
+
+- https://foundryvtt.com/api/v12/classes/client.PointSourcePolygon.html
+- https://foundryvtt.com/api/v12/interfaces/foundry.types.TokenSightData.html
