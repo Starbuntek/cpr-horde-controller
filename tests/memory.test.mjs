@@ -34,3 +34,18 @@ test('Ares does not treat broken or disabled vision as calm',async()=>{
  assert.equal(aresBehavior({...input,view:{status:'suspicion'}}).mode,null);
  assert.equal(aresBehavior({...input,view:{status:'alarm'}}).mode,null);
 });
+
+test('room investigation lasts a bounded extra window then expires',async()=>{
+ const {observeMemory,memoryView,updateRoomMemory}=await import('../scripts/memory.mjs');
+ let m=observeMemory(null,[{id:'p',name:'PC',x:100,y:100,w:100,h:100}]);
+ m=observeMemory(m,[],{advance:true});
+ m=updateRoomMemory(m,{start:['p']});
+ assert.equal(memoryView(m).status,'search');
+ assert.equal(memoryView(m).lost[0].checked,true);
+ m=updateRoomMemory(m,{visited:[{goalId:'p',regionId:'r'}]});
+ assert.deepEqual(m.records[0].roomSearch.visited,['r']);
+ for(let i=0;i<5;i++)m=observeMemory(m,[],{advance:true});
+ assert.equal(memoryView(m).status,'search');
+ m=observeMemory(m,[],{advance:true});
+ assert.equal(memoryView(m).status,'calm');
+});

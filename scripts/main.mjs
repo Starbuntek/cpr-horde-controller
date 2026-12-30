@@ -1,9 +1,10 @@
 import { planHorde, planSearch, overlaps } from './planner.mjs';
 import { createObserver, sharedSight, tokenSamples, fullyOutsideSight } from './vision.mjs';
+import { planRoomSearch, ordinaryDoor } from './room-search.mjs';
 import { closedDoorBlocks } from './doors.mjs';
 import { collectZones } from './zones.mjs';
 import { assessRisk, threatValue } from './risk.mjs';
-import { emptyMemory, observeMemory, memoryView, checkMemory, cameraSweep, nextCamera, aresBehavior } from './memory.mjs';
+import { emptyMemory, observeMemory, memoryView, checkMemory, updateRoomMemory, cameraSweep, nextCamera, aresBehavior } from './memory.mjs';
 import { collectRoutes, routeName, planPatrol } from './patrol.mjs';
 import { escape, panelMarkup, metricsMarkup, tokenLabels, stateMarkup, visibilityMarkup, membersMarkup, planMarkup, riskMarkup, memoryMarkup, patrolMarkup } from './panel.mjs';
 
@@ -116,15 +117,16 @@ const behaviorFor=(state=visionState(),routes=patrolRoutes())=>aresBehavior({
   assigned:horde().filter(t=>routes.has(t.document.getFlag(ID,'patrolRoute'))).length
 });
 // Zapisujemy tylko zmianę obserwacji na aktualnej scenie. Nigdy przy wyłączonej wspólnej wizji.
-function observe({advance=false,checked=[]}={}){
+function observe({advance=false,checked=[],roomStart=[],roomVisited=[],roomDone=[]}={}){
   const scene=canvas.scene;
   const job=memoryQueue.catch(()=>{}).then(async()=>{
     if(!game.user.isGM||!canvas.ready||canvas.scene.id!==scene.id||!memoryEnabled()||!visionEnabled())return;
     const state=visionState(),old=currentMemory();
-    const visible=state.visible.map(t=>rect(t));
+    const visible=state.visible.map(t=>({...rect(t),elevation:t.document.elevation??0}));
     let next=observeMemory(old,visible,{ttl:memoryTTL(),advance});
     const lost=new Set(memoryView(next,state.visible.map(t=>t.id),memoryTTL()).lost.map(r=>r.id));
     next=checkMemory(next,checked.filter(id=>lost.has(id)));
+    next=updateRoomMemory(next,{start:roomStart.filter(id=>lost.has(id)),visited:roomVisited.filter(p=>lost.has(p.goalId)),done:roomDone.filter(id=>lost.has(id))});
     if(JSON.stringify(old)!==JSON.stringify(next))await scene.setFlag(ID,'memory',next);
     refresh();
   });
@@ -351,8 +353,12 @@ function plan(budget, autoMove = false) {
   const members=mobs.map(t => ({...rect(t),elevation:t.document.elevation??0,budget:movementBudget(t,budget,autoMove),route:t.document.getFlag(ID,'patrolRoute'),cursor:t.document.getFlag(ID,'patrolCursor')}));
   // Poszukiwanie nie bierze pozycji niewykrytych graczy do obliczeń ścieżki.
   const seenIds=new Set(marked.map(t=>t.id));
-  const output = patrolling?planPatrol({members,routes,step,budget,bounds,obstacles:all().filter(t=>impassableToken(t)&&role(t)==='horde').map(rect),canStep:collision}):searching?planSearch({members,goals:lost,step,budget,bounds,
-    obstacles:all().filter(t=>impassableToken(t)&&(role(t)==='horde'||seenIds.has(t.id))).map(rect),canStep:collision}):planHorde({
+  const searchObstacles=all().filter(t=>impassableToken(t)&&(role(t)==='horde'||seenIds.has(t.id))).map(rect);
+  const searchZones=retreatZones().filter(z=>z.kind!=='exit');
+  const roomGoal=searching&&auto&&!lost.some(r=>!r.checked)?lost.find(r=>r.roomSearch):null;
+  const roomPlan=roomGoal?planRoomSearch({members,goal:roomGoal,zones:searchZones,walls:canvas.scene.walls,obstacles:searchObstacles,step,bounds,budget,canStep:collision,doorStates:{normal:CONST.WALL_DOOR_TYPES?.DOOR??1,closed:CONST.WALL_DOOR_STATES?.CLOSED??0,open:CONST.WALL_DOOR_STATES?.OPEN??1}}):null;
+  const output = roomPlan?roomPlan.output:patrolling?planPatrol({members,routes,step,budget,bounds,obstacles:all().filter(t=>impassableToken(t)&&role(t)==='horde').map(rect),canStep:collision}):searching?planSearch({members,goals:lost.filter(r=>!r.checked),step,budget,bounds,
+    obstacles:searchObstacles,canStep:collision}):planHorde({
     members, targets:marked.map(t=>({...rect(t),threat:getThreat(t)})), obstacles:all().filter(impassableToken).map(rect),
     covers:covers().map(rect), step, budget, mode, bounds, priorityId, distribution,zones,
     canStep:collision,
@@ -364,8 +370,9 @@ function plan(budget, autoMove = false) {
       x:to.x+(to.w-token.w)/2, y:to.y+(to.h-token.h)/2
     })
   });
-  draft = { sceneId:canvas.scene.id, stamp:snap(), output, auto };
+  draft = { sceneId:canvas.scene.id, stamp:snap(), output, auto, roomDone:roomPlan?.done?[roomGoal.id]:[], searchRooms:searching&&auto&&searchZones.length>0 };
   refresh();
+  if(roomPlan?.done)info('Brak dalszych osiągalnych Regionów. Zatwierdź zakończenie poszukiwania.');
   return output;
 }
 // Jeden klik przesuwa zegar obserwacji, obraca kamery i przygotowuje plan.
@@ -395,7 +402,7 @@ async function apply() {
     // Kroki wykonujemy po kolei, aby nie przemieszczać tokenów przez ściany.
     for (const p of current.output) {
       const token = byId(p.id);
-      if (!token || !p.path.length) continue;
+      if (!token || (!p.path.length&&!p.doorId)) continue;
       const start = { x:token.document.x, y:token.document.y };
       const entry = { id:p.id, start, end:start, ...(p.mode==='patrol'?{patrolBefore:token.document.getFlag(ID,'patrolCursor')??null}:{}) };
       entries.push(entry);
@@ -412,10 +419,21 @@ async function apply() {
           throw new Error(p.mode==='patrol'?'Wykryto cel podczas patrolu — ruch zatrzymany.':'Wykryto cel podczas poszukiwania — ruch zatrzymany.');
         }
       }
+      if(p.doorId){
+        const door=ordinaryDoor(token.getCenterPoint(),token.getCenterPoint(p.doorTo),canvas.scene.walls,{normal:CONST.WALL_DOOR_TYPES?.DOOR??1,closed:CONST.WALL_DOOR_STATES?.CLOSED??0,open:CONST.WALL_DOOR_STATES?.OPEN??1});
+        if(door?.id!==p.doorId||typeof door.update!=='function')throw new Error('Drzwi nie są już dostępne. Oblicz nowy plan.');
+        await door.update({ds:CONST.WALL_DOOR_STATES?.OPEN??1});
+        visionCache=null;
+        if(memoryEnabled())await observe();
+        if(visionState().visible.length)throw new Error('Wykryto cel po otwarciu drzwi — zatrzymano poszukiwanie.');
+      }
       if(p.mode==='patrol')await token.document.setFlag(ID,'patrolCursor',p.patrolCursor);
     }
     lastPlan = { sceneId:canvas.scene.id, output:current.output };
-    if(memoryEnabled()&&visionEnabled())await observe({checked:current.output.filter(p=>p.mode==='search'&&p.arrived).map(p=>p.goalId)});
+    if(memoryEnabled()&&visionEnabled()){
+      const reached=current.output.filter(p=>p.mode==='search'&&p.arrived&&!p.room).map(p=>p.goalId);
+      await observe({checked:current.searchRooms?[]:reached,roomStart:current.searchRooms?reached:[],roomVisited:current.output.filter(p=>p.room&&p.arrived),roomDone:current.roomDone});
+    }
     info(`Wykonano plan dla ${entries.length} tokenów. Rzuty i obrażenia rozlicz w CPR.`);
   } finally { refresh(); }
 }

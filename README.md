@@ -119,3 +119,9 @@ Włącz wspólny wzrok oraz zbieranie obserwacji, przygotuj trasy i kliknij **Kr
 - Po sprawdzeniu lub wygaśnięciu ostatnich obserwacji wraca do patrolu.
 
 Plan ruchu zatwierdza MG osobnym przyciskiem. Krok nie wykonuje ataków. Ręczne **Oblicz plan** w profilu Ares przelicza plan bez przesuwania zegara.
+
+### Poszukiwania w Regionach (0.3.3)
+
+Zaznacz każdy Region pomieszczenia w Foundry i użyj **Region analizy / poszukiwań** (lub istniejącego Regionu schronienia). Nie trzeba rysować dodatkowych obszarów. Region może być nieregularnym wielokątem; najlepiej, by Regiony sąsiadowały, a nie nakładały się. Przycisk **Krok Aresa** przeniesiono do głównej sekcji Plan i wykonanie; pozostałe profile są w zwijanych Ustawieniach i sterowaniu ręcznym.
+
+Po dojściu do ostatniej obserwacji tryb Aresa ma dodatkowe maksymalnie sześć kroków na sprawdzanie Regionów do sześciu pól od zapamiętanego punktu. Wybiera osiągalny punkt w innym, jeszcze niesprawdzonym Regionie. Jeśli dojście blokują zwykłe zamknięte, ale nie zablokowane drzwi, proponuje podejście i otwarcie drzwi. Zatwierdzenie planu otworzy drzwi, a następny Krok Aresa sprawdzi nową widoczność i przygotuje wejście. Nie otwiera drzwi sekretnych ani zamkniętych na klucz; nie przechodzi przez ściany. Nie zna aktualnej pozycji niewidocznego gracza. Wejście do Regionu oznacza wstępne sprawdzenie, nie gwarancję pełnego przeszukania każdego zakamarka. Cofnij ruch cofa pozycje, nie zamyka drzwi i nie usuwa obserwacji. Brak kolejnego osiągalnego Regionu można zatwierdzić przyciskiem Wykonaj ruch, aby zakończyć etap i wrócić do patrolowania.

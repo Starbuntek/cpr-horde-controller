@@ -5,7 +5,7 @@ const button=(action,label,icon,cls='')=>`<button type="button" class="${cls}" d
 const help=(s)=>`<p class="hc-help">${s}</p>`;
 export function panelMarkup({hasMembers=false}={}) {
   return `<section class="cpr-horde">
-    <header class="hc-header"><div><span class="hc-eyebrow">NARZĘDZIA MISTRZA GRY</span><h2>Sterowanie grupą NPC</h2><p>Planowanie ruchu na aktualnej scenie</p></div><span class="hc-version">v0.3.2 · CPR</span></header>
+    <header class="hc-header"><div><span class="hc-eyebrow">NARZĘDZIA MISTRZA GRY</span><h2>Sterowanie grupą NPC</h2><p>Planowanie ruchu na aktualnej scenie</p></div><span class="hc-version">v0.3.3 · CPR</span></header>
     <div class="hc-metrics" data-summary aria-live="polite"></div>
     <div class="hc-state" data-state aria-live="polite"></div>
     <details class="hc-section" ${hasMembers?'':'open'}>
@@ -21,13 +21,13 @@ export function panelMarkup({hasMembers=false}={}) {
         </div>
         <p data-zone-status class="hc-help"></p>
         <div class="hc-action-grid">
-          ${button('retreat-tile','Tile odwrotu','running')}${button('retreat-room','Region schronienia','door-closed')}${button('risk-room','Region tylko analizy','map')}${button('clear-zone','Usuń oznaczenie strefy','eraser')}
+          ${button('retreat-tile','Tile odwrotu','running')}${button('retreat-room','Region schronienia','door-closed')}${button('risk-room','Region analizy / poszukiwań','map')}${button('clear-zone','Usuń oznaczenie strefy','eraser')}
         </div>
-        ${help('Zaznacz Tile wyjścia, Region schronienia albo Region tylko do oceny ryzyka na właściwej warstwie. Oznaczenie nie zmienia widoczności obiektu.')}
+        ${help('Zaznacz Tile wyjścia, Region schronienia albo Region do oceny ryzyka i poszukiwania na właściwej warstwie. Oznaczenie nie zmienia widoczności obiektu.')}
       </div>
     </details>
-    <details class="hc-section" open>
-      <summary><span class="hc-step">2</span> Ustawienia ruchu <span class="hc-meta">Zachowanie NPC</span></summary>
+    <details class="hc-section">
+      <summary><span class="hc-step">2</span> Ustawienia i sterowanie ręczne <span class="hc-meta">Profile</span></summary>
       <div class="hc-section-body">
         <div class="hc-fields">
           <label>Profil<select data-mode><option value="rush">Wręcz — koordynacja</option><option value="cover">Wręcz + osłony</option><option value="retreat">Wycofanie — bieg (2× MOVE)</option><option value="charge">Szarża — 2× MOVE + atak</option><option value="search">Poszukiwanie ostatniej pozycji</option><option value="patrol">Patrol po trasie</option><option value="auto">Ares — automatyczna reakcja</option></select></label>
@@ -46,7 +46,7 @@ export function panelMarkup({hasMembers=false}={}) {
     <section class="hc-section hc-command">
       <h3><span class="hc-step">3</span> Plan i wykonanie</h3>
       <div class="hc-section-body">
-        <div class="hc-command-buttons">${button('plan','Oblicz plan','route','hc-primary')}${button('apply','Wykonaj ruch','play','hc-execute')}${button('undo','Cofnij ruch','undo')}</div>
+        <div class="hc-command-buttons">${button('step-ares','Krok Aresa','brain','hc-primary')}${button('plan','Oblicz plan','route')}${button('apply','Wykonaj ruch','play','hc-execute')}${button('undo','Cofnij ruch','undo')}</div>
         <div data-assignments class="hc-assignments"></div>
         <div data-plan aria-live="polite"></div>
       </div>
@@ -62,19 +62,18 @@ export function panelMarkup({hasMembers=false}={}) {
       <div class="hc-section-body">
         <div class="hc-options"><label class="hc-check"><input type="checkbox" data-memory-enabled> Zbieraj obserwacje</label><label class="hc-budget">Pamięć (kroki) <input data-memory-ttl type="number" min="1" max="20" value="3"></label></div>
         <div data-memory></div>
-        <div class="hc-command-buttons">${button('step-ares','Krok Aresa','brain','hc-primary')}</div>
         <p data-ares-status class="hc-help" aria-live="polite"></p>
         ${help('Krok Aresa przesuwa obserwację i przygotowuje ruch patrolu albo poszukiwania. Przy kontakcie czeka na decyzję MG. Wykonaj ruch osobnym przyciskiem; bez automatycznych ataków.')}
         <div class="hc-command-buttons">${button('capture-observe','Sprawdź widoczność','eye')}${button('step-observe','Krok obserwacji','step-forward','hc-primary')}${button('reset-memory','Wyczyść pamięć','eraser')}</div>
         <details><summary>Obrotowe kamery</summary><div class="hc-fields"><label>Łuk obrotu (°)<input data-camera-span type="number" min="1" max="360" value="180"></label><label>Krok obrotu (°)<input data-camera-step type="number" min="1" max="180" value="45"></label></div><div class="hc-command-buttons">${button('camera-sweep','Włącz obrót zaznaczonych','sync-alt')}${button('camera-static','Zatrzymaj obrót','stop')}</div>${help('Zaznacz tokeny już oznaczone jako kamery. Obrót odbywa się przy kroku obserwacji; widzenie zależy od ich Vision.')}</details>
-        ${help('Krok obserwacji przesuwa czas o 1, aktualizuje pamięć i obraca aktywne kamery. Nie wykonuje ruchów NPC ani ataków. Wybierz profil Poszukiwanie, aby sprawdzać zapamiętane miejsca.')}
+        ${help('Krok obserwacji przesuwa czas o 1, aktualizuje pamięć i obraca aktywne kamery. Nie wykonuje ruchów NPC ani ataków. Krok Aresa sam przełącza między patrolem i poszukiwaniem.')}
       </div>
     </details>
     <details class="hc-section"><summary><i class="fas fa-calculator" aria-hidden="true"></i> Kalkulacja ryzyka Aresa <span class="hc-meta">Oceny pomieszczeń</span></summary>
       <div class="hc-section-body"><div class="hc-fields"><label>Liczba znanych przeciwników (0 = auto)<input data-expected-targets type="number" min="0" max="100" value="0"></label><label>Promień przypuszczeń (pola)<input data-risk-radius type="number" min="1" max="64" value="12"></label></div><div data-risk></div>${help('Ryzyko to estymacja, a nie pozycja niewykrytego gracza. Oceny indywidualne zmienisz w Widoczności celów.')}</div>
     </details>
     <details class="hc-section"><summary><i class="fas fa-users" aria-hidden="true"></i> Lista NPC <span class="hc-meta" data-member-count></span></summary><div data-members class="hc-section-body"></div></details>
-    <footer class="hc-foot">Rzuty, obrażenia i właściwy zasięg rozlicza MG. Plan nie zmienia mapy, dopóki nie klikniesz „Wykonaj ruch”.</footer>
+    <footer class="hc-foot">Rzuty, obrażenia i właściwy zasięg rozlicza MG. Cofnięcie ruchu nie zamyka otwartych drzwi. Plan nie zmienia mapy, dopóki nie klikniesz „Wykonaj ruch”.</footer>
   </section>`;
 }
 export function tokenLabels(tokens) {
@@ -108,7 +107,7 @@ export function membersMarkup(members,labels){
 export function planMarkup(shown,isDraft,labels){
   if(!shown?.length)return '<div class="hc-empty hc-plan-empty">Brak planu. Kliknij <strong>Oblicz plan</strong>, aby zobaczyć propozycję ruchu.</div>';
   const retreat=shown[0]?.mode==='retreat', charge=shown[0]?.mode==='charge',search=shown[0]?.mode==='search',patrol=shown[0]?.mode==='patrol';
-  const rows=shown.map(p=>`<tr><td><button class="hc-token-link" type="button" data-token="${escape(p.id)}" title="Pokaż NPC na mapie">${escape(labels.get(p.id)??p.name)}</button></td><td>${escape(labels.get(p.targetId)??p.targetName)}</td><td><strong>${p.path.length}/${p.budget}</strong> <small>pól</small></td><td><span class="hc-pill ${p.adjacent||p.hidden?'good':p.path.length?'neutral':'muted'}">${patrol?(p.arrived?'Punkt osiągnięty':p.path.length?'Patrol':'Bez ruchu'):search?(p.arrived?'Sprawdzono miejsce':p.path.length?'Poszukiwanie':'Bez ruchu'):retreat?(p.arrived?'W strefie odwrotu':p.zone?'Do strefy':p.hidden?'Poza linią wzroku':p.path.length?'Wycofanie':'Bez ruchu'):p.adjacent?(charge?'Szarża: przy celu':'Przy celu'):p.path.length?'Podejście':'Bez ruchu'}</span>${p.zoneRisk!=null?`<small class="hc-cover">Ryzyko ${Math.round(p.zoneRisk)}</small>`:''}${p.coverName?`<small class="hc-cover">Osłona: ${escape(p.coverName)}</small>`:''}</td><td>${!retreat&&!search&&!patrol&&!isDraft&&p.adjacent?`<button class="hc-card-button" type="button" data-action-card="${escape(p.id)}" data-target-id="${escape(p.targetId)}" title="Otwórz kartę NPC i wskaż cel"><i class="fas fa-id-card" aria-hidden="true"></i> Karta</button>`:'—'}</td></tr>`).join('');
+  const rows=shown.map(p=>`<tr><td><button class="hc-token-link" type="button" data-token="${escape(p.id)}" title="Pokaż NPC na mapie">${escape(labels.get(p.id)??p.name)}</button></td><td>${escape(labels.get(p.targetId)??p.targetName)}</td><td><strong>${p.path.length}/${p.budget}</strong> <small>pól</small></td><td><span class="hc-pill ${p.adjacent||p.hidden?'good':p.path.length?'neutral':'muted'}">${patrol?(p.arrived?'Punkt osiągnięty':p.path.length?'Patrol':'Bez ruchu'):search?(p.doorId?'Otwórz drzwi':p.arrived?(p.room?'Sprawdzono Region':'Sprawdzono miejsce'):p.path.length?'Poszukiwanie':'Bez ruchu'):retreat?(p.arrived?'W strefie odwrotu':p.zone?'Do strefy':p.hidden?'Poza linią wzroku':p.path.length?'Wycofanie':'Bez ruchu'):p.adjacent?(charge?'Szarża: przy celu':'Przy celu'):p.path.length?'Podejście':'Bez ruchu'}</span>${p.zoneRisk!=null?`<small class="hc-cover">Ryzyko ${Math.round(p.zoneRisk)}</small>`:''}${p.coverName?`<small class="hc-cover">Osłona: ${escape(p.coverName)}</small>`:''}</td><td>${!retreat&&!search&&!patrol&&!isDraft&&p.adjacent?`<button class="hc-card-button" type="button" data-action-card="${escape(p.id)}" data-target-id="${escape(p.targetId)}" title="Otwórz kartę NPC i wskaż cel"><i class="fas fa-id-card" aria-hidden="true"></i> Karta</button>`:'—'}</td></tr>`).join('');
   return `<div class="hc-plan-header"><strong>${isDraft?'Podgląd planu':'Ostatni wykonany plan'}</strong><span>${patrol?`${shown.filter(p=>p.arrived).length}/${shown.length} NPC przy punkcie patrolu`:search?`${shown.filter(p=>p.arrived).length}/${shown.length} NPC przy ostatniej pozycji`:retreat?`${shown.filter(p=>p.hidden).length}/${shown.length} NPC poza linią wzroku`:`${shown.filter(p=>p.adjacent).length}/${shown.length} NPC przy celu`}</span></div><div class="hc-table-wrap"><table class="hc-table"><thead><tr><th>NPC</th><th>${patrol?'Punkt trasy':search?'Ostatnia pozycja':retreat?(shown.some(p=>p.zone)?'Kierunek odwrotu':'Zagrożenie'):'Cel'}</th><th>Ruch</th><th>Status</th><th>Karta</th></tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 
@@ -126,7 +125,7 @@ export function memoryMarkup(view,enabled,shared,cameras){
   const style={alarm:'danger',suspicion:'warn',search:'neutral',calm:'good'};
   const head=`<div class="hc-plan-header"><span class="hc-pill ${style[view.status]}">${labels[view.status]}</span><span>Krok ${view.tick} · Obrotowe kamery: ${cameras}</span></div>`;
   if(!view.records.length)return head+'<p class="hc-empty">Brak zapamiętanych celów.</p>';
-  return head+view.records.map(r=>`<div class="hc-risk-row"><strong>${escape(r.name)}</strong><span class="hc-pill ${r.visible?'good':r.checked?'muted':'warn'}">${r.visible?'Widoczny':r.checked?'Sprawdzono':`Widziany ${r.age} kroków temu`}</span><small class="hc-help">Ostatni zapis: (${Math.round(r.x)}, ${Math.round(r.y)}) pikseli</small></div>`).join('');
+  return head+view.records.map(r=>`<div class="hc-risk-row"><strong>${escape(r.name)}</strong><span class="hc-pill ${r.visible?'good':r.checked?'muted':'warn'}">${r.visible?'Widoczny':r.roomSearch&&view.tick<r.roomSearch.until?'Poszukiwanie w Regionach':r.checked?'Sprawdzono':`Widziany ${r.age} kroków temu`}</span><small class="hc-help">Ostatni zapis: (${Math.round(r.x)}, ${Math.round(r.y)}) pikseli</small></div>`).join('');
 }
 
 export function patrolMarkup(routes,members){

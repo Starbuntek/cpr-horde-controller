@@ -191,3 +191,30 @@ test('Ares cycle previews patrol, stops at visible contact, searches remembered 
  await game.settings.set('cpr-horde-controller','memoryEnabled',false);
  await assert.rejects(api.stepAres(2,true),/włącz/);
 });
+
+test('Ares enters a marked Region after reaching last known point, opens ordinary door only on execution',async()=>{
+ const stealth=tokens.find(t=>t.id==='stealth');stealth.document.hidden=true;
+ a.document.x=100;a.document.y=100;b.document.x=900;b.document.y=900;
+ a.actor.system.stats={move:{value:2}};b.actor.system.stats={move:{value:0}};
+ const room=token('search-room',0,0);room.document.name='Zaplecze';room.testPoint=q=>q.x>=200&&q.x<300&&q.y>=100&&q.y<200;
+ canvas.regions={placeables:[room],controlled:[room]};await api.markZone('area');
+ const door={id:'search-door',door:1,ds:0,c:[200,100,200,200],update:async ch=>Object.assign(door,ch)};
+ scene.walls.push(door);
+ // A 2x1 scene contains only this entrance, so there is no alternate route.
+ const oldRect=canvas.dimensions.sceneRect;canvas.dimensions.sceneRect={x:100,y:100,width:200,height:100};
+ await game.settings.set('cpr-horde-controller','memoryEnabled',true);
+ await game.settings.set('cpr-horde-controller','mode','auto');
+ await scene.setFlag('cpr-horde-controller','memory',{tick:1,alerted:true,contactSince:null,records:[{id:'stealth',name:'PC',x:100,y:100,w:100,h:100,lastSeen:1,checked:false}]});
+ // Leave only the one NPC active for a tiny isolated test map.
+ b.document.hidden=true;
+ const initial=api.plan(2,true);assert.equal(initial[0].arrived,true);await api.apply();
+ assert.ok(scene.getFlag('cpr-horde-controller','memory').records[0].roomSearch);
+ let out=await api.stepAres(2,true);assert.equal(out[0].doorId,door.id);assert.equal(door.ds,0);assert.equal(a.document.x,100);
+ await api.apply();assert.equal(door.ds,1);assert.equal(a.document.x,100);
+ out=await api.stepAres(2,true);assert.equal(out[0].room,true);assert.equal(out[0].arrived,true);
+ await api.apply();assert.equal(a.document.x,200);
+ assert.deepEqual(scene.getFlag('cpr-horde-controller','memory').records[0].roomSearch.visited,['region:search-room']);
+ out=await api.stepAres(2,true);assert.deepEqual(out,[]);await api.apply();
+ assert.equal(scene.getFlag('cpr-horde-controller','memory').records[0]?.roomSearch??null,null);
+ b.document.hidden=false;canvas.dimensions.sceneRect=oldRect;scene.walls.splice(0);
+});
