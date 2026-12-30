@@ -182,3 +182,23 @@ test('independent development domains start at the requested values and affect d
  assert.equal(limitBehavior({mode:'cover'},initial).mode,'rush');
  assert.equal(limitBehavior({mode:'search'},learned).mode,'search');
 });
+
+test('GM fictional event still works under forced calm and shared alert without mutating state',async()=>{
+ const {setNoise,aresBehavior,networkBehavior}=await import('../scripts/memory.mjs');
+ const m=setNoise(emptyMemory(),{x:100,y:100,w:100,h:100},25);
+ const view=memoryView(m),input={view,shared:true,memory:true,eyes:1,assigned:1,override:1};
+ assert.equal(m.noise.until,25);assert.equal(aresBehavior(input).mode,'noise');
+ assert.equal(networkBehavior(input,4).mode,'noise');
+ assert.equal(networkBehavior({...input,override:null},4).mode,'noise');
+ assert.equal(m.hostile,false);assert.equal(m.records.length,0);
+});
+test('fictional event remains available when remembered search capability is locked',async()=>{
+ const {limitBehavior,domainCapabilities}=await import('../scripts/development.mjs');
+ const {setNoise,aresBehavior}=await import('../scripts/memory.mjs');
+ let m=observeMemory(emptyMemory(),[pc],{alarmTrigger:'aggression'});
+ m=observeMemory(m,[],{advance:true,alarmTrigger:'aggression'});
+ m=setNoise(m,{x:100,y:100,w:100,h:100},8);
+ const view=memoryView(m),behavior=aresBehavior({view,shared:true,memory:true,eyes:1,assigned:1});
+ assert.equal(behavior.mode,'search');assert.equal(limitBehavior(behavior,domainCapabilities({adaptation:0}),view).mode,'noise');
+ assert.equal(limitBehavior(behavior,domainCapabilities({adaptation:2}),view).mode,'search');
+});

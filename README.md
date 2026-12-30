@@ -249,3 +249,6 @@ W zakładce Rozwój MG może zapisać nazwę sesji, dziedzinę i notatkę. Dzien
 
 ### 0.3.26 – Zwykły patrol bez blokowania
 Przy Strategii 0 patrol nadal przestrzega kolejności punktów, ale omija punkty niedostępne lub już wybrane przez inny token w tym kroku, jeżeli istnieje następny osiągalny punkt. Nie zmienia wag i nie wymaga podwyższania Strategii.
+
+### 0.3.27 – Dywersja na początkowym poziomie
+Ręczny stan alarmu 1 nie blokuje już osobnego sygnału wskazanego przez MG. Przy Adaptacji 0–1 sygnał pozostaje dostępny także wtedy, gdy pamięć zawiera utracony kontakt, którego Ares nie umie jeszcze szukać. Gdy wybrano ręczny profil ruchu lub inny aktywny stan, panel opisuje, dlaczego sygnał czeka. Czas dywersji: 1–60 kroków.

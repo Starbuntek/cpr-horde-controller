@@ -38,7 +38,7 @@ export function alertLevel(view,override=null){
 // Oddzielne, ręcznie zgłoszone zdarzenie gry: nigdy nie udaje gracza.
 export function setNoise(memory,point,ttl=8){
   const m=memory??emptyMemory();
-  return {...m,noise:point?{x:point.x,y:point.y,w:point.w,h:point.h,until:m.tick+Math.max(1,Math.min(20,Math.floor(Number(ttl)||8)))}:null};
+  return {...m,noise:point?{x:point.x,y:point.y,w:point.w,h:point.h,until:m.tick+Math.max(1,Math.min(60,Math.floor(Number(ttl)||8)))}:null};
 }
 export function setHostility(memory,hostile){
   const m=memory??emptyMemory();
@@ -81,6 +81,8 @@ export function aresBehavior({view,shared,memory,eyes,errors=0,assigned=0,alarmR
   // Polecenie MG jest nadpisaniem zachowania w grze, bez modyfikacji pamięci.
   if(Number.isInteger(override)&&override>=1&&override<=4){
     const visible=view.status==='alarm'||view.status==='suspicion';
+    // Sygnał umieszczony przez MG to osobne zdarzenie gry, nie wykrycie postaci.
+    if(override===1&&view.noise)return {mode:'noise',message:'RĘCZNY 1 - sprawdź zgłoszoną dywersję, pozostali patrolują.'};
     if(override===1)return assigned?{mode:'patrol',message:'RĘCZNY 1 — kontynuuj patrol.'}:{mode:null,message:'RĘCZNY 1 — spokój, brak tras.'};
     if(override===4&&visible){
       const response=['rush','cover','retreat','charge'].includes(alarmResponse)?alarmResponse:null;

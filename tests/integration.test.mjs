@@ -636,3 +636,14 @@ test('GM journals a session without changing domain levels or scene memory',asyn
   game.user.isGM=false;try{await assert.rejects(api.addExperience('Sesja 3','adaptation','note'),/Tylko MG/);}finally{game.user.isGM=true;}
   assert.equal(game.settings.get('cpr-horde-controller','developmentJournal').entries.length,1);
 });
+
+test('manual stage one permits one RPG noise investigator at initial development levels',async()=>{
+  await api.resetMemory();await api.setAlertOverride(1);
+  await api.setDevelopmentStat('strategy',0);await api.setDevelopmentStat('adaptation',0);
+  await api.reportNoise({x:350,y:150},25);
+  const out=await api.stepAres(2,true);
+  assert.equal(out.filter(p=>p.noise).length,1);assert.ok(out.some(p=>p.mode==='patrol'));
+  assert.equal(scene.getFlag('cpr-horde-controller','alertOverride'),1);
+  assert.equal(scene.getFlag('cpr-horde-controller','memory').hostile,false);
+  await api.clearNoise();await api.setAlertOverride(null);
+});

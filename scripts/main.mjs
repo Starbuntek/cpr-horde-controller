@@ -165,7 +165,7 @@ const memoryViewFor=state=>memoryView(currentMemory(),memoryEnabled()&&visionEna
 const behaviorFor=(state=visionState(),routes=patrolRoutes())=>limitBehavior(networkBehavior({
   view:memoryViewFor(state),shared:visionEnabled(),memory:memoryEnabled(),eyes:state.enabled,errors:state.errors.length,alarmResponse:alarmResponse(),alarmTrigger:alarmTrigger(),override:alertOverride(),
   assigned:horde().filter(t=>regularRoutes(routes).has(t.document.getFlag(ID,'patrolRoute'))).length
-},sharedLevel()),development());
+},sharedLevel()),development(),memoryViewFor(state));
 // Zapisujemy tylko zmianę obserwacji na aktualnej scenie. Nigdy przy wyłączonej wspólnej wizji.
 function observe({advance=false,checked=[],roomStart=[],roomVisited=[],roomDone=[],inspectionVisited=[],hostility=null,noiseEvent=undefined,noiseChecked=false,noiseResponder=null}={}){
   const scene=canvas.scene;
@@ -819,6 +819,12 @@ function refresh() {
   root.find('[data-action="view-development"]').attr('aria-pressed',String(panelView()==='development'));
   const routes=patrolRoutes();
   const behavior=behaviorFor(state,routes);
+  if(view.noise&&patrolPlacement?.kind!=='noise'){
+    const remaining=Math.max(0,view.noise.until-view.tick);
+    const responder=view.noise.responder?labels.get(view.noise.responder)??view.noise.responder:null;
+    const note=cfg()!=='auto'?'Wstrzymana: wybierz automatyczny profil.':behavior.mode!=='noise'?'Wstrzymana: '+behavior.message:responder?'Sprawdza: '+responder:'Oczekuje na krok Aresa.';
+    root.find('[data-noise-status]').text('Dywersja · '+remaining+' kroków · '+note);
+  }
   const override=cfg()==='auto'?alertOverride():null;
   const group=networkGroup(),network=sharedLevel(),dev=development();
 

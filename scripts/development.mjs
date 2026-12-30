@@ -13,12 +13,14 @@ export function developmentCapabilities(value){
     network:level>=4
   };
 }
-export function limitBehavior(behavior,value){
+export function limitBehavior(behavior,value,view=null){
   const c=value&&typeof value==='object'?value:developmentCapabilities(value);
   const mode=behavior.mode;
   if((mode==='cover'&&!c.cover)||(mode==='retreat'&&!c.retreat)||(mode==='charge'&&!c.charge))
     return {mode:'rush',message:c.name+' — ta reakcja jeszcze niedostępna; Ares używa podstawowego ruchu wręcz.'};
   if(mode==='guardpatrol'&&!c.guards&&c.patrol)return {mode:'patrol',message:'Podstawowy patrol — zaawansowane pilnowanie punktów wymaga Strategii 3.'};
+  if(mode==='search'&&!c.search&&c.noise&&view?.noise)
+    return {mode:'noise',message:'Podstawowa dywersja - poszukiwanie zapamiętanej pozycji wymaga Adaptacji 2.'};
   if((mode==='patrol'&&!c.patrol)||(mode==='guardpatrol'&&!c.guards)||(mode==='noise'&&!c.noise)||(mode==='search'&&!c.search))
     return {mode:null,message:c.name+' — brak odblokowanego zachowania po utracie kontaktu. MG decyduje o ruchu.'};
   return behavior;
