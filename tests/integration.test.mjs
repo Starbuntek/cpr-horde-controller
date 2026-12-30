@@ -278,3 +278,17 @@ test('planned movement does not finish at center of a diagonal wall',async()=>{
  assert.ok(plan[0].path.every(p=>!(p.x===200&&p.y===100)));
  scene.walls.splice(0);b.document.hidden=false;
 });
+
+test('switching session and debug views does not alter game state or invalidate a prepared plan',async()=>{
+ await game.settings.set('cpr-horde-controller','sharedVision',false);await api.setProfile('rush');
+ const before=JSON.stringify(scene.getFlag('cpr-horde-controller','memory'));
+ const plan=api.plan(1,true);
+ assert.ok(plan.length);
+ await api.setPanelView('debug');
+ assert.equal(game.settings.get('cpr-horde-controller','panelView'),'debug');
+ await api.setPanelView('session');
+ assert.equal(game.settings.get('cpr-horde-controller','panelView'),'session');
+ assert.equal(game.settings.get('cpr-horde-controller','mode'),'rush');
+ assert.equal(JSON.stringify(scene.getFlag('cpr-horde-controller','memory')),before);
+ await api.apply();await api.undo();
+});

@@ -23,6 +23,7 @@ let visionCache = null;
 let observationTimer=null, memoryQueue=Promise.resolve();
 
 const cfg = () => game.settings.get(ID, 'mode');
+const panelView=()=>game.settings.get(ID,'panelView')==='debug'?'debug':'session';
 const alarmResponse=()=>game.settings.get(ID,'alarmResponse')??'hold';
 const adaptivePatrol=()=>game.settings.get(ID,'patrolStrategy')==='adaptive';
 const patrolHistory=()=>canvas.scene.getFlag?.(ID,'patrolHistory')??{clock:0,visits:{}};
@@ -491,6 +492,11 @@ function refresh() {
   const labels=tokenLabels(all());
   root.find('[data-summary]').html(metricsMarkup({members:members.length,visible:state.visible.length,candidates:state.candidates.length,covers:covers().length,sensors:sensors().length}));
   const view=memoryViewFor(state);
+  root.find('.cpr-horde').attr('data-view',panelView());
+  root.find('[data-action="view-session"]').attr('aria-pressed',String(panelView()==='session'));
+  root.find('[data-action="view-debug"]').attr('aria-pressed',String(panelView()==='debug'));
+  const memoryLabel=memoryEnabled()&&visionEnabled()?({calm:'Spokój',suspicion:'Podejrzenie',alarm:'Alarm',search:'Poszukiwanie'})[view.status]:'Pamięć wyłączona';
+  root.find('[data-memory-summary]').text(memoryLabel).attr('class','hc-pill '+({calm:'good',suspicion:'warn',alarm:'danger',search:'neutral'})[memoryEnabled()&&visionEnabled()?view.status:'search']);
   const routes=patrolRoutes();
   const behavior=behaviorFor(state,routes);
   root.find('[data-ares-status]').text(cfg()==='auto'?behavior.message:'Stan pamięci niezależny od wybranego profilu ręcznego.');
@@ -538,13 +544,25 @@ async function run(fn) {
   catch (error) { console.error(ID,error); warn(error.message??String(error)); }
   finally { busy = false; refresh();queueObservation(); }
 }
+// To wyłącznie preferencja lokalnego interfejsu; bez kroku obserwacji ani zmian planu.
+async function setPanelView(view){
+  gm();if(!['session','debug'].includes(view))throw new Error('Nieznany widok panelu.');
+  await game.settings.set(ID,'panelView',view);
+  if(panel?.rendered){
+    refresh();
+    if(view==='debug')panel.element.find('details[data-debug-only], [data-debug-only] details').prop('open',true);
+    panel.setPosition({height:'auto',width:view==='debug'?700:530});
+    panel.element.find('.window-content').scrollTop(0);
+  }
+}
 function open() {
   gm();
   if (panel?.rendered) { panel.bringToTop(); refresh(); return; }
-  const content = panelMarkup({hasMembers:horde().length>0});
+  const content = panelMarkup({hasMembers:horde().length>0,debug:panelView()==='debug'});
   panel = new Dialog({
     title:'CPR Horde Controller', content, buttons:{close:{label:'Zamknij'}},
     render:html => {
+      html.closest('.window-app').addClass('cpr-horde-dialog');
       html.find('[data-mode]').val(cfg());
       html.find('[data-shared-vision]').prop('checked',visionEnabled());
       html.on('change','[data-shared-vision]',ev=>run(async()=>{ await game.settings.set(ID,'sharedVision',ev.currentTarget.checked); draft=null; visionCache=null; }));
@@ -574,6 +592,11 @@ function open() {
       html.on('change','[data-distribution]', ev => { distribution=ev.currentTarget.value;draft=null;refresh(); });
       html.on('change','[data-priority]', ev => { priorityId=ev.currentTarget.value||null;draft=null;refresh(); });
       html.on('click','[data-action]', ev => {
+        const name=ev.currentTarget.dataset.action;
+        if(name==='view-session'||name==='view-debug'){
+          if(!busy)setPanelView(name==='view-debug'?'debug':'session').catch(error=>warn(error.message));
+          return;
+        }
         const actions = { horde:()=>mark('horde'), target:()=>mark('target'), 'auto-targets':autoTargets,
           cover:()=>mark('cover'), sensor:()=>mark('sensor'), clear:()=>mark(null), select:chooseAll,
           'retreat-tile':()=>markZone('exit'),'retreat-room':()=>markZone('room'),'risk-room':()=>markZone('area'),'clear-zone':()=>markZone(null),
@@ -595,14 +618,15 @@ function open() {
         const t = byId(ev.currentTarget.dataset.token);
         if (t) { t.control(); canvas.animatePan({x:t.center.x,y:t.center.y}); }
       });
-      setTimeout(()=>{refresh();queueObservation();},0);
+      setTimeout(()=>{panel?.element?.addClass('cpr-horde-dialog');refresh();queueObservation();},0);
     }, close:() => { panel = null; }
-  }, { width:700, resizable:true });
+  }, { width:panelView()==='debug'?700:530, height:'auto', resizable:true });
   panel.render(true);
 }
 
 // 5. Hooki Foundry. Publiczne API służy wyłącznie MG (brak przycisków dla graczy).
 Hooks.once('init', () => {
+  game.settings.register(ID,'panelView',{name:'Widok panelu MG',scope:'client',config:false,type:String,default:'session',choices:{session:'Sesja',debug:'Debug'}});
   game.settings.register(ID,'alarmResponse',{name:'Reakcja Aresa na alarm',scope:'world',config:false,type:String,default:'hold',choices:{hold:'Czekaj na MG',rush:'Wręcz',cover:'Wręcz + osłony',retreat:'Wycofanie',charge:'Szarża'}});
   game.settings.register(ID,'patrolStrategy',{name:'Strategia patroli',scope:'world',config:false,type:String,default:'ordered',choices:{ordered:'Po kolei',adaptive:'Priorytety'}});
   game.settings.register(ID,'memoryEnabled',{name:'Zbieranie obserwacji Aresa',scope:'world',config:false,type:Boolean,default:false});
@@ -617,7 +641,7 @@ Hooks.once('init', () => {
   });
 });
 Hooks.once('ready', () => {
-  if (game.user.isGM) game.modules.get(ID).api = { open, mark, plan, apply, undo, initiative, autoTargets, visionState, markZone, setThreat, observe, stepObservation, stepAres, configureCamera, resetMemory, markPatrolPoints, setPatrolWeight, setProfile, assignPatrol, clearPatrol };
+  if (game.user.isGM) game.modules.get(ID).api = { open, mark, plan, apply, undo, initiative, autoTargets, visionState, markZone, setThreat, observe, stepObservation, stepAres, configureCamera, resetMemory, markPatrolPoints, setPatrolWeight, setProfile, setPanelView, assignPatrol, clearPatrol };
 });
 Hooks.on('getSceneControlButtons', controls => {
   if (!game.user.isGM) return;

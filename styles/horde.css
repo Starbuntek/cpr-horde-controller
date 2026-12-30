@@ -80,3 +80,20 @@
 .cpr-horde .hc-risk-row .hc-help { grid-column:1/-1; }
 .cpr-horde .hc-pill.danger { background:#623434; color:#ffcece; }
 .cpr-horde .hc-pill.warn { background:#594928; color:#ffdfa0; }
+
+/* Tryb sesji i diagnoza używają tych samych elementów formularza. */
+.cpr-horde[data-view="session"] [data-debug-only] { display:none !important; }
+.cpr-horde[data-view="session"] .hc-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); }
+.cpr-horde .hc-view-switch { display:grid; grid-template-columns:1fr 1fr; gap:5px; background:#10171d; padding:4px; border-radius:7px; }
+.cpr-horde .hc-view-switch button { background:transparent; color:var(--hc-muted); min-height:32px; border-color:transparent; font-weight:600; }
+.cpr-horde .hc-view-switch button[aria-pressed="true"] { background:#234450; border-color:#4a7989; color:#e7f8ff; }
+.cpr-horde .hc-session-status { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:5px; }
+.cpr-horde .hc-session-fields { margin-bottom:3px; }
+.cpr-horde .hc-main-commands { grid-template-columns:repeat(3,minmax(0,1fr)); }
+.cpr-horde .hc-secondary-commands { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+.cpr-horde button.hc-subtle { width:auto; background:transparent; color:var(--hc-muted); font-size:11px; min-height:26px; padding:3px 8px; }
+.cpr-horde[data-view="session"] .hc-table th,.cpr-horde[data-view="session"] .hc-table td { padding:4px; }
+.cpr-horde-dialog .window-content { overflow-y:auto; }
+.cpr-horde-dialog .dialog-content { flex:0 0 auto; min-height:0; overflow:visible; }
+.cpr-horde-dialog .dialog-buttons { flex:0 0 auto !important; min-height:unset; align-items:center; justify-content:flex-end; padding:3px 0 0; }
+.cpr-horde-dialog .dialog-buttons button { flex:0 0 auto !important; width:auto !important; min-width:90px; height:30px !important; min-height:30px; max-height:34px; line-height:1.2 !important; }

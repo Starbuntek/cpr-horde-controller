@@ -135,3 +135,7 @@ W sekcji **Patrole NPC** wybierz strategię **Zmienne priorytety**. Dodawaj punk
 ### Poprawka widzenia na ukośnych ścianach (0.3.5)
 
 W jednej płaszczyźnie mapy używamy dostosowanego przez Foundry V12 punktu widzenia tokenu. Dodatkowo, gdy środek obserwatora znajduje się przy granicy pełnej ściany blokującej wzrok (do 18% rozmiaru pola), jego obserwacje nie są przekazywane grupie. W panelu Widoczność celów zobaczysz, które tokeny pominięto z tego powodu. Promienie do próbek tokenu nie mogą przecinać zwykłych, dwukierunkowych pełnych ścian. Otwarte drzwi, ściany przezroczyste i kierunkowe nadal korzystają z natywnego widzenia. Pozostałe źródła widzenia pozostają aktywne. Plan ruchu unika też pól, których środek znajduje się zbyt blisko ściany blokującej ruch; token już stojący na granicy może się z niej odsunąć. Po aktualizacji wyczyść pamięć raz w scenie testowej, aby usunąć wcześniejsze błędne obserwacje.
+
+### Widok Sesja i Debug (0.3.6)
+
+Na górze panelu można wybrać **Sesja** (domyślnie, skrócony widok) lub **Debug / konfiguracja** (wszystkie dotychczasowe ustawienia i diagnostyka). Widok Sesja pokazuje stan pamięci, aktualny profil, reakcję na alarm, plan, Krok, Wykonaj ruch, Cofnij ruch oraz Przelicz bez kroku. W Debug znajdziesz oznaczenia NPC, Regiony, szersze ustawienia ruchu, widoczność, parametry pamięci, kamery, trasy i ryzyko. Widok jest indywidualnym ustawieniem klienta, a przełączenie nie zmienia profilu, ruchu, pamięci ani planu. Okno jest mniejsze w widoku sesji.

@@ -5,8 +5,11 @@ test('new panel keeps every control and makes setup collapsible',()=>{
   const markup=panelMarkup({hasMembers:true});
   for(const action of ['horde','target','auto-targets','cover','sensor','clear','select','reveal','initiative','plan','apply','undo'])assert.match(markup,new RegExp(`data-action="${action}"`));
   for(const data of ['mode','distribution','target-mode','priority','auto-move','budget','shared-vision','summary','state','vision-status','seen','members','plan','assignments'])assert.match(markup,new RegExp(`data-${data}(?:[\\s>])`));
-  assert.match(panelMarkup(),/<details class="hc-section" open>/);
-  assert.match(markup,/<details class="hc-section" >/);
+  assert.match(panelMarkup(),/<details class="hc-section" data-debug-only open>/);
+  assert.match(markup,/<details class="hc-section" data-debug-only >/);
+  assert.match(markup,/data-view="session"/);
+  assert.match(panelMarkup({hasMembers:true,debug:true}),/data-view="debug"/);
+  assert.equal((markup.match(/data-mode(?=[\s>])/g)??[]).length,1);
 });
 test('duplicate NPC names are numbered consistently, independent of array order',()=>{
   const tokens=[{id:'b',name:'Gangster'},{id:'a',name:'Gangster'},{id:'c',name:'Solo'}];
@@ -41,4 +44,13 @@ test('Ares exposes a manual observation step and automatic reaction profile',()=
  assert.match(markup,/data-action="step-ares"/);
  assert.match(markup,/option value="auto"/);
  assert.match(stateMarkup({members:3,auto:true,autoMessage:'<alarm>'}),/&lt;alarm&gt;/);
+});
+
+test('session has main actions and one view switch; debug exposes all configuration',()=>{
+  const session=panelMarkup(),debug=panelMarkup({debug:true});
+  assert.match(session,/data-action="view-session" aria-pressed="true"/);
+  assert.match(debug,/data-action="view-debug" aria-pressed="true"/);
+  assert.equal((debug.match(/<details class="hc-section" data-debug-only open>/g)??[]).length,7);
+  for(const action of ['step-ares','apply','undo','plan'])assert.match(session,new RegExp('data-action="'+action+'"'));
+  assert.ok(session.includes('data-memory-summary'));
 });
