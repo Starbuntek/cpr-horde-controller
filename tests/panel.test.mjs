@@ -113,3 +113,11 @@ test('alert meter buttons expose forced level and return to AUTO',async()=>{
  assert.match(html,/data-action="alert-auto" aria-pressed="false"/);
  assert.match(alertMeterMarkup(1,true),/data-action="alert-auto" aria-pressed="true"/);
 });
+
+
+test('network scene group control is provided in debug and its status in session view',()=>{
+ assert.match(panelMarkup(),/data-network-status/);
+ const debug=panelMarkup({debug:true});
+ for(const action of ['network-save','network-reset','network-off','network-broadcast'])assert.match(debug,new RegExp('data-action="'+action+'"'));
+ assert.match(debug,/data-network-scenes/);
+});

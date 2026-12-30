@@ -210,3 +210,11 @@ Kliknięcie jednego z czterech segmentów ustawia ręczny stan zachowania na dan
 4. Eliminacja: używaj wybranej reakcji alarmowej przy rzeczywiście widocznym celu. Bez aktualnego kontaktu można sprawdzić pamięć, ale nie otrzymuje się pozycji niewidocznego gracza.
 
 Powrót do AUTO wykorzystuje aktualną pamięć i widoczność. Oddzielne przyciski Agresja drużyny i Zakończ wrogość zmieniają fabularną wrogość i zwalniają ręczne nadpisanie. API: setAlertOverride(1–4), setAlertOverride(null).
+
+### Wspólny stan scen Aresa (0.3.20)
+
+Moduł automatycznie rozpoznaje sceny bieżącego świata Foundry, w których oznaczono co najmniej jednego NPC hordy albo kamerę. Wspólna sieć działa przy co najmniej dwóch scenach. Opcjonalnie w Debug → Pamięć i alarm → **Sieć scen Aresa** możesz nadać kilku scenom tę samą nazwę grupy lub wyłączyć z niej konkretną scenę. Puste pole nazwy przywraca wykrywanie automatyczne. Lista grupy pokazuje nazwy rozpoznanych scen, aktualnie oglądaną oraz aktywną scenę.
+
+Lokalne rzeczywiste obserwacje mogą podnieść stan grupy (1–4). Lokalna dywersja sama w sobie nie podnosi poziomu grupy. Poziom sieci pozostaje do rozgłoszenia stanu lub osobnego resetu przez MG; reset nie usuwa pamięci, więc rzeczywista ponowna obserwacja może podnieść alarm. Ręczne nadpisanie paska dotyczy bieżącej sceny. Przycisk **Rozgłoś stan** jawnie przekazuje jej aktualny lokalny stan lub nadpisanie do grupy.
+
+Sieć przekazuje jedynie liczbowy poziom alarmu, nigdy pozycje graczy, obserwacje, trasy ani kamery. Na innej scenie bez lokalnego kontaktu wyższy stan oznacza gotowość i ochronę oznaczonych punktów, nie atak na niewidocznego gracza. Moduł nie porusza NPC poza oglądaną sceną. API: setAlertGroup(nazwa), setAlertGroup('') dla trybu automatycznego, setAlertGroup(false) do odłączenia, resetAlertNetwork(), broadcastAlertNetwork().

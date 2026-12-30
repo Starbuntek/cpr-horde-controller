@@ -6,12 +6,13 @@ const help=(s)=>`<p class="hc-help">${s}</p>`;
 export function panelMarkup({hasMembers=false,debug=false}={}) {
   const view=debug?'debug':'session';
   return `<section class="cpr-horde" data-view="${view}">
-    <header class="hc-header"><div><span class="hc-eyebrow">NARZĘDZIA MISTRZA GRY</span><h2>Sterowanie grupą NPC</h2><p>Planowanie ruchu na aktualnej scenie</p></div><span class="hc-version">v0.3.19 · CPR</span></header>
+    <header class="hc-header"><div><span class="hc-eyebrow">NARZĘDZIA MISTRZA GRY</span><h2>Sterowanie grupą NPC</h2><p>Planowanie ruchu na aktualnej scenie</p></div><span class="hc-version">v0.3.20 · CPR</span></header>
     <nav class="hc-view-switch" aria-label="Widok panelu">
       <button type="button" data-action="view-session" aria-pressed="${!debug}"><i class="fas fa-dice" aria-hidden="true"></i> Sesja</button>
       <button type="button" data-action="view-debug" aria-pressed="${debug}"><i class="fas fa-bug" aria-hidden="true"></i> Debug / konfiguracja</button>
     </nav>
     <div class="hc-alert-meter" data-alert-meter aria-live="polite"></div>
+    <div class="hc-network-badge" data-network-status aria-live="polite"></div>
     <div class="hc-metrics" data-summary aria-live="polite"></div>
     <div class="hc-state" data-state aria-live="polite"></div><div data-detected class="hc-detected" aria-live="polite"></div><div class="hc-session-status"><p data-active-profile class="hc-help" aria-live="polite"></p><span data-memory-summary class="hc-pill neutral" aria-live="polite"></span></div>
     <details class="hc-section" data-debug-only ${debug||!hasMembers?'open':''}>
@@ -71,6 +72,13 @@ export function panelMarkup({hasMembers=false,debug=false}={}) {
     <details class="hc-section" data-debug-only ${debug?'open':''}><summary><i class="fas fa-brain" aria-hidden="true"></i> Pamięć i alarm <span class="hc-meta">Skradanie</span></summary>
       <div class="hc-section-body">
         <div class="hc-options"><label class="hc-check"><input type="checkbox" data-memory-enabled> Zbieraj obserwacje</label><label class="hc-budget">Pamięć (kroki) <input data-memory-ttl type="number" min="1" max="20" value="3"></label></div>
+        <div class="hc-network-config">
+          <strong>Sieć scen Aresa</strong><label>Nazwa opcjonalnej grupy <input data-network-name maxlength="40" type="text" placeholder="Puste = automatycznie"></label>
+          <div class="hc-command-buttons">${button('network-save','Zapisz grupę / auto','network-wired')}${button('network-off','Wyłącz dla sceny','unlink')}</div>
+          <div class="hc-command-buttons">${button('network-broadcast','Rozgłoś stan','broadcast-tower')}${button('network-reset','Reset alarmu sieci','undo')}</div>
+          <p data-network-scenes class="hc-help"></p>
+          ${help('Automatycznie łączy sceny z oznaczonym NPC lub kamerą. Przekazuje tylko stan 1–4, bez pozycji. Reset sieci nie usuwa pamięci poszczególnych scen.')}
+        </div>
         <div data-memory></div>
         <p data-ares-status class="hc-help" aria-live="polite"></p>
         ${help('Tryb Aresa wybiera automatyczne zachowanie, a Krok wybranego profilu nie zmienia ustawionego profilu. Alarm jest stanem pamięci. Reakcja na alarm zależy od wyboru w głównej sekcji; wykonanie ruchu zatwierdza MG.')}
@@ -89,7 +97,7 @@ export function panelMarkup({hasMembers=false,debug=false}={}) {
 
 export function patrolEditorMarkup(){
   return `<section class="cpr-horde hc-patrol-editor">
-    <header class="hc-header"><div><span class="hc-eyebrow">TILE CONTROLS</span><h2>Edytor patroli Aresa</h2><p>Waga 0: punkt poszukiwania. Wagi 1–5: patrol.</p></div><span class="hc-version">v0.3.19 · CPR</span></header>
+    <header class="hc-header"><div><span class="hc-eyebrow">TILE CONTROLS</span><h2>Edytor patroli Aresa</h2><p>Waga 0: punkt poszukiwania. Wagi 1–5: patrol.</p></div><span class="hc-version">v0.3.20 · CPR</span></header>
     <div class="hc-section"><h3>Punkty patrolowe</h3><div class="hc-section-body">
       <div class="hc-fields"><label>Trasa<input data-patrol-name list="hc-patrol-route-options" type="text" maxlength="40" value="Patrol A"><datalist id="hc-patrol-route-options" data-patrol-options></datalist></label><label>Waga (0–5; 0 = szukanie)<input type="number" data-patrol-weight min="0" max="5" value="3"></label><label>Nr istniejącego Tile (0 = następny)<input type="number" data-patrol-order min="0" max="9999" value="0"></label><label>Losowe pole wokół punktu (0–2)<input type="number" data-point-tolerance min="0" max="2" value="1"></label><label>Strategia<select data-patrol-strategy><option value="ordered">Stała kolejność</option><option value="adaptive">Zmienne priorytety</option></select></label></div>
       <div class="hc-action-grid">${button('patrol-create','Umieść punkty patrolu','map-marker-alt','hc-primary')}${button('search-create','Umieść punkty poszukiwań','search','hc-primary')}${button('patrol-point','Oznacz istniejący Tile','map-pin')}${button('patrol-weight','Zmień wagę','sliders-h')}${button('patrol-unpoint','Usuń oznaczenie Tile','eraser')}</div>

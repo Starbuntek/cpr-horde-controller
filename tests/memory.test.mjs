@@ -132,3 +132,20 @@ test('manual stage temporarily overrides RPG behavior without changing stored ho
  assert.equal(aresBehavior({...input,view:{status:'calm',lost:[]},override:4}).mode,null);
  assert.equal(JSON.stringify(m),before);
 });
+
+
+test('fictional network alert shares a level, never grants unseen player contact and respects GM override',async()=>{
+ const {mergedAlertLevel,networkBehavior,localBroadcastLevel,setNoise}=await import('../scripts/memory.mjs');
+ const local=memoryView(emptyMemory()),input={view:local,shared:true,memory:true,eyes:1,assigned:1,alarmResponse:'rush'};
+ assert.equal(mergedAlertLevel(local,null,4),4);
+ assert.equal(mergedAlertLevel(local,1,4),1);
+ assert.equal(networkBehavior(input,4).mode,'guardpatrol');
+ assert.equal(networkBehavior(input,2).mode,'patrol');
+ assert.equal(networkBehavior({...input,override:1},4).mode,'patrol');
+ const noise=memoryView(setNoise(emptyMemory(),{x:100,y:100,w:100,h:100},8));
+ assert.equal(localBroadcastLevel(noise),1);
+ const contact=memoryView(observeMemory(emptyMemory(),[pc],{alarmTrigger:'aggression'}),['p']);
+ assert.equal(localBroadcastLevel(contact),2);
+ assert.equal(networkBehavior({...input,view:contact},4).mode,'rush');
+ assert.equal(local.records.length,0);
+});

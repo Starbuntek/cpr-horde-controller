@@ -103,3 +103,24 @@ export function aresBehavior({view,shared,memory,eyes,errors=0,assigned=0,alarmR
   if(assigned)return {mode:'patrol',message:'SPOKÓJ — kontynuuj przypisane trasy.'};
   return {mode:null,message:'SPOKÓJ — brak przypisanych tras; NPC pozostają na miejscach.'};
 }
+
+// Łączymy tylko numer stanu fikcyjnej sieci scen, nigdy rekordy postaci.
+export function mergedAlertLevel(view,override=null,network=1){
+  if(Number.isInteger(override)&&override>=1&&override<=4)return override;
+  return Math.max(alertLevel(view),Math.max(1,Math.min(4,Number(network)||1)));
+}
+export function localBroadcastLevel(view){
+  // Zwykła lokalna dywersja nie jest faktycznym wykryciem postaci.
+  if(view.status==='search'&&view.noise&&!view.lost?.length&&!view.hostile)return 1;
+  return alertLevel(view);
+}
+export function networkBehavior(input,network=1){
+  if(input.override!=null||network<=alertLevel(input.view)||!input.shared||!input.memory||!input.eyes||input.errors)
+    return aresBehavior(input);
+  const local=input.view,behavior=aresBehavior({...input,override:network});
+  if(!behavior.mode&&local.status==='calm'){
+    if(network>=3)return {mode:'guardpatrol',message:'SIEĆ '+network+' — brak lokalnego kontaktu, pilnuj oznaczonych punktów.'};
+    if(input.assigned)return {mode:'patrol',message:'SIEĆ 2 — podwyższona gotowość, kontynuuj patrol.'};
+  }
+  return {...behavior,message:behavior.message.replace(/^RĘCZNY/,'SIEĆ')};
+}

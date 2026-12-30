@@ -545,3 +545,28 @@ test('forced calm allows game patrol despite a visible contact, forced search gu
  assert.ok(orange.every(p=>!p.adjacent));
  await api.setAlertOverride(null);
 });
+
+
+test('two automatically discovered game scenes share alarm only, leaving local observations private to their scene',async()=>{
+ const stealth=tokens.find(t=>t.id==='stealth');
+ const flags=new Map(),other={...scene,id:'scene2',name:'Drugie piętro',tokens:[a.document],getFlag:(_ns,k)=>flags.get(k),setFlag:async(_ns,k,v)=>flags.set(k,v),unsetFlag:async(_ns,k)=>flags.delete(k)};
+ scene.name='Pierwsze piętro';scene.tokens=[a.document,b.document];game.scenes=[scene,other];
+ canvas.scene=scene;stealth.document.hidden=false;stealth.document.x=600;stealth.document.y=100;
+ game.users=[{isGM:false,character:{id:'stealth'}}];game.user.targets.clear();
+ await api.setAlertGroup('');await api.setAlertOverride(null);await api.resetMemory();await api.reportAggression(true);
+ assert.equal(game.settings.get('cpr-horde-controller','alertNetworks').auto,4);
+ assert.ok(scene.getFlag('cpr-horde-controller','memory').records.some(r=>r.id==='stealth'));
+ canvas.scene=other;stealth.document.hidden=true;
+ await api.observe();
+ assert.deepEqual(other.getFlag('cpr-horde-controller','memory')?.records??[],[]);
+ assert.equal(other.getFlag('cpr-horde-controller','memory')?.hostile??false,false);
+ const plans=api.plan(2,true);
+ assert.ok(plans.length&&plans.every(p=>['guard','patrol'].includes(p.mode)&&!p.adjacent));
+ await api.resetAlertNetwork();
+ assert.equal(game.settings.get('cpr-horde-controller','alertNetworks').auto,1);
+ assert.equal(scene.getFlag('cpr-horde-controller','memory').hostile,true);
+ await api.setAlertGroup('Oddzielna lokacja');
+ assert.equal(other.getFlag('cpr-horde-controller','alertNetwork'),'Oddzielna lokacja');
+ await api.setAlertGroup(false);assert.equal(other.getFlag('cpr-horde-controller','alertNetwork'),false);
+ canvas.scene=scene;game.scenes=undefined;
+});
