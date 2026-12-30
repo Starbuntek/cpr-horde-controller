@@ -49,3 +49,12 @@ test('room investigation lasts a bounded extra window then expires',async()=>{
  m=observeMemory(m,[],{advance:true});
  assert.equal(memoryView(m).status,'calm');
 });
+
+test('alarm response is independent of remembered contact and limited to explicit game profiles',async()=>{
+ const {aresBehavior}=await import('../scripts/memory.mjs');
+ const input={view:{status:'alarm'},memory:true,shared:true,eyes:1,assigned:1};
+ assert.equal(aresBehavior({...input,alarmResponse:'retreat'}).mode,'retreat');
+ assert.equal(aresBehavior({...input,alarmResponse:'rush'}).mode,'rush');
+ assert.equal(aresBehavior({...input,alarmResponse:'hold'}).mode,null);
+ assert.equal(aresBehavior({...input,alarmResponse:'bad'}).mode,null);
+});

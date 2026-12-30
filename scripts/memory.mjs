@@ -1,7 +1,7 @@
 /* Pamięć fikcyjnych NPC w świecie gry. Dane wejściowe zawierają wyłącznie wykryte tokeny. */
 const roomActive=(r,tick)=>Boolean(r.roomSearch&&tick<r.roomSearch.until);
 const pending=(r,tick)=>!r.checked||roomActive(r,tick);
-export const emptyMemory=()=>({tick:0,contactSince:null,alerted:false,records:[]});
+export const emptyMemory=()=>({tick:0,contactSince:null,alerted:false,records:[],recent:[]});
 export function observeMemory(previous,visible,{ttl=3,advance=false}={}){
   const base=previous??emptyMemory(),tick=(Number(base.tick)||0)+(advance?1:0);
   const seen=new Set(visible.map(t=>t.id));
@@ -13,7 +13,11 @@ export function observeMemory(previous,visible,{ttl=3,advance=false}={}){
   const contactSince=visible.length?(base.contactSince??tick):null;
   const outstanding=[...records.values()].some(r=>pending(r,tick));
   const alerted=Boolean((outstanding||visible.length)&&(base.alerted||(contactSince!==null&&tick>contactSince)));
-  return {tick,contactSince,alerted,records:[...records.values()].sort((a,b)=>a.id.localeCompare(b.id))};
+  // Sygnały fikcyjnej planszy utrzymują chwilowe zainteresowanie po wygaśnięciu alarmu.
+  const signals=new Map((base.recent??[]).filter(r=>tick-r.tick<12).map(r=>[r.id,r]));
+  for(const t of visible)signals.set(t.id,{id:t.id,x:t.x+t.w/2,y:t.y+t.h/2,tick});
+  const recent=[...signals.values()].sort((a,b)=>b.tick-a.tick||a.id.localeCompare(b.id)).slice(0,64);
+  return {tick,contactSince,alerted,records:[...records.values()].sort((a,b)=>a.id.localeCompare(b.id)),recent};
 }
 export function memoryView(memory,visibleIds=[],ttl=3){
   const m=memory??emptyMemory(),visible=new Set(visibleIds);
@@ -47,10 +51,13 @@ export function nextCamera(s){
 }
 
 // Wspólny cykl sceny RPG. Alarm nie rozpoczyna walki bez decyzji MG.
-export function aresBehavior({view,shared,memory,eyes,errors=0,assigned=0}){
+export function aresBehavior({view,shared,memory,eyes,errors=0,assigned=0,alarmResponse="hold"}){
   if(!shared||!memory)return {mode:null,message:'Włącz wspólny wzrok i zbieranie obserwacji.'};
   if(errors||!eyes)return {mode:null,message:'Sprawdź Vision obserwatorów przed wykonaniem kroku.'};
-  if(view.status==='alarm')return {mode:null,message:'ALARM — kontakt potwierdzony. MG wybiera dalsze zachowanie.'};
+  if(view.status==='alarm'){
+    const labels={rush:'Podejście',cover:'Podejście z osłonami',retreat:'Wycofanie',charge:'Szarża'};
+    return labels[alarmResponse]?{mode:alarmResponse,message:'ALARM — wybrana reakcja: '+labels[alarmResponse]}:{mode:null,message:'ALARM — reakcja: czekaj na decyzję MG.'};
+  }
   if(view.status==='suspicion')return {mode:null,message:'PODEJRZENIE — wykryto kontakt. Poczekaj na następny krok obserwacji.'};
   if(view.status==='search')return {mode:'search',message:view.lost?.some(r=>r.roomSearch)?'POSZUKIWANIE — sprawdzaj pobliskie Regiony.':'POSZUKIWANIE — sprawdź ostatni znany punkt.'};
   if(assigned)return {mode:'patrol',message:'SPOKÓJ — kontynuuj przypisane trasy.'};

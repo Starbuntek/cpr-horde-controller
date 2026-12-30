@@ -21,3 +21,18 @@ test('patrol respects closed route and plans only a normal MOVE even if destinat
 test('empty route names are rejected and missing routes return no movement',()=>{
  assert.throws(()=>routeName('  '));assert.equal(routeName('  Patrol A '),'Patrol A');assert.deepEqual(planPatrol({...opts,members:[npc('a',0,0)],obstacles:[],routes:new Map()}),[]);
 });
+
+test('adaptive patrol gives distinct game points to three NPCs; high priority can be displaced by recent observation',async()=>{
+ const {planAdaptivePatrol}=await import('../scripts/patrol.mjs');
+ const make=(id,x,y,order,weight)=>({...t(id,x,y,order),document:{...t(id,x,y,order).document,getFlag:()=>({route:'A',order,weight})}});
+ const routes=collectRoutes([make('exit',200,100,1,5),make('low',100,300,2,1),make('mid',500,100,3,3),make('other',600,300,4,2)],'x');
+ const a=npc('a',100,100,2),b=npc('b',100,500,2),c=npc('c',500,500,2);
+ const base={...opts,members:[a,b,c],obstacles:[a,b,c],routes,history:{clock:1,visits:{}},tick:5};
+ const regular=planAdaptivePatrol(base);assert.equal(new Set(regular.map(p=>p.targetId)).size,3);
+ assert.equal(regular[0].pointId,'exit');
+ const diverted=planAdaptivePatrol({...base,recent:[{id:'p',x:150,y:350,tick:5}]});
+ assert.equal(diverted[0].pointId,'low');
+ assert.equal(new Set(diverted.map(p=>p.targetId)).size,3);
+ const expired=planAdaptivePatrol({...base,tick:17,recent:[{id:'p',x:150,y:350,tick:5}]});
+ assert.equal(expired[0].pointId,'exit');
+});

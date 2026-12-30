@@ -166,6 +166,7 @@ test('Ares cycle previews patrol, stops at visible contact, searches remembered 
  await game.settings.set('cpr-horde-controller','memoryEnabled',true);
  await game.settings.set('cpr-horde-controller','sharedVision',true);
  await api.resetMemory();
+ await api.setProfile('auto');
  const before=a.document.x;
  const patrol=await api.stepAres(2,true);
  assert.equal(game.settings.get('cpr-horde-controller','mode'),'auto');
@@ -217,4 +218,37 @@ test('Ares enters a marked Region after reaching last known point, opens ordinar
  out=await api.stepAres(2,true);assert.deepEqual(out,[]);await api.apply();
  assert.equal(scene.getFlag('cpr-horde-controller','memory').records[0]?.roomSearch??null,null);
  b.document.hidden=false;canvas.dimensions.sceneRect=oldRect;scene.walls.splice(0);
+});
+
+test('Krok preserves explicit manual profile; Ares alarm response is configurable',async()=>{
+ const stealth=tokens.find(t=>t.id==='stealth');stealth.document.hidden=false;stealth.document.x=600;stealth.document.y=100;
+ a.document.x=100;a.document.y=100;b.document.x=100;b.document.y=900;
+ a.document.sight.range=null;game.users=[{isGM:false,character:{id:'stealth'}}];
+ await game.settings.set('cpr-horde-controller','memoryEnabled',true);await api.resetMemory();
+ await api.setProfile('rush');
+ const manual=await api.stepAres(2,true);
+ assert.equal(game.settings.get('cpr-horde-controller','mode'),'rush');assert.ok(manual.every(p=>p.mode==='rush'));
+ assert.equal(scene.getFlag('cpr-horde-controller','memory').alerted,true);
+ await api.setProfile('auto');await game.settings.set('cpr-horde-controller','alarmResponse','retreat');
+ const automatic=api.plan(2,true);assert.ok(automatic.length&&automatic.every(p=>p.mode==='retreat'));
+ await game.settings.set('cpr-horde-controller','alarmResponse','hold');assert.deepEqual(api.plan(2,true),[]);
+});
+
+test('adaptive patrol configuration stores point weights and visits in scene history',async()=>{
+ const pa=token('adaptive1',100,100),pb=token('adaptive2',400,100);
+ for(const t of [pa,pb])Object.assign(t.document,{width:100,height:100,rotation:0});
+ canvas.tiles={placeables:[pa,pb],controlled:[pa,pb]};
+ await api.markPatrolPoints('Ważne',1,5);
+ canvas.tiles.controlled=[pb];await api.setPatrolWeight(2);
+ assert.equal(pa.document.getFlag('cpr-horde-controller','patrolPoint').weight,5);
+ assert.equal(pb.document.getFlag('cpr-horde-controller','patrolPoint').weight,2);
+ assert.equal(pb.document.getFlag('cpr-horde-controller','patrolPoint').order,2);
+ canvas.tokens.controlled=[a,b];await api.assignPatrol('Ważne');
+ const stealth=tokens.find(t=>t.id==='stealth');stealth.document.hidden=true;
+ a.document.x=100;a.document.y=100;b.document.x=300;b.document.y=100;
+ a.actor.system.stats={move:{value:2}};b.actor.system.stats={move:{value:2}};
+ await api.resetMemory();await api.setProfile('auto');await game.settings.set('cpr-horde-controller','patrolStrategy','adaptive');
+ const out=await api.stepAres(2,true);assert.equal(new Set(out.map(p=>p.targetId)).size,2);assert.ok(out.every(p=>p.adaptive));
+ await api.apply();const history=scene.getFlag('cpr-horde-controller','patrolHistory');assert.equal(history.clock,1);assert.equal(history.visits.adaptive1,1);
+ await api.undo();assert.equal(scene.getFlag('cpr-horde-controller','patrolHistory').clock,0);
 });
