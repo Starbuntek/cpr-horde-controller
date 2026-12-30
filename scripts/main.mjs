@@ -5,11 +5,12 @@ import { closedDoorBlocks, crossesSegment, passableClosedDoor } from './doors.mj
 import { collectZones } from './zones.mjs';
 import { assessRisk, threatValue } from './risk.mjs';
 import { decisionReport as buildDecisionReport } from './diagnostics.mjs';
+import { appendOutcome, emptyOutcomes, planOutcomeContext } from './outcomes.mjs';
 import { appendRelation, assessRelations, emptyRelations } from './relations.mjs';
 import { limitBehavior, defaultDomains, normalizeDomains, domainCapabilities, appendExperience } from './development.mjs';
 import { emptyMemory, observeMemory, memoryView, forgetLastPositions, setHostility, checkMemory, updateRoomMemory, updateInspectionMemory, cameraSweep, nextCamera, aresBehavior, alertLevel, setNoise, mergedAlertLevel, localBroadcastLevel, networkBehavior } from './memory.mjs';
 import { collectRoutes, routeName, patrolWeight, regularRoutes, planPatrol, planAdaptivePatrol, advancePatrolHistory, autoAssignRoutes, planGuards, protectedPatrolIds } from './patrol.mjs';
-import { escape, panelMarkup, experienceMarkup, relationMarkup, domainProgressMarkup, patrolEditorMarkup, alertMeterMarkup, metricsMarkup, detectedMarkup, tokenLabels, stateMarkup, visibilityMarkup, membersMarkup, planMarkup, riskMarkup, memoryMarkup, patrolMarkup } from './panel.mjs';
+import { escape, panelMarkup, experienceMarkup, relationMarkup, outcomesMarkup, domainProgressMarkup, patrolEditorMarkup, alertMeterMarkup, metricsMarkup, detectedMarkup, tokenLabels, stateMarkup, visibilityMarkup, membersMarkup, planMarkup, riskMarkup, memoryMarkup, patrolMarkup } from './panel.mjs';
 
 // Identyfikator modułu jest również przestrzenią nazw dla flag i ustawień Foundry.
 const ID = 'cpr-horde-controller';
@@ -19,6 +20,7 @@ let patrolEditor=null;
 let draft = null; // plan czekający na akceptację MG
 let last = null; // pozycje pozwalające cofnąć ostatni ruch
 let lastPlan = null;
+let pendingOutcome = null; // wykonany plan, którego wyniku MG jeszcze nie ocenił
 let busy = false;
 let priorityId = null; // priorytet MG dla danej sceny
 let targetMode = 'auto';
@@ -457,6 +459,17 @@ async function resolveRelation(approve,key){
   refresh();
   return relationAssessment();
 }
+// Ocena w dzienniku jest zapisem MG, nie regułą zmieniającą zachowanie.
+async function recordOutcome(kind,result,note=''){
+  gm();
+  const context=kind==='last'?pendingOutcome:null;
+  if(kind==='last'&&!context)throw new Error('Brak ostatniego wykonanego planu do oceny.');
+  const next=appendOutcome(game.settings.get(ID,'outcomeJournal'),{kind:context?.kind??kind,result,note,context},developmentStats());
+  await game.settings.set(ID,'outcomeJournal',next);
+  if(context&&pendingOutcome===context)pendingOutcome=null;
+  refresh();
+  return next.entries.at(-1);
+}
 async function setAlertGroup(name=''){
   gm();const raw=name===false?false:String(name??'').trim();
   if(raw!==false&&raw.length>40)throw new Error('Nazwa grupy: maksymalnie 40 znaków.');
@@ -691,7 +704,7 @@ function plan(budget, autoMove = false) {
     })
   }));
   const output=[...guards,...tasks];
-  draft = { sceneId:canvas.scene.id, stamp:snap(), output, auto, adapting,forcedCalm,visibleAtPlan:marked.map(t=>t.id), roomDone:roomPlan?.done?[roomGoal.id]:[], searchRooms:searching&&!noiseMode&&!investigating&&!marked.length&&searchZones.length>0 };
+  draft = { sceneId:canvas.scene.id, stamp:snap(), output, mode, auto, adapting,forcedCalm,visibleAtPlan:marked.map(t=>t.id), roomDone:roomPlan?.done?[roomGoal.id]:[], searchRooms:searching&&!noiseMode&&!investigating&&!marked.length&&searchZones.length>0 };
   refresh();
   if(noiseMode&&!noiseTasks.length)info(noiseCandidates.some(t=>t.budget>0)?'Brak dostępnej drogi do punktu dywersji.':'Dostępni NPC są zajęci ważnymi punktami. Patrole kontynuowane.');
   if(roomPlan?.done)info('Brak dalszych osiągalnych Regionów. Zatwierdź zakończenie poszukiwania.');
@@ -777,6 +790,8 @@ async function apply() {
   const current = draft;
   draft = null;
   lastPlan = null;
+  pendingOutcome = null;
+  const outcomeStats=developmentStats();
   const entries = [];
   last = { sceneId:canvas.scene.id, entries, ...(current.adapting?{historyBefore:patrolHistory()}:{} ) };
   try {
@@ -821,6 +836,8 @@ async function apply() {
       const reached=current.output.filter(p=>p.mode==='search'&&p.arrived&&!p.room&&!p.investigate&&!p.noise).map(p=>p.goalId);
       await observe({checked:current.searchRooms?[]:reached,roomStart:current.searchRooms?reached:[],roomVisited:current.output.filter(p=>p.room&&p.arrived&&!p.investigate),inspectionVisited:current.output.filter(p=>p.room&&p.arrived&&p.investigate),roomDone:current.roomDone,noiseChecked:current.output.some(p=>p.noise&&p.arrived),noiseResponder:current.output.find(p=>p.noise)?.id??null});
     }
+    // Dopiero poprawnie zakończony plan jest dostępny do oceny.
+    pendingOutcome=planOutcomeContext({mode:current.mode,auto:current.auto,output:current.output,stats:outcomeStats});
     info(`Wykonano plan dla ${entries.length} tokenów. Rzuty i obrażenia rozlicz w CPR.`);
   } finally { refresh(); }
 }
@@ -843,7 +860,7 @@ async function undo() {
   await canvas.scene.updateEmbeddedDocuments('Token', last.entries.map(e => ({ _id:e.id,...e.start })), { animate:false });
   for(const entry of last.entries)if(Object.hasOwn(entry,'patrolBefore')){const t=byId(entry.id);if(entry.patrolBefore===null)await t.document.unsetFlag(ID,'patrolCursor');else await t.document.setFlag(ID,'patrolCursor',entry.patrolBefore);}
   if(last.historyAfter&&JSON.stringify(patrolHistory())===JSON.stringify(last.historyAfter))await canvas.scene.setFlag(ID,'patrolHistory',last.historyBefore);
-  last = null; draft = null; lastPlan = null;
+  last = null; draft = null; lastPlan = null; pendingOutcome=null;
   refresh(); info('Cofnięto ostatni ruch.');
 }
 
@@ -902,6 +919,11 @@ function refresh() {
   for(const [key,value] of Object.entries(stats))root.find('[data-domain="'+key+'"]').val(value);
   if(panelView()==='development'){
     root.find('[data-development-journal]').html(experienceMarkup(game.settings.get(ID,'developmentJournal')));
+    root.find('[data-outcome-history]').html(outcomesMarkup(game.settings.get(ID,'outcomeJournal')));
+    root.find('[data-outcome-context]').text(pendingOutcome?'Ostatni wykonany plan: '+profileName(pendingOutcome.kind)+' · '+pendingOutcome.participants+' NPC.':'Brak niewpisanego wykonanego planu. Możesz dodać ręczną obserwację.');
+    root.find('[data-outcome-kind] option[value="last"]').prop('disabled',!pendingOutcome);
+    const kindField=root.find('[data-outcome-kind]');
+    if(!pendingOutcome&&kindField.val()==='last')kindField.val('other');
     for(const key of Object.keys(stats))root.find('[data-domain-progress="'+key+'"]').html(domainProgressMarkup(key,stats));
   }
   root.find('[data-development-status]').text('Rozwój · S '+stats.strategy+' | T '+stats.technology+' | A '+stats.adaptation+' | B '+stats.behaviorism);
@@ -1052,6 +1074,11 @@ function open() {
         const actions = { horde:()=>mark('horde'), target:()=>mark('target'), 'auto-targets':autoTargets,
           cover:()=>mark('cover'), sensor:()=>mark('sensor'), clear:()=>mark(null), select:chooseAll,
           'retreat-tile':()=>markZone('exit'),'retreat-room':()=>markZone('room'),'risk-room':()=>markZone('area'),'clear-zone':()=>markZone(null),
+          'outcome-save':async()=>{
+            await recordOutcome(html.find('[data-outcome-kind]').val(),html.find('[data-outcome-result]').val(),html.find('[data-outcome-note]').val());
+            html.find('[data-outcome-note]').val('');
+            info('Zapisano wynik decyzji w pamięci długoterminowej.');
+          },
           'relation-record':async()=>{
             await recordRelation(html.find('[data-relation-kind]').val(),html.find('[data-relation-note]').val());
             html.find('[data-relation-note]').val('');
@@ -1093,6 +1120,7 @@ function open() {
 
 // 5. Hooki Foundry. Publiczne API służy wyłącznie MG (brak przycisków dla graczy).
 Hooks.once('init', () => {
+  game.settings.register(ID,'outcomeJournal',{name:'Wyniki decyzji Aresa',scope:'world',config:false,type:Object,default:emptyOutcomes(),onChange:()=>{if(canvas?.ready)refresh();}});
   game.settings.register(ID,'relationJournal',{name:'Obserwacje relacji Aresa',scope:'world',config:false,type:Object,default:emptyRelations(),onChange:()=>{if(canvas?.ready)refresh();}});
   game.settings.register(ID,'developmentJournal',{name:'Dziennik doświadczeń Aresa',scope:'world',config:false,type:Object,default:{entries:[]},onChange:()=>{if(canvas?.ready)refresh();}});
   game.settings.register(ID,'developmentStats',{name:'Dziedziny rozwoju Aresa',scope:'world',config:false,type:Object,default:defaultDomains(),onChange:()=>{draft=null;lastPlan=null;visionCache=null;if(canvas?.ready)refresh();}});
@@ -1116,7 +1144,7 @@ Hooks.once('init', () => {
   });
 });
 Hooks.once('ready', () => {
-  if (game.user.isGM) game.modules.get(ID).api = { open, openPatrolEditor, autoAssignPatrols, includePatrol, reportAggression, reportNoise, clearNoise, setAlertOverride, setDevelopmentStat, addExperience, recordRelation, relationAssessment, resolveRelation, decisionReport, setAlertGroup, resetAlertNetwork, broadcastAlertNetwork, mark, plan, apply, undo, initiative, autoTargets, visionState, markZone, setThreat, observe, stepObservation, stepAres, configureCamera, resetMemory, clearLastPositions, markPatrolPoints, createPatrolPointAt, setPatrolWeight, setProfile, setPanelView, assignPatrol, clearPatrol };
+  if (game.user.isGM) game.modules.get(ID).api = { open, openPatrolEditor, autoAssignPatrols, includePatrol, reportAggression, reportNoise, clearNoise, setAlertOverride, setDevelopmentStat, addExperience, recordRelation, relationAssessment, resolveRelation, recordOutcome, decisionReport, setAlertGroup, resetAlertNetwork, broadcastAlertNetwork, mark, plan, apply, undo, initiative, autoTargets, visionState, markZone, setThreat, observe, stepObservation, stepAres, configureCamera, resetMemory, clearLastPositions, markPatrolPoints, createPatrolPointAt, setPatrolWeight, setProfile, setPanelView, assignPatrol, clearPatrol };
 });
 Hooks.on('getSceneControlButtons', controls => {
   if (!game.user.isGM) return;
@@ -1125,7 +1153,7 @@ Hooks.on('getSceneControlButtons', controls => {
   const tiles=controls.find(c=>c.name==='tiles'||c.name==='tile'||c.layer==='tiles');
   if(tiles)tiles.tools.push({name:'cpr-patrol-editor',title:'Patrole Aresa',icon:'fas fa-route',button:true,onClick:openPatrolEditor});
 });
-Hooks.on('canvasReady', () => { cancelPatrolPlacement();draft=null; last=null; lastPlan=null; priorityId=null; targetMode='auto'; visionCache=null; refresh();queueObservation(); });
+Hooks.on('canvasReady', () => { cancelPatrolPlacement();draft=null; last=null; lastPlan=null; pendingOutcome=null; priorityId=null; targetMode='auto'; visionCache=null; refresh();queueObservation(); });
 Hooks.on('updateToken', () => { if (!busy) { draft=null; refresh();queueObservation(); } });
 Hooks.on('createToken', () => { draft=null; refresh();queueObservation(); });
 Hooks.on('deleteToken', () => { draft=null; refresh();queueObservation(); });

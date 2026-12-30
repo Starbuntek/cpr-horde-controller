@@ -742,3 +742,24 @@ test('fictional relationship recommendation never changes hostility until explic
  await api.clearLastPositions();assert.equal(JSON.stringify(game.settings.get(ns,'relationJournal')),journal);
  game.user.isGM=false;try{await assert.rejects(api.recordRelation('aid'),/Tylko MG/);}finally{game.user.isGM=true;}
 });
+
+test('GM records a fictional completed-plan outcome once without modifying game state',async()=>{
+ const ns='cpr-horde-controller';
+ runHook('canvasReady'); // Symuluje wejście na scenę i czyści chwilowy kontekst poprzednich testów.
+ await api.resetMemory();await api.setAlertOverride(null);await api.setProfile('auto');
+ await assert.rejects(api.recordOutcome('last','success'),/Brak ostatniego/);
+ const planned=await api.stepAres(2,true);assert.ok(planned.length);
+ await assert.rejects(api.recordOutcome('last','success'),/Brak ostatniego/);
+ await api.apply();
+ const saved=JSON.stringify(scene.getFlag(ns,'memory')),coords=tokens.map(t=>[t.id,t.document.x,t.document.y]);
+ const stats=JSON.stringify(game.settings.get(ns,'developmentStats'));
+ const result=await api.recordOutcome('last','partial','Outcome reviewed by GM');
+ assert.equal(result.kind,'patrol');assert.equal(result.source.auto,true);assert.equal(result.stats.strategy,0);
+ assert.equal(JSON.stringify(scene.getFlag(ns,'memory')),saved);assert.deepEqual(tokens.map(t=>[t.id,t.document.x,t.document.y]),coords);
+ assert.equal(JSON.stringify(game.settings.get(ns,'developmentStats')),stats);
+ await assert.rejects(api.recordOutcome('last','success'),/Brak ostatniego/);
+ const manual=await api.recordOutcome('dialogue','success','Narrative contact');assert.equal(manual.source,null);
+ const history=JSON.stringify(game.settings.get(ns,'outcomeJournal'));
+ await api.clearLastPositions();assert.equal(JSON.stringify(game.settings.get(ns,'outcomeJournal')),history);
+ game.user.isGM=false;try{await assert.rejects(api.recordOutcome('other','failure','Test'),/Tylko MG/);}finally{game.user.isGM=true;}
+});

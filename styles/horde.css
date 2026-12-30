@@ -239,3 +239,8 @@
 .cpr-horde .hc-relation-verdict { display:block; font-size:14px; color:#d5ecf2; }
 .cpr-horde .hc-relation-history { margin:4px 0; padding-left:20px; font-size:12px; overflow-wrap:anywhere; }
 .cpr-horde .hc-relation .hc-secondary-commands { flex-wrap:wrap; }
+
+.cpr-horde .hc-outcome-table { width:100%; table-layout:auto; border-collapse:collapse; font-size:11px; }
+.cpr-horde .hc-outcome-table th,.cpr-horde .hc-outcome-table td { padding:5px 3px; border-bottom:1px solid var(--hc-line); text-align:center; }
+.cpr-horde .hc-outcome-table th:first-child { text-align:left; }
+.cpr-horde .hc-outcome-table thead th { color:var(--hc-muted); }
