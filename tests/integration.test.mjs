@@ -20,7 +20,12 @@ globalThis.canvas={ready:true,scene,effects:{testInsideLight:()=>lit},grid:{size
 await import('../scripts/main.mjs');runHook('init');runHook('ready');const api=moduleRecord.api;await game.settings.set('cpr-horde-controller','pointTolerance',0);
 test('marks selected NPCs; creates plan, applies it, undoes it, rejects stale plan',async()=>{
   assert.ok(api);await api.mark('horde');assert.equal(a.document.getFlag('cpr-horde-controller','role'),'horde');
-  game.user.targets.add(p);const planned=api.plan(3);assert.equal(planned.length,2);assert.equal(a.document.x,100);await api.apply();assert.ok(a.document.x>100);assert.ok(b.document.x>100);await api.undo();assert.equal(a.document.x,100);assert.equal(b.document.x,100);
+  game.user.targets.add(p);const planned=api.plan(3);assert.equal(planned.length,2);assert.equal(a.document.x,100);
+  const original=scene.updateEmbeddedDocuments,batches=[];
+  scene.updateEmbeddedDocuments=async(kind,updates)=>{batches.push(updates.length);return original(kind,updates);};
+  try{await api.apply();assert.ok(batches.some(n=>n>1));}
+  finally{scene.updateEmbeddedDocuments=original;}
+  assert.ok(a.document.x>100);assert.ok(b.document.x>100);await api.undo();assert.equal(a.document.x,100);assert.equal(b.document.x,100);
   api.plan(2);p.document.x=800;await assert.rejects(api.apply(),/zmianie/);assert.equal(a.document.x,100);p.document.x=700;
 });
 test('manual movement after execution prevents undo',async()=>{api.plan(1);await api.apply();const before=a.document.x;await a.document.update({x:before+100});await assert.rejects(api.undo(),/zmieniono/);assert.equal(a.document.x,before+100);});

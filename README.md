@@ -179,3 +179,7 @@ Przy zablokowanym lokalnym planie moduł sprawdza do 64 pól niezależnie od MOV
 Cztery segmenty u góry panelu pokazują aktualny stan sceny RPG: zielony **Spokój**, żółte **Podejrzenie** przy pierwszej obserwacji, pomarańczowe **Poszukiwanie** przy utrzymanym lub utraconym kontakcie oraz czerwony stan **Eliminacja** po zgłoszeniu agresji (albo zgodnie z osobno wybranym wyzwalaczem alarmu). Wrogość pozostaje czerwona do zakończenia jej przez MG. Utrata widoczności nie ujawnia aktualnych pozycji graczy i nadal uruchamia poszukiwanie pamięci.
 
 W pomarańczowym stanie automatycznym maksymalnie połowa ruchomych NPC może pilnować różnych dostępnych punktów Tile o wadze 5, a pozostali realizują dotychczasowe poszukiwania. Punkt 5 trzeba oznaczyć w edytorze patrolu; brak takich punktów zachowuje poprzednie zachowanie. Ręczne profile, zgłoszenie agresji, zatwierdzenie ruchu oraz ręczne rzuty i obrażenia pozostają pod kontrolą MG.
+
+### Równoczesne kroki tokenów (0.3.14)
+
+**Wykonaj ruch** przesyła grupowe aktualizacje tokenów: po jednym polu na NPC w każdej paczce. Pola chwilowo zajęte i pola zarezerwowane przez wcześniejszy plan są niedostępne dla kolejnego tokenu; w wąskim przejściu jednostki czekają, aż zostanie ono zwolnione. Kolizje ścian sprawdzane są przed każdym krokiem. Patrol i poszukiwanie mogą zostać przerwane po wspólnym kroku, gdy pojawi się nowy widoczny kontakt. Otwarcie drzwi w trybie MG pozostaje akcją wykonywaną kolejno, a cofnięcie ruchu nadal przywraca pozycje i zachowane kursory patrolu.

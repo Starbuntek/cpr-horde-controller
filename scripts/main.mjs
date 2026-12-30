@@ -1,4 +1,4 @@
-import { planHorde, planSearch, overlaps } from './planner.mjs';
+import { planHorde, planSearch, overlaps, selectStepBatch } from './planner.mjs';
 import { createObserver, sharedSight, tokenSamples, fullyOutsideSight, adjustedOrigin, nearWall, distanceToSegment } from './vision.mjs';
 import { planRoomSearch, planContactInvestigation, ordinaryDoor } from './room-search.mjs';
 import { closedDoorBlocks, crossesSegment, passableClosedDoor } from './doors.mjs';
@@ -519,6 +519,56 @@ async function reportAggression(hostile=true){
   gm();if(!memoryEnabled()||!visionEnabled())throw new Error('Najpierw włącz zbieranie obserwacji i wspólny wzrok.');
   draft=null;lastPlan=null;await observe({hostility:Boolean(hostile)});
 }
+// Aktualizacja grupowa jednego pola na token. Po każdej paczce sprawdzamy
+// widoczność i stan planszy, a następnie dopiero następny krok.
+async function applyParallel(current,entries){
+  const plans=current.output.filter(p=>p.path.length);
+  const indices=new Map(plans.map(p=>[p.id,0])),tracked=new Map();
+  while(plans.some(p=>indices.get(p.id)<p.path.length)){
+    if(canvas.scene.id!==current.sceneId)throw new Error('Zmieniła się scena. Wstrzymano ruch.');
+    for(const p of plans){
+      const token=byId(p.id),i=indices.get(p.id),expected=i?p.path[i-1]:p.start;
+      if(!token||token.document.x!==expected.x||token.document.y!==expected.y)
+        throw new Error('Pozycja tokenu zmieniła się w trakcie planu.');
+    }
+    const positions=all().filter(impassableToken).map(rect);
+    const batch=selectStepBatch({plans,indices,positions,canStep:(t,from,to)=>!movementBlocked(byId(t.id),from,to)});
+    if(!batch.length)throw new Error('Brak wolnego kroku: tokeny lub ściany blokują plan. Przelicz ruch.');
+    for(const step of batch){
+      if(tracked.has(step.id))continue;
+      const p=plans.find(q=>q.id===step.id),token=byId(step.id);
+      const start={x:token.document.x,y:token.document.y};
+      const entry={id:step.id,start,end:start,...(p.mode==='patrol'?{patrolBefore:token.document.getFlag(ID,'patrolCursor')??null}:{})};
+      tracked.set(step.id,entry);entries.push(entry);
+    }
+    try{
+      await canvas.scene.updateEmbeddedDocuments('Token',batch.map(({id,to})=>({_id:id,x:to.x,y:to.y})),{animate:false});
+    }finally{
+      for(const {id} of batch){
+        const token=byId(id);
+        if(token)tracked.get(id).end={x:token.document.x,y:token.document.y};
+      }
+    }
+    for(const {id,to,index} of batch){
+      const token=byId(id),p=plans.find(q=>q.id===id);
+      if(!token||token.document.x!==to.x||token.document.y!==to.y)throw new Error('Nie wykonano całego kroku grupowego.');
+      indices.set(id,index+1);
+    }
+    const visible=visionState().visible;
+    const interrupted=batch.map(({id})=>plans.find(p=>p.id===id)).find(p=>
+      ((p.mode==='patrol'||(p.mode==='search'&&!p.investigate&&(current.auto||p.room)))&&visible.length)||
+      ((p.investigate||p.mode==='guard')&&visible.some(t=>!current.visibleAtPlan.includes(t.id))));
+    if(interrupted){
+      if(memoryEnabled())await observe();
+      throw new Error(interrupted.mode==='patrol'?'Wykryto cel podczas patrolu — ruch zatrzymany.':'Wykryto cel podczas poszukiwania — ruch zatrzymany.');
+    }
+    for(const {id} of batch){
+      const p=plans.find(q=>q.id===id);
+      if(p.mode==='patrol'&&indices.get(id)===p.path.length)await byId(id).document.setFlag(ID,'patrolCursor',p.patrolCursor);
+    }
+  }
+}
+
 async function apply() {
   gm();
   if (!draft) throw new Error('Najpierw oblicz plan.');
@@ -532,8 +582,9 @@ async function apply() {
   const entries = [];
   last = { sceneId:canvas.scene.id, entries, ...(current.adapting?{historyBefore:patrolHistory()}:{} ) };
   try {
-    // Kroki wykonujemy po kolei, aby nie przemieszczać tokenów przez ściany.
-    for (const p of current.output) {
+    // Otwarcie drzwi pozostaje działaniem osobnym; pozostałe kroki są grupowane.
+    if(!current.output.some(p=>p.doorId))await applyParallel(current,entries);
+    else for (const p of current.output) {
       const token = byId(p.id);
       if (!token || (!p.path.length&&!p.doorId)) continue;
       const start = { x:token.document.x, y:token.document.y };

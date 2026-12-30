@@ -165,3 +165,32 @@ test('a temporarily occupied path allows movement toward a game doorway but neve
  for(const q of second.path)assert.ok(blockers.every(b=>!overlaps({...npc,...q},b)));
  assert.equal(second.adjacent,false);
 });
+
+
+test('group step moves independent tokens together without entering another occupied field',async()=>{
+ const {selectStepBatch}=await import('../scripts/planner.mjs');
+ const a=r('a',100,100),b=r('b',100,300);
+ const plans=[{id:'a',path:[{x:200,y:100},{x:300,y:100}]},{id:'b',path:[{x:200,y:300},{x:300,y:300}]}];
+ const out=selectStepBatch({plans,indices:new Map(),positions:[a,b]});
+ assert.equal(out.length,2);
+ assert.deepEqual(out.map(q=>q.to),[{x:200,y:100},{x:200,y:300}]);
+});
+test('single-width path waits for the leading token and reserves its remaining planned squares',async()=>{
+ const {selectStepBatch}=await import('../scripts/planner.mjs');
+ const a=r('a',200,100),b=r('b',100,100);
+ const plans=[{id:'a',path:[{x:300,y:100},{x:400,y:100}]},{id:'b',path:[{x:200,y:100},{x:300,y:100}]}];
+ const first=selectStepBatch({plans,indices:new Map(),positions:[a,b]});
+ assert.deepEqual(first.map(q=>q.id),['a']);
+ const second=selectStepBatch({plans,indices:new Map([['a',1]]),positions:[{...a,x:300},b]});
+ assert.deepEqual(second.map(q=>q.id),['a','b']);
+ const collision=selectStepBatch({plans,indices:new Map(),positions:[a,b],canStep:()=>false});
+ assert.deepEqual(collision,[]);
+});
+test('a later token cannot claim a field reserved for an earlier token or exchange occupied positions',async()=>{
+ const {selectStepBatch}=await import('../scripts/planner.mjs');
+ const a=r('a',100,100),b=r('b',200,300);
+ const plans=[{id:'a',path:[{x:200,y:100},{x:200,y:200}]},{id:'b',path:[{x:200,y:200}]}];
+ assert.deepEqual(selectStepBatch({plans,indices:new Map(),positions:[a,b]}).map(p=>p.id),['a']);
+ const swap=[{id:'a',path:[{x:200,y:100}]},{id:'b',path:[{x:100,y:100}]}];
+ assert.deepEqual(selectStepBatch({plans:swap,indices:new Map(),positions:[a,{...b,y:100}]}),[]);
+});

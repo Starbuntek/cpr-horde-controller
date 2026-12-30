@@ -249,3 +249,26 @@ export function planSearch({members,goals,obstacles,step,budget,bounds,canStep,c
   }
   return plans;
 }
+
+// Wybór równoczesnych kroków na kwadratowej planszy RPG.
+// Żadne dwa tokeny nie mogą wejść na to samo pole w jednej aktualizacji;
+// przejście za innym tokenem czeka na zwolnienie pola w poprzednim kroku.
+export function selectStepBatch({plans,indices,positions,canStep=()=>true}){
+  const byId=new Map(positions.map(t=>[t.id,t])),batch=[],reserved=[];
+  const overlapsOther=(r,list)=>list.some(o=>o.id!==r.id&&overlaps(r,o));
+  for(let i=0;i<plans.length;i++){
+    const p=plans[i],index=indices.get(p.id)??0,t=byId.get(p.id),to=p.path[index];
+    if(!t||!to)continue;
+    const dest={...t,...to};
+    if(overlapsOther(dest,positions)||overlapsOther(dest,reserved))continue;
+    // Wcześniejszy plan ma pierwszeństwo do swoich pozostałych pól.
+    // Dzięki temu równoległy krok nie zakleszczy kolejki w przejściu.
+    const conflict=plans.slice(0,i).some(other=>{
+      const o=byId.get(other.id);
+      return o&&other.path.slice(indices.get(other.id)??0).some(q=>overlaps(dest,{...o,...q}));
+    });
+    if(conflict||!canStep(t,t,to))continue;
+    reserved.push(dest);batch.push({id:p.id,to,index});
+  }
+  return batch;
+}
