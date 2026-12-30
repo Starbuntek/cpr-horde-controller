@@ -145,3 +145,9 @@ Na górze panelu można wybrać **Sesja** (domyślnie, skrócony widok) lub **De
 Domyślna reguła **Odblokowane: bez otwierania** pozwala tokenom NPC przechodzić przez zwykłe zamknięte, ale nie zablokowane drzwi bez zmiany dokumentu i bez ujawniania widoku przez zamkniętą ścianę. Drzwi zamknięte na klucz, drzwi sekretne i zwykłe ściany nadal blokują ruch. W Debug → Zaawansowane ustawienia można wrócić do poprzedniego zachowania **Otwieraj przy poszukiwaniu**.
 
 W Debug → Patrole NPC wpisz nazwę trasy i wagę, kliknij **Umieść punkty**, a następnie klikaj kolejne pola na mapie. Moduł tworzy Tile 1×1 ukryty dla graczy, automatycznie zapisuje trasę, wagę i kolejny numer. Ponowne kliknięcie przycisku lub Esc wyłącza dodawanie. Przycisk **Oznacz istniejący Tile** zachowuje dotychczasowe ręczne oznaczanie. Nie można przypadkiem dodać dwóch punktów tej samej trasy w tym samym polu narzędziem automatycznym.
+
+### Edytor Tile Controls i automatyczny przydział (0.3.8)
+
+Otwórz **Tiles Controls → Patrole Aresa** (ikona trasy) albo skrót w głównym panelu Debug. Osobne okno zawiera wszystkie dotychczasowe czynności tworzenia Tile, oznaczeń, wag, strategii oraz przydziałów. Główny panel pokazuje tylko podsumowanie tras.
+
+Domyślnie włączony **automatyczny przydział podczas spokojnego kroku Aresa** przypisuje nieprzydzielone, dostępne tokeny hordy do istniejących tras; uwzględnia liczbę punktów i ich wagi. Zachowuje już przydzielone trasy. Pomija ukryte, nieaktywne, unieruchomione (MOVE 0) lub odpięte do rezerwy NPC oraz nie przydziela więcej nowych jednostek niż dostępnych punktów. Przycisk **Przydziel dostępnych** wykonuje sam przydział również bez kroku. Wybierz NPC w Token Controls, aby ręcznie przypisać, odpiąć do rezerwy lub przywrócić do automatycznego patrolu. Sam przydział nie przesuwa tokenu; ruch wymaga zatwierdzenia planu.

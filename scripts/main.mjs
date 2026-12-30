@@ -5,13 +5,14 @@ import { closedDoorBlocks, crossesSegment, passableClosedDoor } from './doors.mj
 import { collectZones } from './zones.mjs';
 import { assessRisk, threatValue } from './risk.mjs';
 import { emptyMemory, observeMemory, memoryView, checkMemory, updateRoomMemory, cameraSweep, nextCamera, aresBehavior } from './memory.mjs';
-import { collectRoutes, routeName, patrolWeight, planPatrol, planAdaptivePatrol, advancePatrolHistory } from './patrol.mjs';
-import { escape, panelMarkup, metricsMarkup, tokenLabels, stateMarkup, visibilityMarkup, membersMarkup, planMarkup, riskMarkup, memoryMarkup, patrolMarkup } from './panel.mjs';
+import { collectRoutes, routeName, patrolWeight, planPatrol, planAdaptivePatrol, advancePatrolHistory, autoAssignRoutes } from './patrol.mjs';
+import { escape, panelMarkup, patrolEditorMarkup, metricsMarkup, tokenLabels, stateMarkup, visibilityMarkup, membersMarkup, planMarkup, riskMarkup, memoryMarkup, patrolMarkup } from './panel.mjs';
 
 // Identyfikator modułu jest również przestrzenią nazw dla flag i ustawień Foundry.
 const ID = 'cpr-horde-controller';
 const FLAG = 'role';
 let panel = null;
+let patrolEditor=null;
 let draft = null; // plan czekający na akceptację MG
 let last = null; // pozycje pozwalające cofnąć ostatni ruch
 let lastPlan = null;
@@ -27,6 +28,7 @@ const cfg = () => game.settings.get(ID, 'mode');
 const panelView=()=>game.settings.get(ID,'panelView')==='debug'?'debug':'session';
 const alarmResponse=()=>game.settings.get(ID,'alarmResponse')??'hold';
 const doorPolicy=()=>game.settings.get(ID,'doorPolicy')==='open'?'open':'pass';
+const patrolAutoEnabled=()=>game.settings.get(ID,'patrolAutoAssign')!==false;
 const adaptivePatrol=()=>game.settings.get(ID,'patrolStrategy')==='adaptive';
 const patrolHistory=()=>canvas.scene.getFlag?.(ID,'patrolHistory')??{clock:0,visits:{}};
 const profileName=mode=>({auto:'Ares — automatyczny',rush:'Wręcz',cover:'Wręcz + osłony',retreat:'Wycofanie',charge:'Szarża',search:'Poszukiwanie',patrol:'Patrol'})[mode]??mode;
@@ -301,14 +303,31 @@ async function assignPatrol(raw){
   if(!patrolRoutes().has(route))return warn('Najpierw dodaj punkty tej trasy.');
   const selected=canvas.tokens.controlled.filter(t=>role(t)==='horde');
   if(!selected.length)return warn('Zaznacz NPC oznaczone jako horda.');
-  for(const t of selected){await t.document.setFlag(ID,'patrolRoute',route);await t.document.unsetFlag(ID,'patrolCursor');}
+  for(const t of selected){await t.document.setFlag(ID,'patrolRoute',route);await t.document.unsetFlag(ID,'patrolCursor');await t.document.unsetFlag(ID,'patrolExcluded');}
   draft=null;lastPlan=null;refresh();info(`Przypisano ${selected.length} NPC do trasy ${route}.`);
 }
 async function clearPatrol(kind){
   gm();const selected=kind==='point'?(canvas.tiles?.controlled??[]):canvas.tokens.controlled.filter(t=>role(t)==='horde');
   if(!selected.length)return warn(kind==='point'?'Zaznacz Tile.':'Zaznacz NPC hordy.');
-  for(const t of selected){await t.document.unsetFlag(ID,kind==='point'?'patrolPoint':'patrolRoute');if(kind!=='point')await t.document.unsetFlag(ID,'patrolCursor');}
+  for(const t of selected){await t.document.unsetFlag(ID,kind==='point'?'patrolPoint':'patrolRoute');if(kind!=='point'){await t.document.unsetFlag(ID,'patrolCursor');await t.document.setFlag(ID,'patrolExcluded',true);}}
   draft=null;lastPlan=null;refresh();
+}
+const patrolMembers=()=>horde().map(t=>({id:t.id,name:t.name,route:t.document.getFlag(ID,'patrolRoute'),excluded:t.document.getFlag(ID,'patrolExcluded')===true,available:moveStat(t)!==0}));
+async function autoAssignPatrols({quiet=false}={}){
+  gm();const assigned=autoAssignRoutes(patrolMembers(),patrolRoutes());
+  for(const {id,route} of assigned){
+    const t=byId(id);if(!t||!horde().some(n=>n.id===id))continue;
+    await t.document.setFlag(ID,'patrolRoute',route);await t.document.unsetFlag(ID,'patrolCursor');
+  }
+  if(assigned.length){draft=null;lastPlan=null;refresh();}
+  if(assigned.length||!quiet)info(`Przypisano ${assigned.length} dostępnych NPC.`);
+  return assigned;
+}
+async function includePatrol(){
+  gm();const selected=canvas.tokens.controlled.filter(t=>role(t)==='horde');
+  if(!selected.length)return warn('Zaznacz NPC hordy.');
+  for(const t of selected)await t.document.unsetFlag(ID,'patrolExcluded');
+  refresh();
 }
 async function markZone(kind){
   gm();
@@ -464,6 +483,10 @@ async function stepAres(budget,autoMove=false){
   if(!horde().length)throw new Error('Najpierw oznacz NPC hordy.');
   draft=null;lastPlan=null;
   if(memoryEnabled()&&visionEnabled())await stepObservation();
+  if(cfg()==='auto'&&patrolAutoEnabled()&&memoryEnabled()&&visionEnabled()){
+    const state=visionState();
+    if(state.enabled&&!state.errors.length&&memoryViewFor(state).status==='calm')await autoAssignPatrols({quiet:true});
+  }
   return plan(budget,autoMove);
 }
 async function apply() {
@@ -546,7 +569,22 @@ async function undo() {
 }
 
 // 4. Panel MG oddziela interfejs od mechaniki i planera.
+function refreshPatrolEditor(){
+  if(!patrolEditor?.rendered||!canvas?.ready)return;
+  const root=patrolEditor.element,routes=patrolRoutes(),members=patrolMembers(),labels=tokenLabels(all());
+  root.find('[data-patrol-strategy]').val(adaptivePatrol()?'adaptive':'ordered');
+  root.find('[data-patrol-auto]').prop('checked',patrolAutoEnabled());
+  root.find('[data-patrol-options]').html([...routes.keys()].map(name=>`<option value="${escape(name)}"></option>`).join(''));
+  root.find('[data-placement-status]').text(patrolPlacement?`Dodawanie: ${patrolPlacement.route} (waga ${patrolPlacement.weight}). Klikaj mapę; Esc kończy.`:'Wybierz trasę, wagę i kliknij Umieść punkty.');
+  root.find('[data-action="patrol-create"]').html(patrolPlacement?'<i class="fas fa-stop"></i> Zakończ dodawanie':'<i class="fas fa-map-marker-alt"></i> Umieść punkty');
+  const assigned=members.filter(t=>routes.has(t.route)).length,reserve=members.filter(t=>t.excluded&&!routes.has(t.route)).length;
+  const available=members.filter(t=>t.available&&!t.excluded&&!routes.has(t.route)).length;
+  root.find('[data-patrol-availability]').text(`Przydzieleni: ${assigned} · Dostępni: ${available} · Rezerwa: ${reserve} · MOVE 0: ${members.filter(t=>!t.available).length}`);
+  root.find('[data-patrol]').html(patrolMarkup(routes,members.map(t=>({...t,name:labels.get(t.id)??t.name}))));
+  root.find('[data-action]').prop('disabled',busy);
+}
 function refresh() {
+  refreshPatrolEditor();
   if (!panel?.rendered) return;
   const root = panel.element;
   const state = visionState();
@@ -567,9 +605,7 @@ function refresh() {
   root.find('[data-door-policy]').val(doorPolicy());
   root.find('[data-patrol-strategy]').val(adaptivePatrol()?'adaptive':'ordered');
   root.find('[data-mode]').val(cfg());
-  root.find('[data-placement-status]').text(patrolPlacement?`Dodawanie: ${patrolPlacement.route} (waga ${patrolPlacement.weight}). Klikaj mapę; Esc kończy.`:'Wybierz trasę i wagę, następnie umieść punkty klikając mapę.');
-  root.find('[data-action="patrol-create"]').html(patrolPlacement?'<i class="fas fa-stop"></i> Zakończ dodawanie':'<i class="fas fa-map-marker-alt"></i> Umieść punkty');
-  root.find('[data-patrol]').html(patrolMarkup(routes,members.map(t=>({name:labels.get(t.id)??t.name,route:t.document.getFlag(ID,'patrolRoute'),cursor:t.document.getFlag(ID,'patrolCursor')}))));
+  root.find('[data-patrol-summary]').html(patrolMarkup(routes,members.map(t=>({name:labels.get(t.id)??t.name,route:t.document.getFlag(ID,'patrolRoute')}))));
   root.find('[data-memory]').html(memoryMarkup(view,memoryEnabled(),visionEnabled(),sensors().filter(t=>t.document.getFlag(ID,'cameraSweep')).length));
   root.find('[data-memory-enabled]').prop('checked',memoryEnabled());
   root.find('[data-memory-ttl]').val(memoryTTL());
@@ -612,7 +648,6 @@ async function run(fn) {
 // To wyłącznie preferencja lokalnego interfejsu; bez kroku obserwacji ani zmian planu.
 async function setPanelView(view){
   gm();if(!['session','debug'].includes(view))throw new Error('Nieznany widok panelu.');
-  if(view==='session')cancelPatrolPlacement();
   await game.settings.set(ID,'panelView',view);
   if(panel?.rendered){
     refresh();
@@ -620,6 +655,36 @@ async function setPanelView(view){
     panel.setPosition({height:'auto',width:view==='debug'?700:530});
     panel.element.find('.window-content').scrollTop(0);
   }
+}
+function openPatrolEditor(){
+  gm();if(patrolEditor?.rendered){patrolEditor.bringToTop();refreshPatrolEditor();return;}
+  patrolEditor=new Dialog({
+    title:'Patrole Aresa — Tile Controls',content:patrolEditorMarkup(),buttons:{close:{label:'Zamknij'}},
+    render:html=>{
+      html.closest('.window-app').addClass('cpr-horde-dialog');
+      html.on('change','[data-patrol-strategy], [data-patrol-auto]',ev=>{
+        const el=ev.currentTarget,auto=el.hasAttribute('data-patrol-auto'),value=auto?el.checked:el.value;
+        run(async()=>{await game.settings.set(ID,auto?'patrolAutoAssign':'patrolStrategy',value);draft=null;lastPlan=null;});
+      });
+      html.on('click','[data-action]',ev=>{
+        const name=ev.currentTarget.dataset.action;
+        const route=()=>html.find('[data-patrol-name]').val(),weight=()=>Number(html.find('[data-patrol-weight]').val());
+        const actions={
+          'patrol-create':()=>togglePatrolPlacement(route(),weight()),
+          'patrol-point':()=>markPatrolPoints(route(),Number(html.find('[data-patrol-order]').val()),weight()),
+          'patrol-weight':()=>setPatrolWeight(weight()),
+          'patrol-unpoint':()=>clearPatrol('point'),
+          'patrol-assign':()=>assignPatrol(route()),
+          'patrol-unassign':()=>clearPatrol('npc'),
+          'patrol-include':includePatrol,
+          'patrol-auto-assign':()=>autoAssignPatrols()
+        };
+        if(actions[name])run(actions[name]);
+      });
+      setTimeout(()=>{patrolEditor?.element?.addClass('cpr-horde-dialog');refreshPatrolEditor();},0);
+    },close:()=>{patrolEditor=null;cancelPatrolPlacement();}
+  },{width:480,height:'auto',resizable:true});
+  patrolEditor.render(true);
 }
 function open() {
   gm();
@@ -643,8 +708,8 @@ function open() {
       });
       html.on('change','[data-memory-enabled]',ev=>{const enabled=ev.currentTarget.checked;run(async()=>{await game.settings.set(ID,'memoryEnabled',enabled);draft=null;if(enabled)await observe();});});
       html.on('change','[data-memory-ttl]',ev=>{const n=Math.max(1,Math.min(20,Math.trunc(Number(ev.currentTarget.value)||3)));run(async()=>{await game.settings.set(ID,'memoryTTL',n);draft=null;await observe();});});
-      html.on('change','[data-alarm-response], [data-patrol-strategy], [data-door-policy]',ev=>{
-        const el=ev.currentTarget,value=el.value,key=el.hasAttribute('data-alarm-response')?'alarmResponse':el.hasAttribute('data-door-policy')?'doorPolicy':'patrolStrategy';
+      html.on('change','[data-alarm-response], [data-door-policy]',ev=>{
+        const el=ev.currentTarget,value=el.value,key=el.hasAttribute('data-alarm-response')?'alarmResponse':'doorPolicy';
         run(async()=>{await game.settings.set(ID,key,value);draft=null;lastPlan=null;});
       });
       html.on('change','[data-mode]', ev => {
@@ -666,7 +731,7 @@ function open() {
         const actions = { horde:()=>mark('horde'), target:()=>mark('target'), 'auto-targets':autoTargets,
           cover:()=>mark('cover'), sensor:()=>mark('sensor'), clear:()=>mark(null), select:chooseAll,
           'retreat-tile':()=>markZone('exit'),'retreat-room':()=>markZone('room'),'risk-room':()=>markZone('area'),'clear-zone':()=>markZone(null),
-          'patrol-create':()=>togglePatrolPlacement(html.find('[data-patrol-name]').val(),Number(html.find('[data-patrol-weight]').val())), 'patrol-point':()=>markPatrolPoints(html.find('[data-patrol-name]').val(),Number(html.find('[data-patrol-order]').val()),Number(html.find('[data-patrol-weight]').val())), 'patrol-weight':()=>setPatrolWeight(Number(html.find('[data-patrol-weight]').val())), 'patrol-assign':()=>assignPatrol(html.find('[data-patrol-name]').val()),'patrol-unpoint':()=>clearPatrol('point'),'patrol-unassign':()=>clearPatrol('npc'),
+          'open-patrol-editor':openPatrolEditor,
           'select-auto':()=>setProfile('auto'),'step-observe':stepObservation,'step-ares':()=>stepAres(Number(html.find('[data-budget]').val()),html.find('[data-auto-move]').prop('checked')),'capture-observe':()=>observe(),'reset-memory':resetMemory,'camera-sweep':()=>configureCamera(Number(html.find('[data-camera-span]').val()),Number(html.find('[data-camera-step]').val())),'camera-static':()=>configureCamera(180,45,false),
           reveal, initiative, plan:()=>plan(Number(html.find('[data-budget]').val()),html.find('[data-auto-move]').prop('checked')), apply, undo };
         const action = actions[ev.currentTarget.dataset.action];
@@ -685,7 +750,7 @@ function open() {
         if (t) { t.control(); canvas.animatePan({x:t.center.x,y:t.center.y}); }
       });
       setTimeout(()=>{panel?.element?.addClass('cpr-horde-dialog');refresh();queueObservation();},0);
-    }, close:() => { panel = null; cancelPatrolPlacement(); }
+    }, close:() => { panel = null; }
   }, { width:panelView()==='debug'?700:530, height:'auto', resizable:true });
   panel.render(true);
 }
@@ -695,6 +760,7 @@ Hooks.once('init', () => {
   game.settings.register(ID,'doorPolicy',{name:'Zasada ruchu przez drzwi',scope:'world',config:false,type:String,default:'pass',choices:{pass:'Przejście bez otwierania',open:'Otwieranie podczas poszukiwań'}});
   game.settings.register(ID,'panelView',{name:'Widok panelu MG',scope:'client',config:false,type:String,default:'session',choices:{session:'Sesja',debug:'Debug'}});
   game.settings.register(ID,'alarmResponse',{name:'Reakcja Aresa na alarm',scope:'world',config:false,type:String,default:'hold',choices:{hold:'Czekaj na MG',rush:'Wręcz',cover:'Wręcz + osłony',retreat:'Wycofanie',charge:'Szarża'}});
+  game.settings.register(ID,'patrolAutoAssign',{name:'Automatyczny przydział patroli',scope:'world',config:false,type:Boolean,default:true});
   game.settings.register(ID,'patrolStrategy',{name:'Strategia patroli',scope:'world',config:false,type:String,default:'ordered',choices:{ordered:'Po kolei',adaptive:'Priorytety'}});
   game.settings.register(ID,'memoryEnabled',{name:'Zbieranie obserwacji Aresa',scope:'world',config:false,type:Boolean,default:false});
   game.settings.register(ID,'memoryTTL',{name:'Trwałość pamięci w krokach obserwacji',scope:'world',config:false,type:Number,default:3});
@@ -708,12 +774,14 @@ Hooks.once('init', () => {
   });
 });
 Hooks.once('ready', () => {
-  if (game.user.isGM) game.modules.get(ID).api = { open, mark, plan, apply, undo, initiative, autoTargets, visionState, markZone, setThreat, observe, stepObservation, stepAres, configureCamera, resetMemory, markPatrolPoints, createPatrolPointAt, setPatrolWeight, setProfile, setPanelView, assignPatrol, clearPatrol };
+  if (game.user.isGM) game.modules.get(ID).api = { open, openPatrolEditor, autoAssignPatrols, includePatrol, mark, plan, apply, undo, initiative, autoTargets, visionState, markZone, setThreat, observe, stepObservation, stepAres, configureCamera, resetMemory, markPatrolPoints, createPatrolPointAt, setPatrolWeight, setProfile, setPanelView, assignPatrol, clearPatrol };
 });
 Hooks.on('getSceneControlButtons', controls => {
   if (!game.user.isGM) return;
   const token = controls.find(c => c.name === 'token');
   if (token) token.tools.push({name:'cpr-horde-panel',title:'Horde Controller',icon:'fas fa-users',button:true,onClick:open});
+  const tiles=controls.find(c=>c.name==='tiles'||c.name==='tile'||c.layer==='tiles');
+  if(tiles)tiles.tools.push({name:'cpr-patrol-editor',title:'Patrole Aresa',icon:'fas fa-route',button:true,onClick:openPatrolEditor});
 });
 Hooks.on('canvasReady', () => { cancelPatrolPlacement();draft=null; last=null; lastPlan=null; priorityId=null; targetMode='auto'; visionCache=null; refresh();queueObservation(); });
 Hooks.on('updateToken', () => { if (!busy) { draft=null; refresh();queueObservation(); } });

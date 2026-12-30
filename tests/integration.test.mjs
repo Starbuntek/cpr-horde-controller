@@ -351,3 +351,38 @@ test('automatic map point creation snaps grid, creates hidden Tile and appends r
  assert.equal(created.length,2);
  scene.createEmbeddedDocuments=original;
 });
+
+test('Tile Controls provides separate GM-only patrol editor',()=>{
+ const controls=[{name:'token',tools:[]},{name:'tiles',layer:'tiles',tools:[]}];
+ runHook('getSceneControlButtons',controls);
+ assert.equal(controls[1].tools[0].name,'cpr-patrol-editor');
+ assert.equal(controls[1].tools[0].onClick,api.openPatrolEditor);
+ game.user.isGM=false;const other=[{name:'tiles',tools:[]}];runHook('getSceneControlButtons',other);
+ assert.equal(other[0].tools.length,0);game.user.isGM=true;
+});
+test('calm automatic step assigns available horde, preserves manual route and leaves reserve NPC',async()=>{
+ const ta=token('route-a',100,100),tb=token('route-b',400,100),tc=token('route-c',500,100);
+ for(const t of [ta,tb,tc])Object.assign(t.document,{width:100,height:100,rotation:0});
+ canvas.tiles={placeables:[ta,tb,tc],controlled:[ta]};await api.markPatrolPoints('A',1,5);
+ canvas.tiles.controlled=[tb,tc];await api.markPatrolPoints('B',1,3);
+ canvas.tokens.controlled=[a];await api.assignPatrol('A');
+ await b.document.unsetFlag('cpr-horde-controller','patrolRoute');
+ await b.document.unsetFlag('cpr-horde-controller','patrolExcluded');
+ a.actor.system.stats={move:{value:2}};b.actor.system.stats={move:{value:2}};
+ a.document.x=100;a.document.y=100;b.document.x=300;b.document.y=100;
+ const reserve=token('reserve',800,800),slow=token('immobile',900,900),dead=token('dead',1000,1000);
+ tokens.push(reserve,slow,dead);slow.actor.system.stats={move:{value:0}};dead.actor.system.derivedStats.hp.value=0;
+ canvas.tokens.controlled=[reserve,slow,dead];await api.mark('horde');
+ canvas.tokens.controlled=[reserve];await api.clearPatrol('npc');
+ await api.resetMemory();await api.setProfile('auto');await game.settings.set('cpr-horde-controller','sharedVision',true);
+ await game.settings.set('cpr-horde-controller','memoryEnabled',true);await game.settings.set('cpr-horde-controller','patrolAutoAssign',true);
+ const stealth=tokens.find(t=>t.id==='stealth');stealth.document.hidden=true;
+ game.users=[{isGM:false,character:{id:'stealth'}}];game.user.targets.clear();
+ const plan=await api.stepAres(2,true);
+ assert.ok(plan.every(p=>p.mode==='patrol'));
+ assert.equal(a.document.getFlag('cpr-horde-controller','patrolRoute'),'A');
+ assert.equal(b.document.getFlag('cpr-horde-controller','patrolRoute'),'B');
+ for(const t of [reserve,slow,dead])assert.equal(t.document.getFlag('cpr-horde-controller','patrolRoute'),undefined);
+ await api.includePatrol();await api.autoAssignPatrols();
+ assert.equal(reserve.document.getFlag('cpr-horde-controller','patrolRoute'),'B');
+});

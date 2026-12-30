@@ -84,3 +84,22 @@ export function advancePatrolHistory(history,plans,validPointIds){
   for(const p of plans)if(p.adaptive&&p.arrived&&valid.has(p.pointId))visits[p.pointId]=clock;
   return {clock,visits};
 }
+
+// Przydział wirtualnych NPC do ręcznie przygotowanych tras gry.
+// Zachowujemy istniejące przydziały i nie używamy wykluczonych jednostek.
+export function autoAssignRoutes(members,routes){
+  const count=new Map([...routes].map(([name])=>[name,0]));
+  for(const token of members)if(token.available!==false&&routes.has(token.route))count.set(token.route,count.get(token.route)+1);
+  const out=[];
+  for(const token of [...members].sort((a,b)=>String(a.id).localeCompare(String(b.id)))){
+    if(token.excluded||token.available===false||routes.has(token.route))continue;
+    const available=[...routes].filter(([name,p])=>p.length>count.get(name));
+    available.sort(([a,pa],[b,pb])=>{
+      const score=(n,points)=>Math.max(...points.map(p=>patrolWeight(p.weight)))*Math.sqrt(points.length)/(1+count.get(n));
+      return score(b,pb)-score(a,pa)||a.localeCompare(b);
+    });
+    if(!available.length)break;
+    const route=available[0][0];count.set(route,count.get(route)+1);out.push({id:token.id,route});
+  }
+  return out;
+}

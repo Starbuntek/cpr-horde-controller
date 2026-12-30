@@ -6,7 +6,7 @@ const help=(s)=>`<p class="hc-help">${s}</p>`;
 export function panelMarkup({hasMembers=false,debug=false}={}) {
   const view=debug?'debug':'session';
   return `<section class="cpr-horde" data-view="${view}">
-    <header class="hc-header"><div><span class="hc-eyebrow">NARZĘDZIA MISTRZA GRY</span><h2>Sterowanie grupą NPC</h2><p>Planowanie ruchu na aktualnej scenie</p></div><span class="hc-version">v0.3.7 · CPR</span></header>
+    <header class="hc-header"><div><span class="hc-eyebrow">NARZĘDZIA MISTRZA GRY</span><h2>Sterowanie grupą NPC</h2><p>Planowanie ruchu na aktualnej scenie</p></div><span class="hc-version">v0.3.8 · CPR</span></header>
     <nav class="hc-view-switch" aria-label="Widok panelu">
       <button type="button" data-action="view-session" aria-pressed="${!debug}"><i class="fas fa-dice" aria-hidden="true"></i> Sesja</button>
       <button type="button" data-action="view-debug" aria-pressed="${debug}"><i class="fas fa-bug" aria-hidden="true"></i> Debug / konfiguracja</button>
@@ -62,9 +62,8 @@ export function panelMarkup({hasMembers=false,debug=false}={}) {
     <details class="hc-section" data-debug-only ${debug?'open':''}><summary><i class="fas fa-eye" aria-hidden="true"></i> Widoczność celów <span class="hc-meta" data-vision-count></span></summary>
       <div class="hc-section-body"><p data-vision-status class="hc-help"></p><div data-seen></div>${help('Włącz Vision na NPC i kamerach. Jeden obserwator wystarczy; zamknięte ściany zasłaniają cele.')}</div>
     </details>
-    <details class="hc-section" data-debug-only ${debug?'open':''}><summary><i class="fas fa-route" aria-hidden="true"></i> Patrole NPC <span class="hc-meta">Trasy i punkty</span></summary>
-      <div class="hc-section-body"><div class="hc-fields"><label>Nazwa trasy<input data-patrol-name type="text" maxlength="40" value="Patrol A"></label><label>Nr punktu (0 = następny)<input type="number" data-patrol-order min="0" max="9999" value="0"></label><label>Waga punktu (1–5)<input type="number" data-patrol-weight min="1" max="5" value="3"></label><label>Strategia<select data-patrol-strategy><option value="ordered">Stała kolejność</option><option value="adaptive">Zmienne priorytety</option></select></label></div>
-      <div class="hc-action-grid">${button('patrol-create','Umieść punkty','map-marker-alt','hc-primary')}${button('patrol-point','Oznacz istniejący Tile','map-pin')}${button('patrol-weight','Zmień wagę zaznaczonych','sliders-h')}${button('patrol-assign','Przypisz trasę NPC','users')}${button('patrol-unpoint','Usuń oznaczenie Tile','eraser')}${button('patrol-unassign','Odepnij trasę NPC','unlink')}</div><p data-placement-status class="hc-help" aria-live="polite"></p><div data-patrol></div>${help('Umieść punkty na mapie lub zaznacz istniejące Tile. Przypisz trasę tokenom hordy i wybierz profil Patrol po trasie. Stała kolejność działa w pętli. Zmienne priorytety wybierają różne osiągalne punkty według wag 1–5, czasu od wizyty i niedawnych obserwacji. Patrol zatrzyma się, jeśli Ares wykryje cel.')}</div>
+    <details class="hc-section" data-debug-only ${debug?'open':''}><summary><i class="fas fa-route" aria-hidden="true"></i> Patrole NPC <span class="hc-meta">Trasy i przydziały</span></summary>
+      <div class="hc-section-body">${button('open-patrol-editor','Otwórz edytor patroli','map-marker-alt','hc-primary')}<div data-patrol-summary></div></div>
     </details>
     <details class="hc-section" data-debug-only ${debug?'open':''}><summary><i class="fas fa-brain" aria-hidden="true"></i> Pamięć i alarm <span class="hc-meta">Skradanie</span></summary>
       <div class="hc-section-body">
@@ -82,6 +81,24 @@ export function panelMarkup({hasMembers=false,debug=false}={}) {
     </details>
     <details class="hc-section" data-debug-only ${debug?'open':''}><summary><i class="fas fa-users" aria-hidden="true"></i> Lista NPC <span class="hc-meta" data-member-count></span></summary><div data-members class="hc-section-body"></div></details>
     <footer class="hc-foot">Ruch wymaga zatwierdzenia przez MG. <span data-debug-only>Rzuty i obrażenia rozlicza MG. Cofnięcie ruchu nie zamyka drzwi.</span></footer>
+  </section>`;
+}
+
+export function patrolEditorMarkup(){
+  return `<section class="cpr-horde hc-patrol-editor">
+    <header class="hc-header"><div><span class="hc-eyebrow">TILE CONTROLS</span><h2>Edytor patroli Aresa</h2><p>Punkty i przydziały NPC na aktualnej scenie</p></div><span class="hc-version">v0.3.8 · CPR</span></header>
+    <div class="hc-section"><h3>Punkty patrolowe</h3><div class="hc-section-body">
+      <div class="hc-fields"><label>Trasa<input data-patrol-name list="hc-patrol-route-options" type="text" maxlength="40" value="Patrol A"><datalist id="hc-patrol-route-options" data-patrol-options></datalist></label><label>Waga (1–5)<input type="number" data-patrol-weight min="1" max="5" value="3"></label><label>Nr istniejącego Tile (0 = następny)<input type="number" data-patrol-order min="0" max="9999" value="0"></label><label>Strategia<select data-patrol-strategy><option value="ordered">Stała kolejność</option><option value="adaptive">Zmienne priorytety</option></select></label></div>
+      <div class="hc-action-grid">${button('patrol-create','Umieść punkty','map-marker-alt','hc-primary')}${button('patrol-point','Oznacz istniejący Tile','map-pin')}${button('patrol-weight','Zmień wagę','sliders-h')}${button('patrol-unpoint','Usuń oznaczenie Tile','eraser')}</div>
+      <p data-placement-status class="hc-help" aria-live="polite"></p>
+    </div></div>
+    <div class="hc-section"><h3>Przydziały jednostek</h3><div class="hc-section-body">
+      <label class="hc-check"><input type="checkbox" data-patrol-auto> Przydzielaj dostępne NPC podczas spokojnego kroku Aresa</label>
+      <div class="hc-action-grid">${button('patrol-auto-assign','Przydziel dostępnych','users','hc-primary')}${button('patrol-assign','Przypisz zaznaczonych','user-check')}${button('patrol-unassign','Odepnij / rezerwa','unlink')}${button('patrol-include','Przywróć do patrolu','undo')}</div>
+      <p data-patrol-availability class="hc-help" aria-live="polite"></p>
+      ${help('Automat nie nadpisuje istniejących tras. Odpiętych NPC nie przydziela ponownie, dopóki nie przywrócisz ich do patrolu. Ręczne przypisanie lub odpięcie wymaga zaznaczenia tokenów na warstwie Token Controls.')}
+    </div></div>
+    <div data-patrol></div>
   </section>`;
 }
 export function tokenLabels(tokens) {

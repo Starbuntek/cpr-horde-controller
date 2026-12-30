@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {panelMarkup,tokenLabels,planMarkup,stateMarkup,visibilityMarkup,membersMarkup,metricsMarkup} from '../scripts/panel.mjs';
+import {panelMarkup,patrolEditorMarkup,tokenLabels,planMarkup,stateMarkup,visibilityMarkup,membersMarkup,metricsMarkup} from '../scripts/panel.mjs';
 test('new panel keeps every control and makes setup collapsible',()=>{
   const markup=panelMarkup({hasMembers:true});
   for(const action of ['horde','target','auto-targets','cover','sensor','clear','select','reveal','initiative','plan','apply','undo'])assert.match(markup,new RegExp(`data-action="${action}"`));
@@ -58,6 +58,10 @@ test('session has main actions and one view switch; debug exposes all configurat
 test('debug contains door rule and automatic patrol point tool',()=>{
  const debug=panelMarkup({debug:true});
  assert.match(debug,/data-door-policy/);
- assert.match(debug,/data-action="patrol-create"/);
- assert.match(debug,/data-placement-status/);
+ assert.match(debug,/data-action="open-patrol-editor"/);
+ assert.doesNotMatch(debug,/data-action="patrol-create"/);
+ const editor=patrolEditorMarkup();
+ assert.match(editor,/data-action="patrol-create"/);
+ assert.match(editor,/data-placement-status/);
+ assert.match(editor,/data-patrol-auto/);
 });

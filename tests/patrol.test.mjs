@@ -36,3 +36,12 @@ test('adaptive patrol gives distinct game points to three NPCs; high priority ca
  const expired=planAdaptivePatrol({...base,tick:17,recent:[{id:'p',x:150,y:350,tick:5}]});
  assert.equal(expired[0].pointId,'exit');
 });
+
+test('automatic route allocation keeps manual assignment, prefers weighted routes and respects available capacity',async()=>{
+ const {autoAssignRoutes}=await import('../scripts/patrol.mjs');
+ const routes=new Map([['A',[{weight:5}]],['B',[{weight:2},{weight:2}]]]);
+ const members=[{id:'a',route:'B'},{id:'b'},{id:'c'},{id:'d',excluded:true},{id:'e',available:false},{id:'f'}];
+ const out=autoAssignRoutes(members,routes);
+ assert.deepEqual(out,[{id:'b',route:'A'},{id:'c',route:'B'}]);
+ assert.ok(out.every(p=>p.id!=='a'&&p.id!=='d'&&p.id!=='e'));
+});
