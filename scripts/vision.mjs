@@ -6,6 +6,21 @@ export function rangeInPixels(range, gridSize, gridDistance, sceneDiameter) {
   return Math.min(sceneDiameter, Number(range) * gridSize / units);
 }
 
+// Próbki środka i obrysu: widoczność skraju tokenu ma znaczenie przy skośnych ścianach.
+export function tokenSamples(token,position){
+  const c=token.getCenterPoint(position),size=token.getSize?.();
+  if(!size||!Number.isFinite(size.width)||!Number.isFinite(size.height))return [c];
+  const points=[c];
+  for(let i=0;i<16;i++){
+    const a=2*Math.PI*i/16;
+    points.push({x:c.x+Math.cos(a)*size.width*0.46,y:c.y+Math.sin(a)*size.height*0.46});
+  }
+  return points;
+}
+export function fullyOutsideSight(token,position,polygon){
+  return Boolean(polygon && tokenSamples(token,position).every(p=>!polygon.contains(p.x,p.y)));
+}
+
 // Używa niezależnego poligonu ścian Foundry – nie widoczności użytkownika MG.
 export function createObserver({ token, gridSize, gridDistance, sceneDiameter, backend, isLit = () => false }) {
   const sight = token.document.sight;
@@ -31,9 +46,8 @@ export function createObserver({ token, gridSize, gridDistance, sceneDiameter, b
   return {
     id:token.id, name:token.name, lightOnly,
     sees(target) {
-      const p=target.getCenterPoint();
-      // Twardy limit, niezależny od światła i trybu widzenia gracza.
-      return Math.hypot(p.x-origin.x,p.y-origin.y)<=radius+1e-6 && polygon.contains(p.x,p.y) && (!lightOnly || isLit(target));
+      // Wystarczy widoczny fragment tokenu. Każdy punkt ma własny test oświetlenia.
+      return tokenSamples(target).some((p,index)=>Math.hypot(p.x-origin.x,p.y-origin.y)<=radius+1e-6 && polygon.contains(p.x,p.y) && (!lightOnly || isLit(target,p,index)));
     }
   };
 }

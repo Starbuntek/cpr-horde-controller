@@ -43,3 +43,20 @@ test('explicit light perception range and disabled light perception are respecte
   t.document.detectionModes[0].enabled=false;
   assert.equal(createObserver(opts),null);
 });
+
+test('partial token exposure at a diagonal wall counts as visible',async()=>{
+  const {tokenSamples,fullyOutsideSight}=await import('../scripts/vision.mjs');
+  const t=token('p',100,100);t.getSize=()=>({width:100,height:100});
+  const polygon={contains:(x,y)=>x+y>220}; // center hidden; upper edge exposed
+  assert.equal(polygon.contains(100,100),false);
+  assert.equal(tokenSamples(t).length,17);
+  assert.equal(fullyOutsideSight(t,undefined,polygon),false);
+  assert.equal(fullyOutsideSight(t,undefined,{contains:(x,y)=>x+y>300}),true);
+  const eye=createObserver({token:token('o',0,0,{enabled:true,range:null,angle:360}),gridSize:100,gridDistance:2,sceneDiameter:1200,backend:{create:()=>polygon}});
+  assert.equal(eye.sees(t),true);
+});
+test('partial target visibility requires the same visible sample to be illuminated',()=>{
+  const t=token('p',100,100);t.getSize=()=>({width:100,height:100});
+  const eye=createObserver({token:token('o',0,0,{enabled:true,range:0,angle:360}),gridSize:100,gridDistance:2,sceneDiameter:1200,backend:{create:()=>({contains:x=>x>110})},isLit:(_t,p)=>p.x<100});
+  assert.equal(eye.sees(t),false);
+});

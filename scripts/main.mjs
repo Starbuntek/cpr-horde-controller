@@ -1,5 +1,5 @@
 import { planHorde, overlaps } from './planner.mjs';
-import { createObserver, sharedSight } from './vision.mjs';
+import { createObserver, sharedSight, tokenSamples, fullyOutsideSight } from './vision.mjs';
 import { closedDoorBlocks } from './doors.mjs';
 import { collectZones } from './zones.mjs';
 import { assessRisk, threatValue } from './risk.mjs';
@@ -79,7 +79,7 @@ function visionState() {
   const observers = [...horde(),...sensors()];
   if (!visionEnabled()) return { candidates, visible:candidates, witnesses:new Map(), enabled:observers.length, errors:[] };
   // Natywny test światła Foundry jest niezależny od aktualnie zaznaczonego tokenu MG.
-  const lights = new Map(candidates.map(t=>[t.id,Boolean(canvas.effects.testInsideLight(t.getCenterPoint(), t.document.elevation ?? 0))]));
+  const lights = new Map(candidates.map(t=>[t.id,tokenSamples(t).map(p=>Boolean(canvas.effects.testInsideLight(p,t.document.elevation??0)))]));
   const sightStamp = JSON.stringify({
     scene:canvas.scene.id, grid:canvas.scene.grid.distance, lights:[...lights],
     targets:candidates.map(t=>[t.id,t.document.x,t.document.y,t.document.width,t.document.height]),
@@ -93,7 +93,7 @@ function visionState() {
   const eyes = [], errors = [];
   for (const token of observers) {
     try {
-      const eye = createObserver({token,gridSize:canvas.grid.size,gridDistance:canvas.scene.grid.distance,sceneDiameter,backend,isLit:t=>lights.get(t.id)===true});
+      const eye = createObserver({token,gridSize:canvas.grid.size,gridDistance:canvas.scene.grid.distance,sceneDiameter,backend,isLit:(t,p,index)=>lights.get(t.id)?.[index]===true});
       if (eye) eyes.push(eye);
     } catch (error) { errors.push(`${token.name}: ${error.message}`); }
   }
@@ -260,8 +260,8 @@ function plan(budget, autoMove = false) {
     covers:covers().map(rect), step, budget, mode:cfg(), bounds, priorityId, distribution,zones,
     canStep:collision,
     canHide:(token,from,to)=>{
-      const polygon=hidePolygons.get(to.id),point=byId(token.id).getCenterPoint(from);
-      return Boolean(polygon && !polygon.contains(point.x,point.y));
+      const polygon=hidePolygons.get(to.id);
+      return fullyOutsideSight(byId(token.id),from,polygon);
     },
     canReach:(token,from,to) => collision(token,from,{
       x:to.x+(to.w-token.w)/2, y:to.y+(to.h-token.h)/2

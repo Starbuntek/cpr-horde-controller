@@ -5,7 +5,7 @@ const button=(action,label,icon,cls='')=>`<button type="button" class="${cls}" d
 const help=(s)=>`<p class="hc-help">${s}</p>`;
 export function panelMarkup({hasMembers=false}={}) {
   return `<section class="cpr-horde">
-    <header class="hc-header"><div><span class="hc-eyebrow">NARZĘDZIA MISTRZA GRY</span><h2>Sterowanie grupą NPC</h2><p>Planowanie ruchu na aktualnej scenie</p></div><span class="hc-version">v0.2.1 · CPR</span></header>
+    <header class="hc-header"><div><span class="hc-eyebrow">NARZĘDZIA MISTRZA GRY</span><h2>Sterowanie grupą NPC</h2><p>Planowanie ruchu na aktualnej scenie</p></div><span class="hc-version">v0.2.2 · CPR</span></header>
     <div class="hc-metrics" data-summary aria-live="polite"></div>
     <div class="hc-state" data-state aria-live="polite"></div>
     <details class="hc-section" ${hasMembers?'':'open'}>

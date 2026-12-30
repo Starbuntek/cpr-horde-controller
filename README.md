@@ -1,4 +1,4 @@
-# CPR Horde Controller — 0.2.1
+# CPR Horde Controller — 0.2.2
 
 Pierwszy prototyp modułu do Foundry VTT **V12** z systemem Cyberpunk RED Core (`cyberpunk-red-core`). Działa na danych sceny jako pomoc MG: nie zastępuje systemu CPR, nie korzysta z zewnętrznego API AI, nie wysyła danych i nie wymaga dodatkowego modułu.
 
@@ -27,6 +27,10 @@ W Foundry lub Forge Bazaar wybierz instalację z adresu manifestu; nowsze wydani
 6. **Karta** przy gotowym NPC otwiera jego zwykły arkusz i zaznacza cel w Foundry. Atak, wynik, obrażenia, efekty i rozstrzygnięcie reguły osłony pozostają w CPR/MG. Moduł nie zmienia PZ, przedmiotów ani obrażeń.
 7. Sprawdź **Cofnij ruch** (cofa tylko ostatnie pozycje, nie inne efekty/rzuty; zmiana pozycji przez kogoś innego blokuje cofnięcie). Jeżeli coś zmienisz między podglądem a wykonaniem, plan trzeba obliczyć ponownie.
 8. Opcjonalnie: przed rozpoczęciem walki dodaj hordę do standardowego Combat Trackera; przycisk **Wspólna inicjatywa** wykonuje systemowy rzut pierwszego NPC i przypisuje ten sam wynik pozostałym. Nie zmienia wcześniejszych wyników i nie scala tur. Używaj tylko wtedy, gdy chcesz wspólnej inicjatywy.
+
+## Poprawka widoczności (0.2.2)
+
+Wspólne widzenie i wycofanie sprawdzają środek oraz 16 punktów przy obrysie tokenu. Jeżeli fragment tokenu wystaje zza ściany, nie jest uznawany za całkowicie ukryty przed znanymi obserwatorami. Nadal jest to geometryczne przybliżenie, a niewykryty gracz może widzieć NPC.
 
 ## Kalkulacja ryzyka (0.2.0)
 
