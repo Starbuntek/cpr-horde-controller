@@ -129,7 +129,7 @@ const behaviorFor=(state=visionState(),routes=patrolRoutes())=>aresBehavior({
   assigned:horde().filter(t=>regularRoutes(routes).has(t.document.getFlag(ID,'patrolRoute'))).length
 });
 // Zapisujemy tylko zmianę obserwacji na aktualnej scenie. Nigdy przy wyłączonej wspólnej wizji.
-function observe({advance=false,checked=[],roomStart=[],roomVisited=[],roomDone=[],inspectionVisited=[],hostility=null,noiseEvent=undefined,noiseChecked=false}={}){
+function observe({advance=false,checked=[],roomStart=[],roomVisited=[],roomDone=[],inspectionVisited=[],hostility=null,noiseEvent=undefined,noiseChecked=false,noiseResponder=null}={}){
   const scene=canvas.scene;
   const job=memoryQueue.catch(()=>{}).then(async()=>{
     if(!game.user.isGM||!canvas.ready||canvas.scene.id!==scene.id||!memoryEnabled()||!visionEnabled())return;
@@ -141,6 +141,7 @@ function observe({advance=false,checked=[],roomStart=[],roomVisited=[],roomDone=
     next=updateRoomMemory(next,{start:roomStart.filter(id=>lost.has(id)),visited:roomVisited.filter(p=>lost.has(p.goalId)),done:roomDone.filter(id=>lost.has(id))});
     next=updateInspectionMemory(next,inspectionVisited);
     if(noiseEvent!==undefined)next=setNoise(next,noiseEvent,noiseEvent?.ttl);
+    if(noiseResponder&&next.noise)next={...next,noise:{...next.noise,responder:noiseResponder}};
     if(noiseChecked)next=setNoise(next,null);
     if(JSON.stringify(old)!==JSON.stringify(next))await scene.setFlag(ID,'memory',next);
     refresh();
@@ -458,7 +459,7 @@ function plan(budget, autoMove = false) {
   const mode=auto?behavior.mode:cfg();
   if(auto&&!mode){draft=null;lastPlan=null;refresh();info(behavior.message);return [];}
   const noiseMode=mode==='noise',investigating=mode==='investigate',searching=mode==='search'||investigating||noiseMode,patrolling=mode==='patrol';
-  const routes=patrolling?regularRoutes(patrolRoutes()):new Map();
+  const routes=patrolling||noiseMode?regularRoutes(patrolRoutes()):new Map();
   if(patrolling){
     if(!visionEnabled())throw new Error('Patrol wymaga wspólnego wzroku.');
     if(marked.length)throw new Error('Wykryto cel — patrol zatrzymany.');
@@ -500,7 +501,7 @@ function plan(budget, autoMove = false) {
   // Poszukiwanie nie bierze pozycji niewykrytych graczy do obliczeń ścieżki.
   const seenIds=new Set(marked.map(t=>t.id));
   let searchObstacles=all().filter(t=>impassableToken(t)&&(role(t)==='horde'||seenIds.has(t.id))).map(rect);
-  const guards=auto&&searching&&alertLevel(memoryViewFor(state))===3?planGuards({
+  const guards=auto&&searching&&!noiseMode&&alertLevel(memoryViewFor(state))===3?planGuards({
     members,points:[...patrolRoutes().values()].flat(),obstacles:searchObstacles,step,budget,bounds,canStep:collision
   }):[];
   if(guards.length){
@@ -513,9 +514,18 @@ function plan(budget, autoMove = false) {
   const roomGoal=searching&&!noiseMode&&!investigating&&!marked.length&&!lost.some(r=>!r.checked)?lost.find(r=>r.roomSearch):null;
   const roomPlan=roomGoal?planRoomSearch({members,goal:roomGoal,zones:searchZones,searchPoints,walls:canvas.scene.walls,obstacles:searchObstacles,step,bounds,budget,canStep:collision,doorStates:{normal:CONST.WALL_DOOR_TYPES?.DOOR??1,closed:CONST.WALL_DOOR_STATES?.CLOSED??0,open:CONST.WALL_DOOR_STATES?.OPEN??1},allowDoorOpen:doorPolicy()==='open',tolerance:pointTolerance()}):null;
   const contactPlan=investigating?planContactInvestigation({members,goals:marked.map(t=>({...rect(t),elevation:t.document.elevation??0,inspected:currentMemory().records.find(r=>r.id===t.id)?.inspected??[]})),zones:searchZones,searchPoints,walls:canvas.scene.walls,obstacles:searchObstacles,step,bounds,budget,canStep:collision,canContact,missing:Math.max(0,expectedCount(state)-marked.length),radius:Number(game.settings.get(ID,'riskRadius'))||12,doorStates:{normal:CONST.WALL_DOOR_TYPES?.DOOR??1,closed:CONST.WALL_DOOR_STATES?.CLOSED??0,open:CONST.WALL_DOOR_STATES?.OPEN??1},allowDoorOpen:doorPolicy()==='open',tolerance:pointTolerance()}):null;
-  const adapting=patrolling&&adaptivePatrol();
+  const adapting=(patrolling||noiseMode)&&adaptivePatrol();
   const patrolPlanner=adapting?planAdaptivePatrol:planPatrol;
-  const tasks = noiseMode?planNoise({members,noise:memoryViewFor(state).noise,obstacles:searchObstacles,step,budget,bounds,canStep:collision,canContact}):contactPlan??(roomPlan?roomPlan.output:patrolling?patrolPlanner({members,routes,step,budget,bounds,obstacles:all().filter(t=>impassableToken(t)&&role(t)==='horde').map(rect),canStep:collision,history:patrolHistory(),recent:memoryEnabled()?currentMemory().recent??[]:[],tick:currentMemory().tick,tolerance:pointTolerance()}):searching?planSearch({members,goals:investigating?marked.map(rect):lost.filter(r=>!r.checked),step,budget,bounds,investigate:investigating,
+  const noiseTasks=noiseMode?planNoise({members,noise:memoryViewFor(state).noise,obstacles:searchObstacles,step,budget,bounds,canStep:collision,canContact}):[];
+  // Sygnał w grze zajmuje tylko jednostkę wyznaczoną do sprawdzenia.
+  // Pozostali NPC zachowują własne trasy i kursory.
+  const noiseIds=new Set(noiseTasks.map(p=>p.id));
+  const noiseObstacles=searchObstacles.map(t=>noiseIds.has(t.id)?{...t,...noiseTasks.find(p=>p.id===t.id).end}:t);
+  const noisePatrols=noiseMode?patrolPlanner({
+    members:members.filter(t=>!noiseIds.has(t.id)),routes,step,budget,bounds,obstacles:noiseObstacles,canStep:collision,
+    history:patrolHistory(),recent:currentMemory().recent??[],tick:currentMemory().tick,tolerance:pointTolerance()
+  }):[];
+  const tasks = noiseMode?[...noiseTasks,...noisePatrols]:contactPlan??(roomPlan?roomPlan.output:patrolling?patrolPlanner({members,routes,step,budget,bounds,obstacles:all().filter(t=>impassableToken(t)&&role(t)==='horde').map(rect),canStep:collision,history:patrolHistory(),recent:memoryEnabled()?currentMemory().recent??[]:[],tick:currentMemory().tick,tolerance:pointTolerance()}):searching?planSearch({members,goals:investigating?marked.map(rect):lost.filter(r=>!r.checked),step,budget,bounds,investigate:investigating,
     obstacles:searchObstacles,canStep:collision,canContact}):planHorde({
     members, targets:marked.map(t=>({...rect(t),threat:getThreat(t)})), obstacles:all().filter(impassableToken).map(rect),
     covers:covers().map(rect), step, budget, mode, bounds, priorityId, distribution,zones,
@@ -531,7 +541,7 @@ function plan(budget, autoMove = false) {
   const output=[...guards,...tasks];
   draft = { sceneId:canvas.scene.id, stamp:snap(), output, auto, adapting,visibleAtPlan:marked.map(t=>t.id), roomDone:roomPlan?.done?[roomGoal.id]:[], searchRooms:searching&&!noiseMode&&!investigating&&!marked.length&&searchZones.length>0 };
   refresh();
-  if(noiseMode&&!tasks.length)info('Brak dostępnej drogi do punktu dywersji.');
+  if(noiseMode&&!noiseTasks.length)info('Brak dostępnej drogi do punktu dywersji.');
   if(roomPlan?.done)info('Brak dalszych osiągalnych Regionów. Zatwierdź zakończenie poszukiwania.');
   return output;
 }
@@ -546,7 +556,7 @@ async function stepAres(budget,autoMove=false){
   if(memoryEnabled()&&visionEnabled())await stepObservation();
   if(cfg()==='auto'&&patrolAutoEnabled()&&memoryEnabled()&&visionEnabled()){
     const state=visionState();
-    if(state.enabled&&!state.errors.length&&memoryViewFor(state).status==='calm')await autoAssignPatrols({quiet:true});
+    if(state.enabled&&!state.errors.length&&(memoryViewFor(state).status==='calm'||behaviorFor(state).mode==='noise'))await autoAssignPatrols({quiet:true});
   }
   return plan(budget,autoMove);
 }
@@ -657,7 +667,7 @@ async function apply() {
     lastPlan = { sceneId:canvas.scene.id, output:current.output };
     if(memoryEnabled()&&visionEnabled()){
       const reached=current.output.filter(p=>p.mode==='search'&&p.arrived&&!p.room&&!p.investigate&&!p.noise).map(p=>p.goalId);
-      await observe({checked:current.searchRooms?[]:reached,roomStart:current.searchRooms?reached:[],roomVisited:current.output.filter(p=>p.room&&p.arrived&&!p.investigate),inspectionVisited:current.output.filter(p=>p.room&&p.arrived&&p.investigate),roomDone:current.roomDone,noiseChecked:current.output.some(p=>p.noise&&p.arrived)});
+      await observe({checked:current.searchRooms?[]:reached,roomStart:current.searchRooms?reached:[],roomVisited:current.output.filter(p=>p.room&&p.arrived&&!p.investigate),inspectionVisited:current.output.filter(p=>p.room&&p.arrived&&p.investigate),roomDone:current.roomDone,noiseChecked:current.output.some(p=>p.noise&&p.arrived),noiseResponder:current.output.find(p=>p.noise)?.id??null});
     }
     info(`Wykonano plan dla ${entries.length} tokenów. Rzuty i obrażenia rozlicz w CPR.`);
   } finally { refresh(); }
@@ -727,7 +737,7 @@ function refresh() {
   const level=memoryEnabled()&&visionEnabled()&&state.enabled&&!state.errors.length?alertLevel(view):0;
   const memoryLabel=['Brak danych','Spokój','Podejrzenie','Poszukiwanie','Eliminacja'][level];
   root.find('[data-memory-summary]').text(memoryLabel).attr('class','hc-pill '+['muted','good','warn','warn','danger'][level]);
-  root.find('[data-alert-meter]').html(alertMeterMarkup(level,cfg()==='auto'));
+  root.find('[data-alert-meter]').html(alertMeterMarkup(level,cfg()==='auto',behavior.mode==='noise'));
   root.find('[data-ares-status]').text(cfg()==='auto'?behavior.message:'Stan pamięci niezależny od wybranego profilu ręcznego.');
   root.find('[data-active-profile]').text('Profil: '+profileName(cfg())+(cfg()==='auto'&&behavior.mode?' → '+profileName(behavior.mode):''));
   root.find('[data-alarm-response]').val(alarmResponse());

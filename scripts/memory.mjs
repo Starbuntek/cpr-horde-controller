@@ -82,7 +82,7 @@ export function aresBehavior({view,shared,memory,eyes,errors=0,assigned=0,alarmR
     return labels[alarmResponse]?{mode:alarmResponse,message:'ALARM — wybrana reakcja: '+labels[alarmResponse]}:{mode:null,message:'ALARM — reakcja: czekaj na decyzję MG.'};
   }
   if(view.status==='suspicion')return alarmTrigger==='aggression'?{mode:'investigate',message:view.sustained?'POSZUKIWANIE — sprawdzaj kontakt i punkty 5.':'PODEJRZENIE — sprawdź kontakt, bez ataku.'}:{mode:null,message:'PODEJRZENIE — wykryto kontakt. Poczekaj na następny krok obserwacji.'};
-  if(view.status==='search'&&view.noise&&!view.lost?.length)return {mode:'noise',message:'POSZUKIWANIE — sprawdź zgłoszone zdarzenie gry.'};
+  if(view.status==='search'&&view.noise&&!view.lost?.length)return {mode:'noise',message:'DYWERSJA — jeden NPC sprawdza zdarzenie, reszta patroluje.'};
   if(view.status==='search')return {mode:'search',message:view.lost?.some(r=>r.roomSearch)?'POSZUKIWANIE — sprawdzaj pobliskie Regiony.':'POSZUKIWANIE — sprawdź ostatni znany punkt.'};
   if(view.hostile)return assigned?{mode:'patrol',message:'ELIMINACJA — brak znanych celów, kontynuuj patrol.'}:{mode:null,message:'ELIMINACJA — brak znanych celów, oczekuj na obserwację.'};
   if(assigned)return {mode:'patrol',message:'SPOKÓJ — kontynuuj przypisane trasy.'};

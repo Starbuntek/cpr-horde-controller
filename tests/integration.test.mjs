@@ -458,3 +458,31 @@ test('GM declares and checks a temporary distraction on the map without adding p
  await api.reportNoise({x:550,y:150},8);await api.clearNoise();
  assert.equal(scene.getFlag('cpr-horde-controller','memory').noise,null);
 });
+
+
+test('standalone distraction assigns one investigator while the others continue routine patrols',async()=>{
+ const stealth=tokens.find(t=>t.id==='stealth');stealth.document.hidden=true;
+ for(const t of tokens.filter(t=>t!==a&&t!==b)){t.document.x=1100;t.document.y=1100;t.document.hidden=true;}
+ a.document.x=100;a.document.y=100;b.document.x=100;b.document.y=600;b.document.hidden=false;
+ const c=token('noise-patrol-c',800,900);tokens.push(c);
+ for(const t of [a,b,c]){t.actor.system.stats={move:{value:2}};t.document.sight.enabled=true;t.document.sight.range=null;}
+ canvas.tokens.controlled=[c];await api.mark('horde');
+ const tileB=token('noise-route-b',400,600),tileC=token('noise-route-c',900,600);
+ for(const t of [tileB,tileC])Object.assign(t.document,{width:100,height:100,rotation:0});
+ canvas.tiles={placeables:[tileB,tileC],controlled:[tileB]};await api.markPatrolPoints('NoiseB',1,5);
+ canvas.tiles.controlled=[tileC];await api.markPatrolPoints('NoiseC',1,3);
+ canvas.tokens.controlled=[b];await api.assignPatrol('NoiseB');
+ canvas.tokens.controlled=[c];await api.assignPatrol('NoiseC');
+ await api.resetMemory();await api.setProfile('auto');await game.settings.set('cpr-horde-controller','patrolStrategy','ordered');
+ game.users=[{isGM:false,character:{id:'stealth'}}];game.user.targets.clear();scene.walls.splice(0);
+ await api.reportNoise({x:650,y:150},8);
+ const tasks=await api.stepAres(2,true);
+ assert.equal(tasks.filter(t=>t.noise).length,1);assert.equal(tasks.find(t=>t.noise).id,'a');
+ assert.equal(tasks.filter(t=>t.mode==='patrol').length,2);
+ assert.ok(tasks.every(t=>t.path.length>0&&t.path.length<=t.budget));
+ await api.apply();
+ assert.equal(scene.getFlag('cpr-horde-controller','memory').noise.responder,'a');
+ assert.equal(b.document.getFlag('cpr-horde-controller','patrolRoute'),'NoiseB');
+ const second=await api.stepAres(2,true);
+ assert.equal(second.find(t=>t.noise).id,'a');
+});

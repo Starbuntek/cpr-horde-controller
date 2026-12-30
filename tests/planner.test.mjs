@@ -203,3 +203,11 @@ test('fictional distraction uses an accessible RPG tile and proposes only one NP
  assert.equal(out.length,1);assert.equal(out[0].id,'a');assert.ok(out[0].noise);
  assert.equal(out[0].path.length,2);assert.equal(out[0].adjacent,false);
 });
+
+
+test('fictional event keeps a previously assigned investigator until completion',async()=>{
+ const {planNoise}=await import('../scripts/planner.mjs');
+ const a=r('a',100,100),b=r('b',600,100),noise={...r('event',700,100),responder:'a'};
+ const out=planNoise({members:[a,b],noise,obstacles:[a,b],step:100,budget:2,bounds:{x:0,y:0,w:1200,h:1200},canStep:()=>true});
+ assert.equal(out.length,1);assert.equal(out[0].id,'a');assert.ok(out[0].noise);
+});

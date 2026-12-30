@@ -187,3 +187,7 @@ W pomarańczowym stanie automatycznym maksymalnie połowa ruchomych NPC może pi
 ### Dywersja na planszy (0.3.15)
 
 W panelu MG ustaw liczbę kroków (domyślnie 8), kliknij **Wskaż dywersję** i następnie pole na mapie. Zgłoszenie jest osobnym zdarzeniem gry w pamięci sceny, bez tworzenia tokenu gracza i bez automatycznego wywoływania wrogości. W trybie automatycznym, jeżeli nie ma widocznych ani nadal poszukiwanych postaci, Ares przechodzi do pomarańczowego stanu. Jeden dostępny NPC sprawdza oznaczone pole, a część może nadal pilnować punktów o wadze 5. Ruch wymaga zatwierdzenia. Sygnał wygasa po określonej liczbie kroków, po sprawdzeniu miejsca lub po kliknięciu **Anuluj sygnał**. Rzeczywista obserwacja ma pierwszeństwo, więc sygnał nie usuwa pamięci kontaktu. Nie jest to automatyczny system dźwięku: zdarzenie deklaruje MG. Dla makr dostępne jest API reportNoise({x,y},ttl) i clearNoise().
+
+### Dywersja bez zatrzymywania patroli (0.3.16)
+
+Sam punkt dywersji na mapie nie przerywa rutyny wszystkich NPC. Tylko jedna wyznaczona jednostka sprawdza zdarzenie; inni nadal korzystają z przypisanych tras (stałych lub zmiennych priorytetów). Jeśli weryfikacja wymaga kilku tur, zachowywany jest przydział tej jednostki, o ile nadal może dotrzeć do punktu. Nie zmieniamy kursora jej własnego patrolu. Wykrycie rzeczywistej postaci nadal ma pierwszeństwo i pozwala przejść do odpowiedniej reakcji Aresa.

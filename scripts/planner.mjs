@@ -289,7 +289,7 @@ export function planNoise({members,noise,obstacles,step,budget,bounds,canStep,ca
     for(const choice of paths){
       const c=center({...token,...choice}),dist=Math.hypot(c.x-g.x,c.y-g.y);
       if(dist>radius||dist>step*.1&&!canContact(token,choice,goalPos))continue;
-      const score=choice.path.length+(dist>step*.1?3:0);
+      const score=choice.path.length+(dist>step*.1?3:0)-(token.id===noise.responder?1000:0);
       if(!best||score<best.score)best={token,choice,cap,score,goalPos,g};
     }
   }
