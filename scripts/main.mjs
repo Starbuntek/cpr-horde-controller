@@ -4,7 +4,7 @@ import { planRoomSearch, planContactInvestigation, ordinaryDoor } from './room-s
 import { closedDoorBlocks, crossesSegment, passableClosedDoor } from './doors.mjs';
 import { collectZones } from './zones.mjs';
 import { assessRisk, threatValue } from './risk.mjs';
-import { developmentStage, developmentCapabilities, limitBehavior, defaultDomains, normalizeDomains, domainCapabilities } from './development.mjs';
+import { limitBehavior, defaultDomains, normalizeDomains, domainCapabilities } from './development.mjs';
 import { emptyMemory, observeMemory, memoryView, setHostility, checkMemory, updateRoomMemory, updateInspectionMemory, cameraSweep, nextCamera, aresBehavior, alertLevel, setNoise, mergedAlertLevel, localBroadcastLevel, networkBehavior } from './memory.mjs';
 import { collectRoutes, routeName, patrolWeight, regularRoutes, planPatrol, planAdaptivePatrol, advancePatrolHistory, autoAssignRoutes, planGuards, protectedPatrolIds } from './patrol.mjs';
 import { escape, panelMarkup, patrolEditorMarkup, alertMeterMarkup, metricsMarkup, detectedMarkup, tokenLabels, stateMarkup, visibilityMarkup, membersMarkup, planMarkup, riskMarkup, memoryMarkup, patrolMarkup } from './panel.mjs';
@@ -26,9 +26,8 @@ let observationTimer=null, memoryQueue=Promise.resolve();
 let patrolPlacement=null;
 
 const cfg = () => game.settings.get(ID, 'mode');
-const developmentMode=()=>game.settings.get(ID,'developmentMode')==='domains'?'domains':'presets';
 const developmentStats=()=>normalizeDomains(game.settings.get(ID,'developmentStats')??defaultDomains());
-const development=()=>developmentMode()==='domains'?domainCapabilities(developmentStats()):developmentCapabilities(game.settings.get(ID,'developmentStage'));
+const development=()=>domainCapabilities(developmentStats());
 const alertOverride=()=>{const v=canvas.scene.getFlag(ID,'alertOverride');return Number.isInteger(v)&&v>=1&&v<=4?v:null;};
 // Członkostwo wykrywamy po oznaczeniach TokenDocument na scenach świata gry.
 // Domyślna sieć jest wspólna; nazwane grupy i wyłączenie są opcjonalne.
@@ -378,17 +377,6 @@ async function setPatrolWeight(weight){
 async function setProfile(mode){
   gm();await game.settings.set(ID,'mode',mode);draft=null;lastPlan=null;refresh();
 }
-async function setDevelopment(level){
-  gm();if(!Number.isInteger(level)||level<1||level>4)throw new Error('Etap rozwoju: 1–4.');
-  await game.settings.set(ID,'developmentStage',level);
-  if(developmentMode()!=='presets')await game.settings.set(ID,'developmentMode','presets');
-  draft=null;lastPlan=null;visionCache=null;refresh();
-}
-async function setDevelopmentMode(mode){
-  gm();if(!['presets','domains'].includes(mode))throw new Error('Nieznany model rozwoju.');
-  await game.settings.set(ID,'developmentMode',mode);
-  draft=null;lastPlan=null;visionCache=null;refresh();
-}
 async function setDevelopmentStat(key,value){
   gm();if(!Object.hasOwn(defaultDomains(),key)||!Number.isInteger(value)||value<0||value>10)throw new Error('Dziedzina rozwoju: od 0 do 10.');
   await game.settings.set(ID,'developmentStats',{...developmentStats(),[key]:value});
@@ -409,7 +397,7 @@ async function resetAlertNetwork(){
   info('Wspólny stan wyzerowany. Pamięć każdej sceny pozostaje bez zmian.');
 }
 async function broadcastAlertNetwork(){
-  gm();if(!development().network)throw new Error('Wspólny alarm jest dostępny od etapu 4.');const group=networkGroup();if(!group)throw new Error('Scena nie jest połączona z siecią Aresa.');
+  gm();if(!development().network)throw new Error('Wspólny alarm wymaga Wiedzy technologicznej 5.');const group=networkGroup();if(!group)throw new Error('Scena nie jest połączona z siecią Aresa.');
   draft=null;lastPlan=null;const view=memoryViewFor(visionState());
   await setNetworkLevel(group,alertLevel(view,alertOverride()));refresh();
   info('Rozgłoszono bieżący stan sceny do grupy.');
@@ -826,18 +814,15 @@ function refresh() {
   const behavior=behaviorFor(state,routes);
   const override=cfg()==='auto'?alertOverride():null;
   const group=networkGroup(),network=sharedLevel(),dev=development();
-  root.find('[data-development]').val(developmentStage(game.settings.get(ID,'developmentStage')));
-  const stats=developmentStats(),domainMode=developmentMode()==='domains';
+
+  const stats=developmentStats();
   for(const [key,value] of Object.entries(stats))root.find('[data-domain="'+key+'"]').val(value);
-  root.find('[data-development-status]').text(domainMode?'Rozwój · S '+stats.strategy+' | T '+stats.technology+' | A '+stats.adaptation+' | B '+stats.behaviorism:'Rozwój Aresa · Etap '+dev.level+' — '+dev.name);
-  root.find('[data-development-model]').text(domainMode?'AKTYWNE: DZIEDZINY':'AKTYWNE: ETAPY (dotychczasowe)');
-  root.find('[data-action="development-domains"]').attr('aria-pressed',String(domainMode));
-  root.find('[data-action="development-presets"]').attr('aria-pressed',String(!domainMode));
+  root.find('[data-development-status]').text('Rozwój · S '+stats.strategy+' | T '+stats.technology+' | A '+stats.adaptation+' | B '+stats.behaviorism);
   const level=memoryEnabled()&&visionEnabled()&&state.enabled&&!state.errors.length?mergedAlertLevel(view,override,network):0;
   const memoryLabel=['Brak danych','Spokój','Podejrzenie','Poszukiwanie','Eliminacja'][level];
   root.find('[data-memory-summary]').text(memoryLabel).attr('class','hc-pill '+['muted','good','warn','warn','danger'][level]);
   root.find('[data-alert-meter]').html(alertMeterMarkup(level,cfg()==='auto',behavior.mode==='noise',override));
-  root.find('[data-network-status]').text(!dev.network?'Sieć dostępna od etapu 4':group?group.name+' · poziom '+network+' · '+group.scenes.length+' scen':'Scena poza siecią Aresa');
+  root.find('[data-network-status]').text(!dev.network?'Sieć wymaga Technologii 5':group?group.name+' · poziom '+network+' · '+group.scenes.length+' scen':'Scena poza siecią Aresa');
   root.find('[data-network-scenes]').text(group?group.scenes.map(s=>(s.id===canvas.scene.id?'▸ ':'')+(s.name??s.id)+(s.active?' [aktywna]':'')).join(' · '):'');
   const networkInput=root.find('[data-network-name]'),setting=canvas.scene.getFlag(ID,'alertNetwork');
   if(!networkInput.is(':focus'))networkInput.val(typeof setting==='string'?setting:'');
@@ -966,7 +951,6 @@ function open() {
       html.on('change','[data-target-mode]', ev => { targetMode=ev.currentTarget.value;priorityId=null;draft=null;refresh(); });
       html.on('change','[data-distribution]', ev => { distribution=ev.currentTarget.value;draft=null;refresh(); });
       html.on('change','[data-priority]', ev => { priorityId=ev.currentTarget.value||null;draft=null;refresh(); });
-      html.on('change','[data-development]',ev=>run(()=>setDevelopment(Number(ev.currentTarget.value))));
       html.on('change','[data-domain]',ev=>run(()=>setDevelopmentStat(ev.currentTarget.dataset.domain,Number(ev.currentTarget.value))));
       html.on('click','[data-action]', ev => {
         const name=ev.currentTarget.dataset.action;
@@ -978,7 +962,6 @@ function open() {
           cover:()=>mark('cover'), sensor:()=>mark('sensor'), clear:()=>mark(null), select:chooseAll,
           'retreat-tile':()=>markZone('exit'),'retreat-room':()=>markZone('room'),'risk-room':()=>markZone('area'),'clear-zone':()=>markZone(null),
           'network-save':()=>setAlertGroup(html.find('[data-network-name]').val()),'network-off':()=>setAlertGroup(false),'network-reset':resetAlertNetwork,'network-broadcast':broadcastAlertNetwork,
-          'development-domains':()=>setDevelopmentMode('domains'),'development-presets':()=>setDevelopmentMode('presets'),
           'alert-auto':()=>setAlertOverride(null),'alert-level-1':()=>setAlertOverride(1),'alert-level-2':()=>setAlertOverride(2),'alert-level-3':()=>setAlertOverride(3),'alert-level-4':()=>setAlertOverride(4),
           'open-patrol-editor':openPatrolEditor,'noise-placement':()=>toggleNoisePlacement(Number(html.find('[data-noise-ttl]').val())),'clear-noise':clearNoise,
           'report-aggression':async()=>{await reportAggression(true);if(cfg()==='auto')plan(Number(html.find('[data-budget]').val()),html.find('[data-auto-move]').prop('checked'));},'clear-aggression':()=>reportAggression(false),
@@ -1008,8 +991,6 @@ function open() {
 // 5. Hooki Foundry. Publiczne API służy wyłącznie MG (brak przycisków dla graczy).
 Hooks.once('init', () => {
   game.settings.register(ID,'developmentStats',{name:'Dziedziny rozwoju Aresa',scope:'world',config:false,type:Object,default:defaultDomains(),onChange:()=>{draft=null;lastPlan=null;visionCache=null;if(canvas?.ready)refresh();}});
-  game.settings.register(ID,'developmentMode',{name:'Model rozwoju Aresa',scope:'world',config:false,type:String,default:'presets',onChange:()=>{draft=null;lastPlan=null;visionCache=null;if(canvas?.ready)refresh();}});
-  game.settings.register(ID,'developmentStage',{name:'Etap rozwoju Aresa',scope:'world',config:false,type:Number,default:4,onChange:()=>{draft=null;lastPlan=null;visionCache=null;if(canvas?.ready)refresh();}});
   game.settings.register(ID,'alertNetworks',{name:'Poziomy wspólnej sieci scen',scope:'world',config:false,type:Object,default:{},onChange:()=>{draft=null;lastPlan=null;if(canvas?.ready)refresh();}});
   game.settings.register(ID,'doorPolicy',{name:'Zasada ruchu przez drzwi',scope:'world',config:false,type:String,default:'pass',choices:{pass:'Przejście bez otwierania',open:'Otwieranie podczas poszukiwań'}});
   game.settings.register(ID,'panelView',{name:'Widok panelu MG',scope:'client',config:false,type:String,default:'session',choices:{session:'Sesja',debug:'Debug',development:'Rozwój'}});
@@ -1030,7 +1011,7 @@ Hooks.once('init', () => {
   });
 });
 Hooks.once('ready', () => {
-  if (game.user.isGM) game.modules.get(ID).api = { open, openPatrolEditor, autoAssignPatrols, includePatrol, reportAggression, reportNoise, clearNoise, setAlertOverride, setDevelopment, setDevelopmentMode, setDevelopmentStat, setAlertGroup, resetAlertNetwork, broadcastAlertNetwork, mark, plan, apply, undo, initiative, autoTargets, visionState, markZone, setThreat, observe, stepObservation, stepAres, configureCamera, resetMemory, markPatrolPoints, createPatrolPointAt, setPatrolWeight, setProfile, setPanelView, assignPatrol, clearPatrol };
+  if (game.user.isGM) game.modules.get(ID).api = { open, openPatrolEditor, autoAssignPatrols, includePatrol, reportAggression, reportNoise, clearNoise, setAlertOverride, setDevelopmentStat, setAlertGroup, resetAlertNetwork, broadcastAlertNetwork, mark, plan, apply, undo, initiative, autoTargets, visionState, markZone, setThreat, observe, stepObservation, stepAres, configureCamera, resetMemory, markPatrolPoints, createPatrolPointAt, setPatrolWeight, setProfile, setPanelView, assignPatrol, clearPatrol };
 });
 Hooks.on('getSceneControlButtons', controls => {
   if (!game.user.isGM) return;

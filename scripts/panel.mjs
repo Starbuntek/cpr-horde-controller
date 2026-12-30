@@ -6,25 +6,22 @@ const help=(s)=>`<p class="hc-help">${s}</p>`;
 export function panelMarkup({hasMembers=false,debug=false}={}) {
   const view=debug?'debug':'session';
   return `<section class="cpr-horde" data-view="${view}">
-    <header class="hc-header"><div><span class="hc-eyebrow">NARZĘDZIA MISTRZA GRY</span><h2>Sterowanie grupą NPC</h2><p>Planowanie ruchu na aktualnej scenie</p></div><span class="hc-version">v0.3.22 · CPR</span></header>
+    <header class="hc-header"><div><span class="hc-eyebrow">NARZĘDZIA MISTRZA GRY</span><h2>Sterowanie grupą NPC</h2><p>Planowanie ruchu na aktualnej scenie</p></div><span class="hc-version">v0.3.23 · CPR</span></header>
     <nav class="hc-view-switch" aria-label="Widok panelu">
       <button type="button" data-action="view-session" aria-pressed="${!debug}"><i class="fas fa-dice" aria-hidden="true"></i> Sesja</button>
       <button type="button" data-action="view-debug" aria-pressed="${debug}"><i class="fas fa-bug" aria-hidden="true"></i> Debug / konfiguracja</button>
       <button type="button" data-action="view-development" aria-pressed="false"><i class="fas fa-chart-line" aria-hidden="true"></i> Rozwój</button>
     </nav>
     <section class="hc-development-page hc-section">
-      <h3>Rozwój Aresa <span class="hc-meta" data-development-model></span></h3>
+      <h3>Rozwój Aresa <span class="hc-meta">4 DZIEDZINY</span></h3>
       <div class="hc-section-body">
-        <p class="hc-help">Cztery niezależne dziedziny kampanii. Wartości zapisują się po zmianie; wybierz aktywny model poniżej.</p>
+        <p class="hc-help">Cztery niezależne dziedziny kampanii. Wartości zapisują się po zmianie.</p>
         <div class="hc-domain-grid">
           <article class="hc-domain strategy"><label>Strategia <input data-domain="strategy" type="number" min="0" max="10" value="0"></label><p>1: koordynacja, 2: patrol i dywersja, 3: ważne punkty, 4: analiza pomieszczeń i ryzyka.</p></article>
           <article class="hc-domain technology"><label>Wiedza technologiczna <input data-domain="technology" type="number" min="0" max="10" value="5"></label><p>2: lokalne kamery, 5: wspólny alarm scen.</p></article>
           <article class="hc-domain adaptation"><label>Adaptacja <input data-domain="adaptation" type="number" min="0" max="10" value="0"></label><p>1: osłony, 2: wycofanie i poszukiwanie ostatniej pozycji, 3: kampanijna szarża.</p></article>
           <article class="hc-domain behaviorism"><label>Behawiorystyka <input data-domain="behaviorism" type="number" min="0" max="10" value="0"></label><p>Zrozumienie ludzi i ich zachowań. Wartość fabularna MG, bez automatycznych modyfikatorów walki.</p></article>
         </div>
-        <div class="hc-command-buttons">${button('development-domains','Użyj dziedzin','chart-line','hc-primary')}${button('development-presets','Użyj etapów','layer-group','hc-subtle')}</div>
-        <label>Dotychczasowe etapy<select data-development><option value="1">1 · Instynkt</option><option value="2">2 · Adaptacja</option><option value="3">3 · Analiza</option><option value="4">4 · Strategia</option></select></label>
-        ${help('Zmiana etapu lub dziedzin nie kasuje pamięci. Profile ręczne MG pozostają dostępne. Wartości 0–10; progi początkowe można dalej dostosować.')}
       </div>
     </section>
     <div class="hc-alert-meter" data-alert-meter aria-live="polite"></div>
@@ -113,7 +110,7 @@ export function panelMarkup({hasMembers=false,debug=false}={}) {
 
 export function patrolEditorMarkup(){
   return `<section class="cpr-horde hc-patrol-editor">
-    <header class="hc-header"><div><span class="hc-eyebrow">TILE CONTROLS</span><h2>Edytor patroli Aresa</h2><p>Waga 0: punkt poszukiwania. Wagi 1–5: patrol.</p></div><span class="hc-version">v0.3.22 · CPR</span></header>
+    <header class="hc-header"><div><span class="hc-eyebrow">TILE CONTROLS</span><h2>Edytor patroli Aresa</h2><p>Waga 0: punkt poszukiwania. Wagi 1–5: patrol.</p></div><span class="hc-version">v0.3.23 · CPR</span></header>
     <div class="hc-section"><h3>Punkty patrolowe</h3><div class="hc-section-body">
       <div class="hc-fields"><label>Trasa<input data-patrol-name list="hc-patrol-route-options" type="text" maxlength="40" value="Patrol A"><datalist id="hc-patrol-route-options" data-patrol-options></datalist></label><label>Waga (0–5; 0 = szukanie)<input type="number" data-patrol-weight min="0" max="5" value="3"></label><label>Nr istniejącego Tile (0 = następny)<input type="number" data-patrol-order min="0" max="9999" value="0"></label><label>Losowe pole wokół punktu (0–2)<input type="number" data-point-tolerance min="0" max="2" value="1"></label><label>Strategia<select data-patrol-strategy><option value="ordered">Stała kolejność</option><option value="adaptive">Zmienne priorytety</option></select></label></div>
       <div class="hc-action-grid">${button('patrol-create','Umieść punkty patrolu','map-marker-alt','hc-primary')}${button('search-create','Umieść punkty poszukiwań','search','hc-primary')}${button('patrol-point','Oznacz istniejący Tile','map-pin')}${button('patrol-weight','Zmień wagę','sliders-h')}${button('patrol-unpoint','Usuń oznaczenie Tile','eraser')}</div>

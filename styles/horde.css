@@ -144,4 +144,3 @@
 .cpr-horde .hc-domain.technology { border-top-color:#e5ca66; }
 .cpr-horde .hc-domain.adaptation { border-top-color:#65c99a; }
 .cpr-horde .hc-domain.behaviorism { border-top-color:#c49be3; }
-.cpr-horde [data-action^="development-"][aria-pressed="true"] { border-color:#65c99a; background:#264a3b; color:#e7fff0; }

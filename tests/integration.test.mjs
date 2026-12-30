@@ -18,6 +18,8 @@ const scene={id:'scene1',getFlag:(_ns,k)=>sceneFlags.get(k),setFlag:async(_ns,k,
 let lit=false;
 globalThis.canvas={ready:true,scene,effects:{testInsideLight:()=>lit},grid:{size:100},dimensions:{sceneRect:{x:0,y:0,width:1200,height:1200}},tokens:{placeables:tokens,controlled:[a,b],get:id=>tokens.find(t=>t.id===id)}};
 await import('../scripts/main.mjs');runHook('init');runHook('ready');const api=moduleRecord.api;await game.settings.set('cpr-horde-controller','pointTolerance',0);
+// Dotychczasowe scenariusze testują pełny zestaw odblokowanych mechanik.
+await game.settings.set('cpr-horde-controller','developmentStats',{strategy:4,technology:5,adaptation:3,behaviorism:0});
 test('marks selected NPCs; creates plan, applies it, undoes it, rejects stale plan',async()=>{
   assert.ok(api);await api.mark('horde');assert.equal(a.document.getFlag('cpr-horde-controller','role'),'horde');
   game.user.targets.add(p);const planned=api.plan(3);assert.equal(planned.length,2);assert.equal(a.document.x,100);
@@ -572,21 +574,21 @@ test('two automatically discovered game scenes share alarm only, leaving local o
 });
 
 
-test('GM development presets restrict automatic behavior while retaining manual profiles and narrative memory',async()=>{
+test('GM development domains restrict automatic behavior while retaining manual profiles and narrative memory',async()=>{
  const stealth=tokens.find(t=>t.id==='stealth');stealth.document.hidden=false;stealth.document.x=600;stealth.document.y=100;
  for(const t of tokens.filter(t=>t!==a&&t!==stealth)){t.document.x=1100;t.document.y=1100;if(t.document.getFlag('cpr-horde-controller','role')==='horde')t.document.hidden=true;}
  a.document.x=100;a.document.y=100;a.document.sight.enabled=true;a.document.sight.range=null;game.users=[{isGM:false,character:{id:'stealth'}}];game.user.targets.clear();
  await api.setAlertGroup(false);await api.resetMemory();await api.setAlertOverride(null);await api.reportAggression(true);
  await game.settings.set('cpr-horde-controller','alarmResponse','cover');
  const saved=JSON.stringify(scene.getFlag('cpr-horde-controller','memory'));
- await api.setDevelopment(1);assert.ok(api.plan(2,true).length&&api.plan(2,true).every(p=>p.mode==='rush'));
+ await api.setDevelopmentStat('adaptation',0);assert.ok(api.plan(2,true).length&&api.plan(2,true).every(p=>p.mode==='rush'));
  assert.equal(JSON.stringify(scene.getFlag('cpr-horde-controller','memory')),saved);
  await api.setProfile('cover');assert.ok(api.plan(2,true).every(p=>p.mode==='cover'));
- await api.setProfile('auto');await api.setDevelopment(2);assert.ok(api.plan(2,true).every(p=>p.mode==='cover'));
+ await api.setProfile('auto');await api.setDevelopmentStat('adaptation',1);assert.ok(api.plan(2,true).every(p=>p.mode==='cover'));
  stealth.document.hidden=true;await api.observe();
  assert.deepEqual(api.plan(2,true),[]);
- await api.setDevelopment(3);assert.ok(api.plan(2,true).some(p=>p.mode==='search'));
- await api.setDevelopment(4);
+ await api.setDevelopmentStat('adaptation',2);assert.ok(api.plan(2,true).some(p=>p.mode==='search'));
+ await api.setDevelopmentStat('adaptation',3);
 });
 
 
@@ -595,12 +597,12 @@ test('separate development tab and independent domains preserve memory and only 
  await api.setProfile('auto');await api.resetMemory();await api.reportAggression(true);await game.settings.set('cpr-horde-controller','alarmResponse','cover');
  const saved=JSON.stringify(scene.getFlag('cpr-horde-controller','memory'));
  await api.setPanelView('development');assert.equal(game.settings.get('cpr-horde-controller','panelView'),'development');
- await api.setDevelopmentMode('domains');assert.equal(game.settings.get('cpr-horde-controller','developmentStats').technology,5);
+ await api.setDevelopmentStat('strategy',0);await api.setDevelopmentStat('adaptation',0);assert.equal(game.settings.get('cpr-horde-controller','developmentStats').technology,5);
  assert.ok(api.plan(2,true).length&&api.plan(2,true).every(p=>p.mode==='rush'));
  await api.setDevelopmentStat('adaptation',1);
  assert.ok(api.plan(2,true).every(p=>p.mode==='cover'));
  await api.setDevelopmentStat('behaviorism',10);
  assert.ok(api.plan(2,true).every(p=>p.mode==='cover'));
  assert.equal(JSON.stringify(scene.getFlag('cpr-horde-controller','memory')),saved);
- await api.setDevelopment(4);assert.equal(game.settings.get('cpr-horde-controller','developmentMode'),'presets');
+ assert.equal(game.settings.get('cpr-horde-controller','developmentStats').behaviorism,10);
 });

@@ -123,17 +123,17 @@ test('network scene group control is provided in debug and its status in session
 });
 
 
-test('development stage is a separate GM setting and status from the alert meter',()=>{
- const html=panelMarkup({debug:true});assert.match(html,/data-development-status/);assert.match(html,/data-development/);
- assert.match(html,/Instynkt/);assert.match(html,/Adaptacja/);assert.match(html,/Analiza/);assert.match(html,/Strategia/);
+test('development domains have a separate status from the alert meter',()=>{
+ const html=panelMarkup({debug:true});assert.match(html,/data-development-status/);
+ assert.match(html,/Adaptacja/);assert.match(html,/Strategia/);assert.doesNotMatch(html,/Dotychczasowe etapy/);
 });
 
 
-test('separate development tab contains independent editable domain values and compatible preset model',()=>{
+test('separate development tab contains only independent editable domain values',()=>{
  const html=panelMarkup();
  assert.match(html,/data-action="view-development"/);
  for(const key of ['strategy','technology','adaptation','behaviorism'])assert.match(html,new RegExp('data-domain="'+key+'"'));
  assert.match(html,/data-domain="technology"[^>]+value="5"/);
  assert.match(html,/data-domain="behaviorism"[^>]+value="0"/);
- assert.match(html,/data-action="development-domains"/);
+ assert.doesNotMatch(html,/data-action="development-domains"|data-action="development-presets"|Dotychczasowe etapy/);
 });

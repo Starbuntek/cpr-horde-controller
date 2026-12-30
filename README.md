@@ -235,3 +235,7 @@ W trybie automatycznym wcześniejsze etapy nie wykorzystują jeszcze późniejsz
 Zakładka **Rozwój** pozwala przechowywać cztery wartości od 0 do 10: **Strategia 0**, **Wiedza technologiczna 5**, **Adaptacja 0**, **Behawiorystyka 0**. Dotychczasowe cztery etapy pozostają aktywnym modelem domyślnym, więc istniejące testy scen nie zmienią się po aktualizacji. Kliknij **Użyj dziedzin**, żeby wykorzystać niezależne statystyki. Zmiany zapisują się w ustawieniach świata, nie zmieniają pamięci, relacji ani aktualnego położenia NPC; profile ręczne MG pozostają dostępne.
 
 Początkowe progi gry: Strategia 1–4 stopniowo udostępnia koordynację, patrole/dywersję, ważne punkty i analizę. Technologia 2 udostępnia kamery, 5 wspólną sieć. Adaptacja 1 udostępnia osłony, 2 wycofanie i lokalne poszukiwania, 3 kampanijną szarżę. Behawiorystyka to wyłącznie fabularny pomiar rozumienia ludzi, nie zmienia automatycznie walki, wrogości ani zachowania drużyny.
+
+### Jedyny model rozwoju: dziedziny (0.3.23)
+
+Usunięto przełącznik i dotychczasowe liniowe etapy z zakładki Rozwój. Cztery niezależne dziedziny są jedynym aktywnym modelem; zachowują zapisane wartości i nie wymagają dodatkowej aktywacji. Ręczne profile MG, rzeczywiste wykrycia i pamięć scen pozostają niezależne. Wcześniejsze wersje opisywano powyżej wyłącznie jako historię zmian.
