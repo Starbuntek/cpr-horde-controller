@@ -623,3 +623,16 @@ test('Strategy zero allows a routine patrol and one basic fictional event check'
  const tasks=await api.stepAres(2,true);
  assert.ok(tasks.some(p=>p.noise));assert.ok(tasks.some(p=>p.mode==='patrol'));
 });
+
+test('GM journals a session without changing domain levels or scene memory',async()=>{
+  const stats=JSON.stringify(game.settings.get('cpr-horde-controller','developmentStats'));
+  const memory=JSON.stringify(scene.getFlag('cpr-horde-controller','memory'));
+  await api.addExperience('Sesja 3','adaptation','Obserwacja fabularna.');
+  const entry=game.settings.get('cpr-horde-controller','developmentJournal').entries[0];
+  assert.equal(entry.session,'Sesja 3');assert.equal(entry.domain,'adaptation');assert.equal(JSON.stringify(entry.stats),stats);
+  assert.equal(JSON.stringify(game.settings.get('cpr-horde-controller','developmentStats')),stats);
+  assert.equal(JSON.stringify(scene.getFlag('cpr-horde-controller','memory')),memory);
+  await assert.rejects(api.addExperience('','adaptation','note'));await assert.rejects(api.addExperience('Sesja 3','invalid','note'));
+  game.user.isGM=false;try{await assert.rejects(api.addExperience('Sesja 3','adaptation','note'),/Tylko MG/);}finally{game.user.isGM=true;}
+  assert.equal(game.settings.get('cpr-horde-controller','developmentJournal').entries.length,1);
+});

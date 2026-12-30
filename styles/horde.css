@@ -144,3 +144,12 @@
 .cpr-horde .hc-domain.technology { border-top-color:#e5ca66; }
 .cpr-horde .hc-domain.adaptation { border-top-color:#65c99a; }
 .cpr-horde .hc-domain.behaviorism { border-top-color:#c49be3; }
+
+.cpr-horde .hc-experience { margin-top:12px; padding-top:10px; border-top:1px solid var(--hc-line); display:grid; gap:7px; }
+.cpr-horde .hc-experience h4 { margin:0; color:#e4edf3; font-size:14px; }
+.cpr-horde .hc-experience label { display:grid; gap:3px; font-size:12px; color:#e4edf3; }
+.cpr-horde .hc-experience textarea { min-height:72px; resize:vertical; width:100%; }
+.cpr-horde .hc-experience-list { display:grid; gap:6px; max-height:260px; overflow:auto; }
+.cpr-horde .hc-experience-entry { border:1px solid var(--hc-line); border-radius:6px; padding:8px; background:#1b252d; display:grid; gap:4px; overflow-wrap:anywhere; }
+.cpr-horde .hc-experience-entry p { white-space:pre-wrap; margin:0; }
+.cpr-horde .hc-experience-entry small { color:var(--hc-muted); font-size:11px; }

@@ -243,3 +243,6 @@ Usunięto przełącznik i dotychczasowe liniowe etapy z zakładki Rozwój. Czter
 ### Podstawy Strategii dostępne od zera (0.3.24)
 
 Fikcyjny Ares od początku potrafi obliczać drogę, utrzymywać podstawową koordynację tokenów, patrolować stałe trasy oraz wyznaczać jedną jednostkę do sprawdzenia zdarzenia. Strategia 1 pozwala stosować w automatycznym profilu zmienne priorytety patroli (jeśli włączone przez MG), Strategia 2 wybiera dostępnego NPC według MOVE zamiast najkrótszej drogi, Strategia 3 zachowuje obsadę punktów 5 przed dywersją i uruchamia ochronę oznaczonych miejsc, a Strategia 4 dodaje analizę ryzyka i pomieszczeń. Progi dotyczą wyłącznie automatycznych zachowań tokenów gry, a ręczne profile pozostają dostępne. Adaptacja i Technologia nadal regulują własne możliwości.
+
+### 0.3.25 – Dziennik doświadczeń
+W zakładce Rozwój MG może zapisać nazwę sesji, dziedzinę i notatkę. Dziennik pozostaje w ustawieniach świata i pokazuje zapisany stan czterech dziedzin przy każdym wpisie. MG ręcznie zmienia poziomy w istniejących polach 0–10; notatki nie zmieniają reguł gry, zachowania NPC ani alarmu.

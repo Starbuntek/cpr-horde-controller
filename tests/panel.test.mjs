@@ -137,3 +137,12 @@ test('separate development tab contains only independent editable domain values'
  assert.match(html,/data-domain="behaviorism"[^>]+value="0"/);
  assert.doesNotMatch(html,/data-action="development-domains"|data-action="development-presets"|Dotychczasowe etapy/);
 });
+
+test('experience journal controls and escaped note; newest entries appear first',async()=>{
+  const {experienceMarkup}=await import('../scripts/panel.mjs');
+  const {appendExperience}=await import('../scripts/development.mjs');
+  const markup=panelMarkup();assert.match(markup,/data-experience-session/);assert.match(markup,/data-experience-domain/);assert.match(markup,/data-experience-note/);assert.match(markup,/data-action="experience-save"/);
+  let journal=appendExperience({entries:[]},{session:'Session One',domain:'adaptation',note:'<script>unsafe</script>'},{adaptation:2});
+  journal=appendExperience(journal,{session:'Session Two',domain:'behaviorism',note:'Narrative note'},{behaviorism:1});
+  const html=experienceMarkup(journal);assert.ok(html.indexOf('Session Two')<html.indexOf('Session One'));assert.match(html,/&lt;script&gt;/);assert.doesNotMatch(html,/<script>/);assert.match(html,/A 2/);
+});

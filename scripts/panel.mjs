@@ -1,4 +1,5 @@
 /* Warstwa prezentacji. Nie steruje tokenami ani nie zmienia mechaniki gry. */
+import { domainNames, normalizeDomains } from './development.mjs';
 export const escape = text => String(text ?? '').replace(/[&<>"']/g,
   c => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[c]));
 const button=(action,label,icon,cls='')=>`<button type="button" class="${cls}" data-action="${action}"><i class="fas fa-${icon}" aria-hidden="true"></i> ${label}</button>`;
@@ -6,7 +7,7 @@ const help=(s)=>`<p class="hc-help">${s}</p>`;
 export function panelMarkup({hasMembers=false,debug=false}={}) {
   const view=debug?'debug':'session';
   return `<section class="cpr-horde" data-view="${view}">
-    <header class="hc-header"><div><span class="hc-eyebrow">NARZĘDZIA MISTRZA GRY</span><h2>Sterowanie grupą NPC</h2><p>Planowanie ruchu na aktualnej scenie</p></div><span class="hc-version">v0.3.24 · CPR</span></header>
+    <header class="hc-header"><div><span class="hc-eyebrow">NARZĘDZIA MISTRZA GRY</span><h2>Sterowanie grupą NPC</h2><p>Planowanie ruchu na aktualnej scenie</p></div><span class="hc-version">v0.3.25 · CPR</span></header>
     <nav class="hc-view-switch" aria-label="Widok panelu">
       <button type="button" data-action="view-session" aria-pressed="${!debug}"><i class="fas fa-dice" aria-hidden="true"></i> Sesja</button>
       <button type="button" data-action="view-debug" aria-pressed="${debug}"><i class="fas fa-bug" aria-hidden="true"></i> Debug / konfiguracja</button>
@@ -21,6 +22,15 @@ export function panelMarkup({hasMembers=false,debug=false}={}) {
           <article class="hc-domain technology"><label>Wiedza technologiczna <input data-domain="technology" type="number" min="0" max="10" value="5"></label><p>2: lokalne kamery, 5: wspólny alarm scen.</p></article>
           <article class="hc-domain adaptation"><label>Adaptacja <input data-domain="adaptation" type="number" min="0" max="10" value="0"></label><p>1: osłony, 2: wycofanie i poszukiwanie ostatniej pozycji, 3: kampanijna szarża.</p></article>
           <article class="hc-domain behaviorism"><label>Behawiorystyka <input data-domain="behaviorism" type="number" min="0" max="10" value="0"></label><p>Zrozumienie ludzi i ich zachowań. Wartość fabularna MG, bez automatycznych modyfikatorów walki.</p></article>
+        </div>
+        <div class="hc-experience">
+          <h4>Dziennik doświadczeń</h4>
+          <p class="hc-help">Notuj wydarzenia z sesji i przyznawaj punkty ręcznie w czterech polach powyżej. Wpis zachowuje stan rozwoju z chwili zapisu.</p>
+          <label>Sesja<input type="text" data-experience-session maxlength="80" placeholder="np. Sesja 3 – Watson"></label>
+          <label>Dziedzina<select data-experience-domain>${Object.entries(domainNames).map(([key,name])=>`<option value="${key}" ${key==='adaptation'?'selected':''}>${name}</option>`).join('')}</select></label>
+          <label>Doświadczenie<textarea rows="3" maxlength="1500" data-experience-note placeholder="Co Ares zrozumiał lub zaobserwował?"></textarea></label>
+          ${button('experience-save','Zapisz wpis','book','hc-primary')}
+          <div class="hc-experience-list" data-development-journal aria-live="polite"></div>
         </div>
       </div>
     </section>
@@ -110,7 +120,7 @@ export function panelMarkup({hasMembers=false,debug=false}={}) {
 
 export function patrolEditorMarkup(){
   return `<section class="cpr-horde hc-patrol-editor">
-    <header class="hc-header"><div><span class="hc-eyebrow">TILE CONTROLS</span><h2>Edytor patroli Aresa</h2><p>Waga 0: punkt poszukiwania. Wagi 1–5: patrol.</p></div><span class="hc-version">v0.3.24 · CPR</span></header>
+    <header class="hc-header"><div><span class="hc-eyebrow">TILE CONTROLS</span><h2>Edytor patroli Aresa</h2><p>Waga 0: punkt poszukiwania. Wagi 1–5: patrol.</p></div><span class="hc-version">v0.3.25 · CPR</span></header>
     <div class="hc-section"><h3>Punkty patrolowe</h3><div class="hc-section-body">
       <div class="hc-fields"><label>Trasa<input data-patrol-name list="hc-patrol-route-options" type="text" maxlength="40" value="Patrol A"><datalist id="hc-patrol-route-options" data-patrol-options></datalist></label><label>Waga (0–5; 0 = szukanie)<input type="number" data-patrol-weight min="0" max="5" value="3"></label><label>Nr istniejącego Tile (0 = następny)<input type="number" data-patrol-order min="0" max="9999" value="0"></label><label>Losowe pole wokół punktu (0–2)<input type="number" data-point-tolerance min="0" max="2" value="1"></label><label>Strategia<select data-patrol-strategy><option value="ordered">Stała kolejność</option><option value="adaptive">Zmienne priorytety</option></select></label></div>
       <div class="hc-action-grid">${button('patrol-create','Umieść punkty patrolu','map-marker-alt','hc-primary')}${button('search-create','Umieść punkty poszukiwań','search','hc-primary')}${button('patrol-point','Oznacz istniejący Tile','map-pin')}${button('patrol-weight','Zmień wagę','sliders-h')}${button('patrol-unpoint','Usuń oznaczenie Tile','eraser')}</div>
@@ -193,5 +203,14 @@ export function patrolMarkup(routes,members){
   return [...routes].map(([name,points])=>{
     const assigned=members.filter(t=>t.route===name);
     return `<article class="hc-risk-row"><strong>${escape(name)}</strong><span class="hc-pill neutral">${points.length} pkt · ${assigned.length} NPC</span><div class="hc-help">Kolejność: ${points.map(p=>escape(p.order)+' (w'+escape(p.weight)+')').join(' → ')} · ${assigned.map(t=>escape(t.name)).join(', ')||'Nieprzypisane'}</div></article>`;
+  }).join('');
+}
+
+export function experienceMarkup(journal){
+  const entries=Array.isArray(journal?.entries)?journal.entries:[];
+  if(!entries.length)return help('Brak wpisów. Dodaj pierwsze doświadczenie po sesji.');
+  return entries.slice().reverse().map(e=>{
+    const stats=normalizeDomains(e.stats);
+    return `<article class="hc-experience-entry"><strong>${escape(e.session)}</strong><small>${escape(domainNames[e.domain]??'Inne')} · ${escape(String(e.at??'').slice(0,10))}</small><p>${escape(e.note)}</p><small>S ${stats.strategy} | T ${stats.technology} | A ${stats.adaptation} | B ${stats.behaviorism}</small></article>`;
   }).join('');
 }

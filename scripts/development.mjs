@@ -41,3 +41,15 @@ export function domainCapabilities(raw){
     cameras:t>=2,network:t>=5
   };
 }
+
+/** Dziennik kampanii: wyłącznie notatki MG, bez automatycznych zmian statystyk. */
+export const domainNames=Object.freeze({strategy:'Strategia',technology:'Wiedza technologiczna',adaptation:'Adaptacja',behaviorism:'Behawiorystyka'});
+export function appendExperience(journal,{session,domain,note},stats,now=new Date()){
+  if(!Object.hasOwn(domainNames,domain))throw new Error('Wybierz dziedzinę rozwoju.');
+  const title=String(session??'').trim(),text=String(note??'').trim();
+  if(!title||title.length>80)throw new Error('Podaj nazwę sesji (1–80 znaków).');
+  if(!text||text.length>1500)throw new Error('Podaj notatkę (1–1500 znaków).');
+  const previous=Array.isArray(journal?.entries)?journal.entries:[];
+  if(previous.length>=500)throw new Error('Dziennik ma 500 wpisów. Zachowaj historię przed dalszym rozszerzeniem.');
+  return {entries:[...previous,{session:title,domain,note:text,at:now.toISOString(),stats:normalizeDomains(stats)}]};
+}
