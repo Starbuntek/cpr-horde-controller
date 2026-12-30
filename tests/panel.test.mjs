@@ -148,3 +148,16 @@ test('experience journal controls and escaped note; newest entries appear first'
 });
 
 test('debug panel exposes a local diagnostic report download',()=>{assert.match(panelMarkup({debug:true}),/data-action="export-decision-report"/);});
+
+test('domain progress reflects actual game capabilities and highlights next known threshold',async()=>{
+ const {domainProgressMarkup}=await import('../scripts/panel.mjs');
+ const {domainProgress}=await import('../scripts/development.mjs');
+ const initial=domainProgress({strategy:0,technology:5,adaptation:0,behaviorism:0});
+ assert.equal(initial.strategy.features.filter(f=>f.unlocked).length,1);assert.equal(initial.strategy.next,1);
+ assert.equal(initial.technology.features.filter(f=>f.unlocked).length,2);assert.equal(initial.technology.next,null);
+ assert.equal(initial.adaptation.next,1);assert.equal(initial.behaviorism.narrative,true);
+ const advanced=domainProgress({strategy:4,technology:2,adaptation:2,behaviorism:10});
+ assert.equal(advanced.strategy.next,null);assert.equal(advanced.technology.next,5);assert.equal(advanced.adaptation.next,3);assert.equal(advanced.behaviorism.features.length,0);
+ const html=domainProgressMarkup('adaptation',{adaptation:2});assert.match(html,/aria-valuenow="2"/);assert.match(html,/class="unlocked"/);assert.match(html,/class="locked"/);
+ assert.match(panelMarkup(),/data-domain-progress="strategy"/);
+});

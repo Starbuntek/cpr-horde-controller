@@ -8,7 +8,7 @@ import { decisionReport as buildDecisionReport } from './diagnostics.mjs';
 import { limitBehavior, defaultDomains, normalizeDomains, domainCapabilities, appendExperience } from './development.mjs';
 import { emptyMemory, observeMemory, memoryView, forgetLastPositions, setHostility, checkMemory, updateRoomMemory, updateInspectionMemory, cameraSweep, nextCamera, aresBehavior, alertLevel, setNoise, mergedAlertLevel, localBroadcastLevel, networkBehavior } from './memory.mjs';
 import { collectRoutes, routeName, patrolWeight, regularRoutes, planPatrol, planAdaptivePatrol, advancePatrolHistory, autoAssignRoutes, planGuards, protectedPatrolIds } from './patrol.mjs';
-import { escape, panelMarkup, experienceMarkup, patrolEditorMarkup, alertMeterMarkup, metricsMarkup, detectedMarkup, tokenLabels, stateMarkup, visibilityMarkup, membersMarkup, planMarkup, riskMarkup, memoryMarkup, patrolMarkup } from './panel.mjs';
+import { escape, panelMarkup, experienceMarkup, domainProgressMarkup, patrolEditorMarkup, alertMeterMarkup, metricsMarkup, detectedMarkup, tokenLabels, stateMarkup, visibilityMarkup, membersMarkup, planMarkup, riskMarkup, memoryMarkup, patrolMarkup } from './panel.mjs';
 
 // Identyfikator modułu jest również przestrzenią nazw dla flag i ustawień Foundry.
 const ID = 'cpr-horde-controller';
@@ -872,7 +872,10 @@ function refresh() {
 
   const stats=developmentStats();
   for(const [key,value] of Object.entries(stats))root.find('[data-domain="'+key+'"]').val(value);
-  if(panelView()==='development')root.find('[data-development-journal]').html(experienceMarkup(game.settings.get(ID,'developmentJournal')));
+  if(panelView()==='development'){
+    root.find('[data-development-journal]').html(experienceMarkup(game.settings.get(ID,'developmentJournal')));
+    for(const key of Object.keys(stats))root.find('[data-domain-progress="'+key+'"]').html(domainProgressMarkup(key,stats));
+  }
   root.find('[data-development-status]').text('Rozwój · S '+stats.strategy+' | T '+stats.technology+' | A '+stats.adaptation+' | B '+stats.behaviorism);
   const level=memoryEnabled()&&visionEnabled()&&state.enabled&&!state.errors.length?mergedAlertLevel(view,override,network):0;
   const memoryLabel=['Brak danych','Spokój','Podejrzenie','Poszukiwanie','Eliminacja'][level];

@@ -59,3 +59,31 @@ export function appendExperience(journal,{session,domain,note},stats,now=new Dat
   if(previous.length>=500)throw new Error('Dziennik ma 500 wpisów. Zachowaj historię przed dalszym rozszerzeniem.');
   return {entries:[...previous,{session:title,domain,note:text,at:now.toISOString(),stats:normalizeDomains(stats)}]};
 }
+
+/** Prezentacja uzgodnionych progów RPG. Nie zmienia reguł ani poziomów. */
+const domainFeatures={
+  strategy:[
+    {level:0,label:'Podstawowy patrol, koordynacja, dywersja',keys:['formation','patrol','noise']},
+    {level:1,label:'Zmienne priorytety punktów',keys:['adaptivePatrol']},
+    {level:2,label:'Wybór NPC wg MOVE przy dywersji',keys:['fastResponse']},
+    {level:3,label:'Ważne punkty i przydziały',keys:['guards']},
+    {level:4,label:'Analiza pomieszczeń i ocen',keys:['analysis']}
+  ],
+  technology:[
+    {level:2,label:'Lokalne kamery na mapie',keys:['cameras']},
+    {level:5,label:'Wspólny stan alarmu scen',keys:['network']}
+  ],
+  adaptation:[
+    {level:1,label:'Osłony w grze',keys:['cover']},
+    {level:2,label:'Wycofanie i ostatnia znana pozycja',keys:['retreat','search']},
+    {level:3,label:'Kampanijna szarża',keys:['charge']}
+  ],
+  behaviorism:[]
+};
+export function domainProgress(raw){
+  const caps=domainCapabilities(raw);
+  return Object.fromEntries(Object.keys(domainNames).map(key=>{
+    const level=caps.stats[key],features=domainFeatures[key].map(f=>({level:f.level,label:f.label,unlocked:f.keys.every(k=>caps[k])}));
+    return [key,{level,features,next:features.find(f=>!f.unlocked)?.level??null,narrative:key==='behaviorism'}];
+  }));
+}

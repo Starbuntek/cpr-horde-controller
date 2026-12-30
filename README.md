@@ -264,3 +264,6 @@ Jeśli Ares nie odblokował jeszcze poszukiwania (Adaptacja 0–1) i utracił ko
 
 ### 0.3.31 – Raport decyzji Aresa
 Debug / konfiguracja → Pamięć i alarm → Pobierz raport JSON. Jest to lokalny odczyt stanu gry, bez ruchu, zmiany pamięci i kroku obserwacji. Raport obejmuje dziedziny rozwoju, profil i powód decyzji, alarm, widoczność, liczby zapamiętanych kontaktów, dywersję, przypisania tras i zadania NPC. Nie eksportuje nazw postaci, kart aktorów, identyfikatorów kont ani współrzędnych mapy; przed wysłaniem można go przejrzeć. Makro MG może również wywołać `game.modules.get('cpr-horde-controller').api.decisionReport()`.
+
+### 0.3.32 – Podgląd progów rozwoju
+Każda z czterech dziedzin pokazuje pasek 0–10. Uzgodnione zdolności RPG są oznaczone jako odblokowane lub oczekujące, a najbliższy próg wskazany pod listą. Panel korzysta z bieżących możliwości zapisanych w systemie rozwoju. Nie dodano nowych progów ani zmian zachowania; Behawiorystyka pozostaje fabularna.

@@ -1,13 +1,25 @@
 /* Warstwa prezentacji. Nie steruje tokenami ani nie zmienia mechaniki gry. */
-import { domainNames, normalizeDomains } from './development.mjs';
+import { domainNames, normalizeDomains, defaultDomains, domainProgress } from './development.mjs';
 export const escape = text => String(text ?? '').replace(/[&<>"']/g,
   c => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[c]));
 const button=(action,label,icon,cls='')=>`<button type="button" class="${cls}" data-action="${action}"><i class="fas fa-${icon}" aria-hidden="true"></i> ${label}</button>`;
 const help=(s)=>`<p class="hc-help">${s}</p>`;
+export function domainProgressMarkup(key,stats=defaultDomains()){
+  const entry=domainProgress(stats)[key];if(!entry)return '';
+  const bar=`<div class="hc-domain-meter" role="progressbar" aria-valuemin="0" aria-valuemax="10" aria-valuenow="${entry.level}" aria-label="${escape(domainNames[key])}">${Array.from({length:10},(_,i)=>`<span class="${i<entry.level?'filled':''}"></span>`).join('')}</div>`;
+  if(entry.narrative)return bar+help('Zrozumienie ludzi: dziedzina fabularna MG. Nie zmienia automatycznie walki ani nastawienia.');
+  const rows=entry.features.map(f=>`<li class="${f.unlocked?'unlocked':'locked'}"><span class="hc-feature-mark" aria-hidden="true">${f.unlocked?'✓':'○'}</span><small>${f.level}</small><span>${escape(f.label)}</span></li>`).join('');
+  return bar+`<ul class="hc-domain-features" aria-label="Progi rozwoju">${rows}</ul>`+help(entry.next!==null?'Następny próg: '+entry.next:'Wszystkie obecnie zdefiniowane progi dostępne.');
+}
+function domainCardMarkup(key){
+  const defaults=defaultDomains();
+  return `<article class="hc-domain ${key}"><label>${escape(domainNames[key])}<input data-domain="${key}" type="number" min="0" max="10" value="${defaults[key]}"></label><div data-domain-progress="${key}">${domainProgressMarkup(key,defaults)}</div></article>`;
+}
+
 export function panelMarkup({hasMembers=false,debug=false}={}) {
   const view=debug?'debug':'session';
   return `<section class="cpr-horde" data-view="${view}">
-    <header class="hc-header"><div><span class="hc-eyebrow">NARZĘDZIA MISTRZA GRY</span><h2>Sterowanie grupą NPC</h2><p>Planowanie ruchu na aktualnej scenie</p></div><span class="hc-version">v0.3.31 · CPR</span></header>
+    <header class="hc-header"><div><span class="hc-eyebrow">NARZĘDZIA MISTRZA GRY</span><h2>Sterowanie grupą NPC</h2><p>Planowanie ruchu na aktualnej scenie</p></div><span class="hc-version">v0.3.32 · CPR</span></header>
     <nav class="hc-view-switch" aria-label="Widok panelu">
       <button type="button" data-action="view-session" aria-pressed="${!debug}"><i class="fas fa-dice" aria-hidden="true"></i> Sesja</button>
       <button type="button" data-action="view-debug" aria-pressed="${debug}"><i class="fas fa-bug" aria-hidden="true"></i> Debug / konfiguracja</button>
@@ -18,10 +30,7 @@ export function panelMarkup({hasMembers=false,debug=false}={}) {
       <div class="hc-section-body">
         <p class="hc-help">Cztery niezależne dziedziny kampanii. Wartości zapisują się po zmianie.</p>
         <div class="hc-domain-grid">
-          <article class="hc-domain strategy"><label>Strategia <input data-domain="strategy" type="number" min="0" max="10" value="0"></label><p>0: podstawowy patrol, koordynacja i dywersja. 1: zmienne priorytety, 2: wybór wg MOVE, 3: ważne punkty, 4: analiza.</p></article>
-          <article class="hc-domain technology"><label>Wiedza technologiczna <input data-domain="technology" type="number" min="0" max="10" value="5"></label><p>2: lokalne kamery, 5: wspólny alarm scen.</p></article>
-          <article class="hc-domain adaptation"><label>Adaptacja <input data-domain="adaptation" type="number" min="0" max="10" value="0"></label><p>1: osłony, 2: wycofanie i poszukiwanie ostatniej pozycji, 3: kampanijna szarża.</p></article>
-          <article class="hc-domain behaviorism"><label>Behawiorystyka <input data-domain="behaviorism" type="number" min="0" max="10" value="0"></label><p>Zrozumienie ludzi i ich zachowań. Wartość fabularna MG, bez automatycznych modyfikatorów walki.</p></article>
+          ${Object.keys(domainNames).map(domainCardMarkup).join('')}
         </div>
         <div class="hc-experience">
           <h4>Dziennik doświadczeń</h4>
@@ -121,7 +130,7 @@ export function panelMarkup({hasMembers=false,debug=false}={}) {
 
 export function patrolEditorMarkup(){
   return `<section class="cpr-horde hc-patrol-editor">
-    <header class="hc-header"><div><span class="hc-eyebrow">TILE CONTROLS</span><h2>Edytor patroli Aresa</h2><p>Waga 0: punkt poszukiwania. Wagi 1–5: patrol.</p></div><span class="hc-version">v0.3.31 · CPR</span></header>
+    <header class="hc-header"><div><span class="hc-eyebrow">TILE CONTROLS</span><h2>Edytor patroli Aresa</h2><p>Waga 0: punkt poszukiwania. Wagi 1–5: patrol.</p></div><span class="hc-version">v0.3.32 · CPR</span></header>
     <div class="hc-section"><h3>Punkty patrolowe</h3><div class="hc-section-body">
       <div class="hc-fields"><label>Trasa<input data-patrol-name list="hc-patrol-route-options" type="text" maxlength="40" value="Patrol A"><datalist id="hc-patrol-route-options" data-patrol-options></datalist></label><label>Waga (0–5; 0 = szukanie)<input type="number" data-patrol-weight min="0" max="5" value="3"></label><label>Nr istniejącego Tile (0 = następny)<input type="number" data-patrol-order min="0" max="9999" value="0"></label><label>Losowe pole wokół punktu (0–2)<input type="number" data-point-tolerance min="0" max="2" value="1"></label><label>Strategia<select data-patrol-strategy><option value="ordered">Stała kolejność</option><option value="adaptive">Zmienne priorytety</option></select></label></div>
       <div class="hc-action-grid">${button('patrol-create','Umieść punkty patrolu','map-marker-alt','hc-primary')}${button('search-create','Umieść punkty poszukiwań','search','hc-primary')}${button('patrol-point','Oznacz istniejący Tile','map-pin')}${button('patrol-weight','Zmień wagę','sliders-h')}${button('patrol-unpoint','Usuń oznaczenie Tile','eraser')}</div>

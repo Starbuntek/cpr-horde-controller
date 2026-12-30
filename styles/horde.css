@@ -220,3 +220,14 @@
 .cpr-horde .hc-experience-entry strong { color:#cce9f0; }
 .cpr-horde .hc-experience-list { padding:2px; scrollbar-color:#47616c #101b20; }
 .cpr-horde-dialog .window-content { scrollbar-color:#45606c #101b20; }
+
+.cpr-horde .hc-domain-meter { display:grid; grid-template-columns:repeat(10,minmax(0,1fr)); gap:3px; margin:9px 0; }
+.cpr-horde .hc-domain-meter span { height:6px; border-radius:2px; background:#34434c; }
+.cpr-horde .hc-domain-meter .filled { background:var(--domain); }
+.cpr-horde .hc-domain-features { list-style:none; padding:0; margin:0; display:grid; gap:4px; font-size:11px; }
+.cpr-horde .hc-domain-features li { display:grid; grid-template-columns:1em 1.4em minmax(0,1fr); align-items:start; gap:3px; line-height:1.35; }
+.cpr-horde .hc-domain-features li.unlocked { color:var(--hc-text); }
+.cpr-horde .hc-domain-features li.locked { color:var(--hc-muted); }
+.cpr-horde .hc-domain-features .unlocked .hc-feature-mark { color:var(--domain); font-weight:700; }
+.cpr-horde .hc-domain-features .locked .hc-feature-mark { color:#91a7af; }
+.cpr-horde .hc-domain-features small { color:var(--hc-muted); font-variant-numeric:tabular-nums; }
