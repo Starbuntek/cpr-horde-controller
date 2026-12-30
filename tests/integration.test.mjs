@@ -588,3 +588,19 @@ test('GM development presets restrict automatic behavior while retaining manual 
  await api.setDevelopment(3);assert.ok(api.plan(2,true).some(p=>p.mode==='search'));
  await api.setDevelopment(4);
 });
+
+
+test('separate development tab and independent domains preserve memory and only change available game behavior',async()=>{
+ const stealth=tokens.find(t=>t.id==='stealth');stealth.document.hidden=false;stealth.document.x=600;stealth.document.y=100;
+ await api.setProfile('auto');await api.resetMemory();await api.reportAggression(true);await game.settings.set('cpr-horde-controller','alarmResponse','cover');
+ const saved=JSON.stringify(scene.getFlag('cpr-horde-controller','memory'));
+ await api.setPanelView('development');assert.equal(game.settings.get('cpr-horde-controller','panelView'),'development');
+ await api.setDevelopmentMode('domains');assert.equal(game.settings.get('cpr-horde-controller','developmentStats').technology,5);
+ assert.ok(api.plan(2,true).length&&api.plan(2,true).every(p=>p.mode==='rush'));
+ await api.setDevelopmentStat('adaptation',1);
+ assert.ok(api.plan(2,true).every(p=>p.mode==='cover'));
+ await api.setDevelopmentStat('behaviorism',10);
+ assert.ok(api.plan(2,true).every(p=>p.mode==='cover'));
+ assert.equal(JSON.stringify(scene.getFlag('cpr-horde-controller','memory')),saved);
+ await api.setDevelopment(4);assert.equal(game.settings.get('cpr-horde-controller','developmentMode'),'presets');
+});

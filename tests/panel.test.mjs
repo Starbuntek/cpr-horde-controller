@@ -127,3 +127,13 @@ test('development stage is a separate GM setting and status from the alert meter
  const html=panelMarkup({debug:true});assert.match(html,/data-development-status/);assert.match(html,/data-development/);
  assert.match(html,/Instynkt/);assert.match(html,/Adaptacja/);assert.match(html,/Analiza/);assert.match(html,/Strategia/);
 });
+
+
+test('separate development tab contains independent editable domain values and compatible preset model',()=>{
+ const html=panelMarkup();
+ assert.match(html,/data-action="view-development"/);
+ for(const key of ['strategy','technology','adaptation','behaviorism'])assert.match(html,new RegExp('data-domain="'+key+'"'));
+ assert.match(html,/data-domain="technology"[^>]+value="5"/);
+ assert.match(html,/data-domain="behaviorism"[^>]+value="0"/);
+ assert.match(html,/data-action="development-domains"/);
+});

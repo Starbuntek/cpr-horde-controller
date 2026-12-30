@@ -229,3 +229,9 @@ W Debug → Zaawansowane ustawienia wybierz etap rozwoju fikcyjnego Aresa, nieza
 4. **Strategia:** pełny zestaw, w tym wspólny alarm scen.
 
 W trybie automatycznym wcześniejsze etapy nie wykorzystują jeszcze późniejszych zachowań. Obserwacje są nadal zapisywane, lecz wcześniejsze etapy nie uruchamiają na ich podstawie poszukiwań. MG może zawsze wybrać istniejący profil ręczny. API: setDevelopment(1–4).
+
+### Osobna zakładka Rozwój i cztery dziedziny (0.3.22)
+
+Zakładka **Rozwój** pozwala przechowywać cztery wartości od 0 do 10: **Strategia 0**, **Wiedza technologiczna 5**, **Adaptacja 0**, **Behawiorystyka 0**. Dotychczasowe cztery etapy pozostają aktywnym modelem domyślnym, więc istniejące testy scen nie zmienią się po aktualizacji. Kliknij **Użyj dziedzin**, żeby wykorzystać niezależne statystyki. Zmiany zapisują się w ustawieniach świata, nie zmieniają pamięci, relacji ani aktualnego położenia NPC; profile ręczne MG pozostają dostępne.
+
+Początkowe progi gry: Strategia 1–4 stopniowo udostępnia koordynację, patrole/dywersję, ważne punkty i analizę. Technologia 2 udostępnia kamery, 5 wspólną sieć. Adaptacja 1 udostępnia osłony, 2 wycofanie i lokalne poszukiwania, 3 kampanijną szarżę. Behawiorystyka to wyłącznie fabularny pomiar rozumienia ludzi, nie zmienia automatycznie walki, wrogości ani zachowania drużyny.

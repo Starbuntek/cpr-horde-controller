@@ -166,3 +166,19 @@ test('fictional development stages unlock automatic game behavior without changi
  assert.equal(limitBehavior({mode:'noise'},3).mode,'noise');
  assert.equal(limitBehavior({mode:null},1).mode,null);
 });
+
+
+test('independent development domains start at the requested values and affect distinct capabilities',async()=>{
+ const {defaultDomains,domainCapabilities,limitBehavior}=await import('../scripts/development.mjs');
+ assert.deepEqual(defaultDomains(),{strategy:0,technology:5,adaptation:0,behaviorism:0});
+ const initial=domainCapabilities(defaultDomains());
+ assert.equal(initial.cameras,true);assert.equal(initial.network,true);
+ assert.equal(initial.formation,false);assert.equal(initial.cover,false);assert.equal(initial.search,false);
+ const learned=domainCapabilities({strategy:2,technology:0,adaptation:2,behaviorism:0});
+ assert.equal(learned.patrol,true);assert.equal(learned.cover,true);assert.equal(learned.search,true);
+ assert.equal(learned.network,false);assert.equal(learned.guards,false);
+ const social=domainCapabilities({...learned.stats,behaviorism:10});
+ assert.equal(social.patrol,learned.patrol);assert.equal(social.cover,learned.cover);assert.equal(social.search,learned.search);
+ assert.equal(limitBehavior({mode:'cover'},initial).mode,'rush');
+ assert.equal(limitBehavior({mode:'search'},learned).mode,'search');
+});
