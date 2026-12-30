@@ -69,3 +69,16 @@ test('random patrol offsets use only reachable cells within the chosen tolerance
  }
  const exact=planPatrol({...base,tolerance:0,random:()=>.999})[0];assert.deepEqual(exact.end,{x:400,y:400});
 });
+
+test('guard assignments use only marked weight-five game tiles, leave search units and respect MOVE',async()=>{
+ const {planGuards}=await import('../scripts/patrol.mjs');
+ const members=[npc('a',100,100),npc('b',900,100),npc('c',100,900),npc('d',900,900)];
+ const points=[...collectRoutes([t('guard',100,100,1),t('far',900,300,2),t('ordinary',100,900,3)],'x').values()].flat();
+ points[0].weight=5;points[1].weight=5;points[2].weight=4;
+ const guard=planGuards({...opts,members,points,obstacles:members});
+ assert.equal(guard.length,2);
+ assert.ok(guard.every(p=>p.mode==='guard'&&!p.adjacent&&p.path.length<=p.budget));
+ assert.equal(guard[0].id,'a');assert.equal(guard[0].path.length,0);assert.ok(guard[0].arrived);
+ assert.ok(guard.some(p=>p.targetId==='guard:far'));
+ assert.deepEqual(planGuards({...opts,members:[members[0]],points,obstacles:members}),[]);
+});

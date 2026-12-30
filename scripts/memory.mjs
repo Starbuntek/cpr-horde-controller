@@ -25,7 +25,13 @@ export function memoryView(memory,visibleIds=[],ttl=3){
   const records=(m.records??[]).filter(r=>m.tick-r.lastSeen<ttl||roomActive(r,m.tick)||visible.has(r.id)).map(r=>({...r,visible:visible.has(r.id),age:m.tick-r.lastSeen}));
   const lost=records.filter(r=>!r.visible&&pending(r,m.tick));
   const status=visible.size?((m.alerted||m.hostile)?'alarm':'suspicion'):lost.length?'search':'calm';
-  return {tick:m.tick,status,records,lost,hostile:m.hostile===true};
+  return {tick:m.tick,status,records,lost,hostile:m.hostile===true,sustained:visible.size>0&&m.contactSince!=null&&m.tick>m.contactSince};
+}
+// Etapy stanu sceny RPG; wrogość jest deklaracją MG, nie wynikiem samej obserwacji.
+export function alertLevel(view){
+  if(view.hostile||view.status==='alarm')return 4;
+  if(view.status==='search'||(view.status==='suspicion'&&view.sustained))return 3;
+  return view.status==='suspicion'?2:1;
 }
 export function setHostility(memory,hostile){
   const m=memory??emptyMemory();
@@ -69,8 +75,9 @@ export function aresBehavior({view,shared,memory,eyes,errors=0,assigned=0,alarmR
     const labels={rush:'Podejście',cover:'Podejście z osłonami',retreat:'Wycofanie',charge:'Szarża'};
     return labels[alarmResponse]?{mode:alarmResponse,message:'ALARM — wybrana reakcja: '+labels[alarmResponse]}:{mode:null,message:'ALARM — reakcja: czekaj na decyzję MG.'};
   }
-  if(view.status==='suspicion')return alarmTrigger==='aggression'?{mode:'investigate',message:'PODEJRZENIE — sprawdź kontakt, bez ataku.'}:{mode:null,message:'PODEJRZENIE — wykryto kontakt. Poczekaj na następny krok obserwacji.'};
+  if(view.status==='suspicion')return alarmTrigger==='aggression'?{mode:'investigate',message:view.sustained?'POSZUKIWANIE — sprawdzaj kontakt i punkty 5.':'PODEJRZENIE — sprawdź kontakt, bez ataku.'}:{mode:null,message:'PODEJRZENIE — wykryto kontakt. Poczekaj na następny krok obserwacji.'};
   if(view.status==='search')return {mode:'search',message:view.lost?.some(r=>r.roomSearch)?'POSZUKIWANIE — sprawdzaj pobliskie Regiony.':'POSZUKIWANIE — sprawdź ostatni znany punkt.'};
+  if(view.hostile)return assigned?{mode:'patrol',message:'ELIMINACJA — brak znanych celów, kontynuuj patrol.'}:{mode:null,message:'ELIMINACJA — brak znanych celów, oczekuj na obserwację.'};
   if(assigned)return {mode:'patrol',message:'SPOKÓJ — kontynuuj przypisane trasy.'};
   return {mode:null,message:'SPOKÓJ — brak przypisanych tras; NPC pozostają na miejscach.'};
 }

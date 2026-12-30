@@ -114,3 +114,35 @@ export function autoAssignRoutes(members,routes){
   }
   return out;
 }
+
+// Pilnowanie ręcznie zaznaczonych punktów gry z priorytetem 5.
+// Co najmniej jedna ruchoma jednostka pozostaje do innych zadań.
+export function planGuards({members,points,obstacles,step,budget,bounds,canStep}){
+  const pool=members.filter(t=>(t.budget??budget)>0).slice();
+  const limit=Math.floor(pool.length/2),available=points.filter(p=>patrolWeight(p.weight)===5).slice();
+  const occupied=new Map(obstacles.map(o=>[o.id,o])),result=[];
+  while(result.length<limit&&available.length&&pool.length){
+    let best=null;
+    for(const token of pool){
+      const cap=token.budget??budget;
+      const choices=shortestPaths(token,step,Math.min(64,Math.max(24,cap*5)),(from,to)=>{
+        const r={...token,...to};
+        return r.x>=bounds.x&&r.y>=bounds.y&&r.x+r.w<=bounds.x+bounds.w&&r.y+r.h<=bounds.y+bounds.h
+          &&![...occupied.values()].some(o=>o.id!==token.id&&overlaps(r,o))&&canStep(token,from,to);
+      });
+      for(const point of available){
+        const choice=choices.find(c=>pointReached(point,center({...token,...c}),step,0));
+        if(choice&&(!best||choice.path.length<best.choice.path.length))
+          best={token,point,choice,cap};
+      }
+    }
+    if(!best)break;
+    const {token,point,choice,cap}=best,path=choice.path.slice(0,cap),end=path.at(-1)??{x:token.x,y:token.y};
+    pool.splice(pool.indexOf(token),1);available.splice(available.indexOf(point),1);
+    occupied.set(token.id,{...token,...end});
+    result.push({id:token.id,name:token.name,start:{x:token.x,y:token.y},end,path,budget:cap,
+      mode:'guard',targetId:'guard:'+point.id,targetName:point.route+' · pkt '+point.order+' (5)',
+      arrived:pointReached(point,center({...token,...end}),step,0),adjacent:false,coverName:null});
+  }
+  return result;
+}

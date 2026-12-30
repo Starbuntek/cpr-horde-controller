@@ -85,3 +85,17 @@ test('blocked movement status is reported in the plan instead of generic no move
  const p={id:'a',name:'NPC',targetId:'p',targetName:'PC',budget:5,path:[],mode:'rush',adjacent:false,blocked:'Brak wolnego pola'};
  assert.match(planMarkup([p],true,new Map()),/Brak wolnego pola/);
 });
+
+test('four stage meter identifies one active segment and a mixed search and guard plan',async()=>{
+ const {alertMeterMarkup}=await import('../scripts/panel.mjs');
+ assert.match(panelMarkup(),/data-alert-meter/);
+ for(let i=1;i<=4;i++){
+  const h=alertMeterMarkup(i);
+  assert.equal((h.match(/aria-current="step"/g)??[]).length,1);
+  assert.match(h,new RegExp('stage-'+i+' current'));
+ }
+ assert.doesNotMatch(alertMeterMarkup(0),/aria-current/);
+ const p={id:'a',name:'NPC',path:[],budget:5,adjacent:false,arrived:true};
+ const mixed=planMarkup([{...p,mode:'guard'},{...p,id:'b',mode:'search',investigate:true}],true,new Map());
+ assert.match(mixed,/Pilnuje punktu/);assert.match(mixed,/Kontakt sprawdzony/);assert.match(mixed,/Zadanie \/ cel/);
+});

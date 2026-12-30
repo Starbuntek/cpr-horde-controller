@@ -4,9 +4,9 @@ import { planRoomSearch, planContactInvestigation, ordinaryDoor } from './room-s
 import { closedDoorBlocks, crossesSegment, passableClosedDoor } from './doors.mjs';
 import { collectZones } from './zones.mjs';
 import { assessRisk, threatValue } from './risk.mjs';
-import { emptyMemory, observeMemory, memoryView, setHostility, checkMemory, updateRoomMemory, updateInspectionMemory, cameraSweep, nextCamera, aresBehavior } from './memory.mjs';
-import { collectRoutes, routeName, patrolWeight, regularRoutes, planPatrol, planAdaptivePatrol, advancePatrolHistory, autoAssignRoutes } from './patrol.mjs';
-import { escape, panelMarkup, patrolEditorMarkup, metricsMarkup, detectedMarkup, tokenLabels, stateMarkup, visibilityMarkup, membersMarkup, planMarkup, riskMarkup, memoryMarkup, patrolMarkup } from './panel.mjs';
+import { emptyMemory, observeMemory, memoryView, setHostility, checkMemory, updateRoomMemory, updateInspectionMemory, cameraSweep, nextCamera, aresBehavior, alertLevel } from './memory.mjs';
+import { collectRoutes, routeName, patrolWeight, regularRoutes, planPatrol, planAdaptivePatrol, advancePatrolHistory, autoAssignRoutes, planGuards } from './patrol.mjs';
+import { escape, panelMarkup, patrolEditorMarkup, alertMeterMarkup, metricsMarkup, detectedMarkup, tokenLabels, stateMarkup, visibilityMarkup, membersMarkup, planMarkup, riskMarkup, memoryMarkup, patrolMarkup } from './panel.mjs';
 
 // Identyfikator modułu jest również przestrzenią nazw dla flag i ustawień Foundry.
 const ID = 'cpr-horde-controller';
@@ -461,10 +461,18 @@ function plan(budget, autoMove = false) {
       hidePolygons.set(t.id,polygon);
     }
   }
-  const members=mobs.map(t => ({...rect(t),elevation:t.document.elevation??0,budget:movementBudget(t,budget,autoMove),route:t.document.getFlag(ID,'patrolRoute'),cursor:t.document.getFlag(ID,'patrolCursor')}));
+  let members=mobs.map(t => ({...rect(t),elevation:t.document.elevation??0,budget:movementBudget(t,budget,autoMove),route:t.document.getFlag(ID,'patrolRoute'),cursor:t.document.getFlag(ID,'patrolCursor')}));
   // Poszukiwanie nie bierze pozycji niewykrytych graczy do obliczeń ścieżki.
   const seenIds=new Set(marked.map(t=>t.id));
-  const searchObstacles=all().filter(t=>impassableToken(t)&&(role(t)==='horde'||seenIds.has(t.id))).map(rect);
+  let searchObstacles=all().filter(t=>impassableToken(t)&&(role(t)==='horde'||seenIds.has(t.id))).map(rect);
+  const guards=auto&&searching&&alertLevel(memoryViewFor(state))===3?planGuards({
+    members,points:[...patrolRoutes().values()].flat(),obstacles:searchObstacles,step,budget,bounds,canStep:collision
+  }):[];
+  if(guards.length){
+    const reserved=new Map(guards.map(p=>[p.id,p]));
+    members=members.filter(t=>!reserved.has(t.id));
+    searchObstacles=searchObstacles.map(t=>reserved.has(t.id)?{...t,...reserved.get(t.id).end}:t);
+  }
   const searchZones=retreatZones().filter(z=>z.kind!=='exit');
   const searchPoints=[...patrolRoutes().values()].flat().filter(p=>p.weight===0);
   const roomGoal=searching&&!investigating&&!marked.length&&!lost.some(r=>!r.checked)?lost.find(r=>r.roomSearch):null;
@@ -472,7 +480,7 @@ function plan(budget, autoMove = false) {
   const contactPlan=investigating?planContactInvestigation({members,goals:marked.map(t=>({...rect(t),elevation:t.document.elevation??0,inspected:currentMemory().records.find(r=>r.id===t.id)?.inspected??[]})),zones:searchZones,searchPoints,walls:canvas.scene.walls,obstacles:searchObstacles,step,bounds,budget,canStep:collision,canContact,missing:Math.max(0,expectedCount(state)-marked.length),radius:Number(game.settings.get(ID,'riskRadius'))||12,doorStates:{normal:CONST.WALL_DOOR_TYPES?.DOOR??1,closed:CONST.WALL_DOOR_STATES?.CLOSED??0,open:CONST.WALL_DOOR_STATES?.OPEN??1},allowDoorOpen:doorPolicy()==='open',tolerance:pointTolerance()}):null;
   const adapting=patrolling&&adaptivePatrol();
   const patrolPlanner=adapting?planAdaptivePatrol:planPatrol;
-  const output = contactPlan??(roomPlan?roomPlan.output:patrolling?patrolPlanner({members,routes,step,budget,bounds,obstacles:all().filter(t=>impassableToken(t)&&role(t)==='horde').map(rect),canStep:collision,history:patrolHistory(),recent:memoryEnabled()?currentMemory().recent??[]:[],tick:currentMemory().tick,tolerance:pointTolerance()}):searching?planSearch({members,goals:investigating?marked.map(rect):lost.filter(r=>!r.checked),step,budget,bounds,investigate:investigating,
+  const tasks = contactPlan??(roomPlan?roomPlan.output:patrolling?patrolPlanner({members,routes,step,budget,bounds,obstacles:all().filter(t=>impassableToken(t)&&role(t)==='horde').map(rect),canStep:collision,history:patrolHistory(),recent:memoryEnabled()?currentMemory().recent??[]:[],tick:currentMemory().tick,tolerance:pointTolerance()}):searching?planSearch({members,goals:investigating?marked.map(rect):lost.filter(r=>!r.checked),step,budget,bounds,investigate:investigating,
     obstacles:searchObstacles,canStep:collision,canContact}):planHorde({
     members, targets:marked.map(t=>({...rect(t),threat:getThreat(t)})), obstacles:all().filter(impassableToken).map(rect),
     covers:covers().map(rect), step, budget, mode, bounds, priorityId, distribution,zones,
@@ -485,6 +493,7 @@ function plan(budget, autoMove = false) {
       x:to.x+(to.w-token.w)/2, y:to.y+(to.h-token.h)/2
     })
   }));
+  const output=[...guards,...tasks];
   draft = { sceneId:canvas.scene.id, stamp:snap(), output, auto, adapting,visibleAtPlan:marked.map(t=>t.id), roomDone:roomPlan?.done?[roomGoal.id]:[], searchRooms:searching&&!investigating&&!marked.length&&searchZones.length>0 };
   refresh();
   if(roomPlan?.done)info('Brak dalszych osiągalnych Regionów. Zatwierdź zakończenie poszukiwania.');
@@ -538,7 +547,7 @@ async function apply() {
         if (occupied || wall) throw new Error(`Ruch ${token.name} zablokowany; zatrzymano wykonanie.`);
         await token.document.update({ x:to.x, y:to.y }, { animate:false });
         entry.end = { x:token.document.x, y:token.document.y };
-        if((p.mode==='patrol'||(p.mode==='search'&&!p.investigate&&(current.auto||p.room)))&&visionState().visible.length||p.investigate&&visionState().visible.some(t=>!current.visibleAtPlan.includes(t.id))){
+        if((p.mode==='patrol'||(p.mode==='search'&&!p.investigate&&(current.auto||p.room)))&&visionState().visible.length||(p.investigate||p.mode==='guard')&&visionState().visible.some(t=>!current.visibleAtPlan.includes(t.id))){
           if(memoryEnabled())await observe();
           throw new Error(p.mode==='patrol'?'Wykryto cel podczas patrolu — ruch zatrzymany.':'Wykryto cel podczas poszukiwania — ruch zatrzymany.');
         }
@@ -624,10 +633,12 @@ function refresh() {
   root.find('.cpr-horde').attr('data-view',panelView());
   root.find('[data-action="view-session"]').attr('aria-pressed',String(panelView()==='session'));
   root.find('[data-action="view-debug"]').attr('aria-pressed',String(panelView()==='debug'));
-  const memoryLabel=memoryEnabled()&&visionEnabled()?({calm:'Spokój',suspicion:'Podejrzenie',alarm:'Alarm',search:'Poszukiwanie'})[view.status]:'Pamięć wyłączona';
-  root.find('[data-memory-summary]').text(memoryLabel).attr('class','hc-pill '+({calm:'good',suspicion:'warn',alarm:'danger',search:'neutral'})[memoryEnabled()&&visionEnabled()?view.status:'search']);
   const routes=patrolRoutes();
   const behavior=behaviorFor(state,routes);
+  const level=memoryEnabled()&&visionEnabled()&&state.enabled&&!state.errors.length?alertLevel(view):0;
+  const memoryLabel=['Brak danych','Spokój','Podejrzenie','Poszukiwanie','Eliminacja'][level];
+  root.find('[data-memory-summary]').text(memoryLabel).attr('class','hc-pill '+['muted','good','warn','warn','danger'][level]);
+  root.find('[data-alert-meter]').html(alertMeterMarkup(level,cfg()==='auto'));
   root.find('[data-ares-status]').text(cfg()==='auto'?behavior.message:'Stan pamięci niezależny od wybranego profilu ręcznego.');
   root.find('[data-active-profile]').text('Profil: '+profileName(cfg())+(cfg()==='auto'&&behavior.mode?' → '+profileName(behavior.mode):''));
   root.find('[data-alarm-response]').val(alarmResponse());

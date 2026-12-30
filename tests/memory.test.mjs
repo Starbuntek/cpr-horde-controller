@@ -83,3 +83,19 @@ test('checked inspection Regions persist during continued contact and carry into
  m=updateRoomMemory(m,{start:['p']});
  assert.deepEqual(m.records[0].roomSearch.visited,['a','b']);
 });
+
+test('four-stage meter progresses from calm to suspicion, search and explicit hostility',async()=>{
+ const {alertLevel,setHostility}=await import('../scripts/memory.mjs');
+ let m=emptyMemory();
+ assert.equal(alertLevel(memoryView(m,[])),1);
+ m=observeMemory(m,[pc],{alarmTrigger:'aggression'});
+ assert.equal(alertLevel(memoryView(m,['p'])),2);
+ m=observeMemory(m,[pc],{advance:true,alarmTrigger:'aggression'});
+ assert.equal(alertLevel(memoryView(m,['p'])),3);
+ m=observeMemory(m,[],{advance:true,alarmTrigger:'aggression'});
+ assert.equal(alertLevel(memoryView(m,[])),3);
+ m=setHostility(m,true);
+ assert.equal(alertLevel(memoryView(m,[])),4);
+ m=setHostility(m,false);
+ assert.equal(alertLevel(memoryView(m,[])),3);
+});

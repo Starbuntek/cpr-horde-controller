@@ -102,3 +102,16 @@
 .cpr-horde .hc-contact-row .hc-pill { white-space:normal; overflow-wrap:anywhere; }
 .cpr-horde .hc-hostility { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; }
 .cpr-horde button.hc-aggression { width:auto; background:#633b30; border-color:#a9705e; color:#ffe0cc; min-height:28px; font-size:11.5px; }
+
+/* Czterostopniowy wskaźnik stanu Aresa: jeden aktywny segment. */
+.cpr-horde .hc-alert-meter { padding:8px; border:1px solid var(--hc-line); background:#10171d; border-radius:8px; }
+.cpr-horde .hc-alert-heading { display:flex; flex-wrap:wrap; justify-content:space-between; gap:4px; margin-bottom:6px; color:#e4edf3; font-size:12px; }
+.cpr-horde .hc-alert-heading small { color:var(--hc-muted); }
+.cpr-horde .hc-alert-stages { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:3px; border-radius:6px; overflow:hidden; }
+.cpr-horde .hc-alert-stage { --stage:#808080; display:flex; flex-direction:column; align-items:center; gap:2px; padding:6px 2px; text-align:center; font-size:11px; color:var(--hc-muted); background:#26323a; border-bottom:3px solid var(--stage); min-width:0; }
+.cpr-horde .hc-alert-stage strong { font-size:14px; color:var(--stage); }
+.cpr-horde .hc-alert-stage.stage-1 { --stage:#65c99a; }
+.cpr-horde .hc-alert-stage.stage-2 { --stage:#e5ca66; }
+.cpr-horde .hc-alert-stage.stage-3 { --stage:#f3a55d; }
+.cpr-horde .hc-alert-stage.stage-4 { --stage:#fa6868; }
+.cpr-horde .hc-alert-stage.current { color:#fff; background:color-mix(in srgb,var(--stage) 24%,#1b242c); box-shadow:inset 0 0 0 1px var(--stage); font-weight:700; }

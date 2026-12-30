@@ -401,9 +401,10 @@ test('during first visible contact Ares investigates without attack until explic
  await game.settings.set('cpr-horde-controller','alarmResponse','rush');
  await api.resetMemory();await api.setProfile('auto');
  let plan=await api.stepAres(2,true);
- assert.ok(plan.length&&plan.every(p=>p.investigate&&!p.adjacent));
+ assert.ok(plan.some(p=>p.investigate)&&plan.every(p=>!p.adjacent));
  plan=await api.stepAres(2,true);
- assert.ok(plan.every(p=>p.investigate));
+ assert.ok(plan.some(p=>p.investigate)&&plan.some(p=>p.mode==='guard'));
+ assert.equal(new Set(plan.map(p=>p.id)).size,plan.length);
  assert.equal(scene.getFlag('cpr-horde-controller','memory').alerted,false);
  await api.reportAggression(true);
  assert.equal(scene.getFlag('cpr-horde-controller','memory').hostile,true);
