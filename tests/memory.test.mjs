@@ -116,3 +116,19 @@ test('fictional noise remains distinct from detected players, expires and yields
  assert.equal(memoryView(m).noise,null);
  assert.equal(m.hostile,false);
 });
+
+
+test('manual stage temporarily overrides RPG behavior without changing stored hostility or contact',async()=>{
+ const {alertLevel,aresBehavior,setHostility}=await import('../scripts/memory.mjs');
+ const m=setHostility(observeMemory(emptyMemory(),[pc],{alarmTrigger:'aggression'}),true);
+ const view=memoryView(m,['p']),input={view,shared:true,memory:true,eyes:1,assigned:1,alarmResponse:'rush'};
+ const before=JSON.stringify(m);
+ assert.equal(alertLevel(view,1),1);assert.equal(aresBehavior({...input,override:1}).mode,'patrol');
+ assert.equal(aresBehavior({...input,override:2}).mode,'investigate');
+ assert.equal(aresBehavior({...input,override:3}).mode,'investigate');
+ assert.equal(aresBehavior({...input,override:4}).mode,'rush');
+ assert.equal(aresBehavior(input).mode,'rush');
+ assert.equal(aresBehavior({...input,view:{status:'calm',lost:[]},override:3}).mode,'guardpatrol');
+ assert.equal(aresBehavior({...input,view:{status:'calm',lost:[]},override:4}).mode,null);
+ assert.equal(JSON.stringify(m),before);
+});

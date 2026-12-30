@@ -199,3 +199,14 @@ Do nowego zgłoszenia na planszy wyznaczana jest dostępna jednostka z najwyższ
 ### Zachowanie obsady ważnych punktów gry (0.3.18)
 
 Przed przydzieleniem nowego punktu dywersji moduł zachowuje NPC znajdujących się przy Tile o wadze 5 lub odpowiedzialnych za dojście do nich. Każda obsadzona trasa zawierająca taki punkt zachowuje co najmniej jednego przypisanego patrolującego. Gdy nie ma wolnej jednostki, Ares nie odrywa patrolu od ważnego punktu; pozostałe trasy kontynuują ruch. Spośród wolnych jednostek nadal wybiera najwyższe MOVE, a następnie najkrótszą dostępną drogę.
+
+### Ręczne sterowanie stanem Aresa (0.3.19)
+
+Kliknięcie jednego z czterech segmentów ustawia ręczny stan zachowania na danej scenie i włącza profil Aresa. Przycisk **AUTO** usuwa to nadpisanie. Stan RĘCZNY jest widoczny nad paskiem. Wymuszenie nie kasuje obserwacji, nie zmienia deklaracji wrogości, nie przesuwa tokenów, nie obraca kamer ani nie rozlicza ataków. Unieważnia dotychczasowy plan ruchu.
+
+1. Spokój: kontynuuj trasę nawet przy widocznym kontakcie.
+2. Podejrzenie: sprawdzaj znane kontakty, ostatnie obserwacje lub zgłoszone zdarzenie, bez ataku.
+3. Poszukiwanie: sprawdzaj znane kontakty i pilnuj punktów 5; jeśli nie ma żadnego kontaktu, pilnuj oznaczonych punktów i patroluj.
+4. Eliminacja: używaj wybranej reakcji alarmowej przy rzeczywiście widocznym celu. Bez aktualnego kontaktu można sprawdzić pamięć, ale nie otrzymuje się pozycji niewidocznego gracza.
+
+Powrót do AUTO wykorzystuje aktualną pamięć i widoczność. Oddzielne przyciski Agresja drużyny i Zakończ wrogość zmieniają fabularną wrogość i zwalniają ręczne nadpisanie. API: setAlertOverride(1–4), setAlertOverride(null).

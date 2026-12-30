@@ -104,3 +104,12 @@ test('four stage meter identifies one active segment and a mixed search and guar
 test('MG has a one-click distraction control and time limit in session view',()=>{
  const html=panelMarkup();assert.match(html,/data-action="noise-placement"/);assert.match(html,/data-noise-ttl/);assert.match(html,/data-action="clear-noise"/);
 });
+
+
+test('alert meter buttons expose forced level and return to AUTO',async()=>{
+ const {alertMeterMarkup}=await import('../scripts/panel.mjs');
+ const html=alertMeterMarkup(3,true,false,3);
+ assert.match(html,/RĘCZNY 3/);assert.match(html,/data-action="alert-level-3"/);
+ assert.match(html,/data-action="alert-auto" aria-pressed="false"/);
+ assert.match(alertMeterMarkup(1,true),/data-action="alert-auto" aria-pressed="true"/);
+});

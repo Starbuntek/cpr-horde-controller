@@ -507,3 +507,41 @@ test('new distraction cannot take the only patrol responsible for a weight-five 
  assert.equal(tasks.find(p=>p.noise)?.id,'b');
  assert.ok(tasks.some(p=>p.id==='a'&&p.mode==='patrol'));
 });
+
+
+test('GM can force an alert stage and restore AUTO without advancing memory or moving any token',async()=>{
+ const stealth=tokens.find(t=>t.id==='stealth');
+ for(const t of tokens.filter(t=>t!==a&&t!==b&&t!==stealth)){t.document.x=1100;t.document.y=1100;t.document.hidden=true;}
+ a.document.x=100;a.document.y=100;b.document.x=100;b.document.y=600;stealth.document.x=600;stealth.document.y=100;stealth.document.hidden=false;
+ game.users=[{isGM:false,character:{id:'stealth'}}];game.user.targets.clear();
+ a.document.sight.enabled=true;a.document.sight.range=null;await api.resetMemory();await api.setProfile('auto');
+ await api.reportAggression(true);await game.settings.set('cpr-horde-controller','alarmResponse','rush');
+ const saved=JSON.stringify(scene.getFlag('cpr-horde-controller','memory'));
+ const start={x:a.document.x,y:a.document.y};
+ api.plan(2,true);
+ await api.setAlertOverride(2);
+ assert.equal(scene.getFlag('cpr-horde-controller','alertOverride'),2);
+ await assert.rejects(api.apply(),/Najpierw oblicz plan/);
+ assert.equal(JSON.stringify(scene.getFlag('cpr-horde-controller','memory')),saved);
+ assert.deepEqual({x:a.document.x,y:a.document.y},start);
+ assert.ok(api.plan(2,true).every(p=>p.investigate&&!p.adjacent));
+ await api.setAlertOverride(null);
+ assert.equal(scene.getFlag('cpr-horde-controller','alertOverride'),undefined);
+ assert.ok(api.plan(2,true).every(p=>p.mode==='rush'));
+ assert.equal(JSON.stringify(scene.getFlag('cpr-horde-controller','memory')),saved);
+});
+
+test('forced calm allows game patrol despite a visible contact, forced search guards marked points without contacts',async()=>{
+ const stealth=tokens.find(t=>t.id==='stealth');
+ await api.setAlertOverride(1);
+ const calm=api.plan(2,true);
+ assert.ok(calm.length&&calm.every(p=>p.mode==='patrol'));
+ await api.apply();
+ stealth.document.hidden=true;
+ await api.resetMemory();await api.setAlertOverride(3);
+ const orange=api.plan(2,true);
+ assert.ok(orange.some(p=>p.mode==='guard'));
+ assert.ok(orange.some(p=>p.mode==='patrol'));
+ assert.ok(orange.every(p=>!p.adjacent));
+ await api.setAlertOverride(null);
+});

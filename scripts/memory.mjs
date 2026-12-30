@@ -29,7 +29,8 @@ export function memoryView(memory,visibleIds=[],ttl=3){
   return {tick:m.tick,status,records,lost,noise,hostile:m.hostile===true,sustained:visible.size>0&&m.contactSince!=null&&m.tick>m.contactSince};
 }
 // Etapy stanu sceny RPG; wrogość jest deklaracją MG, nie wynikiem samej obserwacji.
-export function alertLevel(view){
+export function alertLevel(view,override=null){
+  if(Number.isInteger(override)&&override>=1&&override<=4)return override;
   if(view.hostile||view.status==='alarm')return 4;
   if(view.status==='search'||(view.status==='suspicion'&&view.sustained))return 3;
   return view.status==='suspicion'?2:1;
@@ -74,9 +75,23 @@ export function nextCamera(s){
 }
 
 // Wspólny cykl sceny RPG. Alarm nie rozpoczyna walki bez decyzji MG.
-export function aresBehavior({view,shared,memory,eyes,errors=0,assigned=0,alarmResponse="hold",alarmTrigger="contact"}){
+export function aresBehavior({view,shared,memory,eyes,errors=0,assigned=0,alarmResponse="hold",alarmTrigger="contact",override=null}){
   if(!shared||!memory)return {mode:null,message:'Włącz wspólny wzrok i zbieranie obserwacji.'};
   if(errors||!eyes)return {mode:null,message:'Sprawdź Vision obserwatorów przed wykonaniem kroku.'};
+  // Polecenie MG jest nadpisaniem zachowania w grze, bez modyfikacji pamięci.
+  if(Number.isInteger(override)&&override>=1&&override<=4){
+    const visible=view.status==='alarm'||view.status==='suspicion';
+    if(override===1)return assigned?{mode:'patrol',message:'RĘCZNY 1 — kontynuuj patrol.'}:{mode:null,message:'RĘCZNY 1 — spokój, brak tras.'};
+    if(override===4&&visible){
+      const response=['rush','cover','retreat','charge'].includes(alarmResponse)?alarmResponse:null;
+      return {mode:response,message:'RĘCZNY 4 — reakcja alarmowa wybrana przez MG.'};
+    }
+    if(override<=3&&visible)return {mode:'investigate',message:'RĘCZNY '+override+' — sprawdzaj kontakt bez ataku.'};
+    if(view.lost?.length)return {mode:'search',message:'RĘCZNY '+override+' — sprawdź zapamiętany punkt.'};
+    if(view.noise)return {mode:'noise',message:'RĘCZNY '+override+' — sprawdź zgłoszone zdarzenie.'};
+    if(override===3)return {mode:'guardpatrol',message:'RĘCZNY 3 — pilnuj oznaczonych punktów i patroluj.'};
+    return {mode:null,message:'RĘCZNY '+override+' — brak znanych kontaktów.'};
+  }
   if(view.status==='alarm'){
     const labels={rush:'Podejście',cover:'Podejście z osłonami',retreat:'Wycofanie',charge:'Szarża'};
     return labels[alarmResponse]?{mode:alarmResponse,message:'ALARM — wybrana reakcja: '+labels[alarmResponse]}:{mode:null,message:'ALARM — reakcja: czekaj na decyzję MG.'};
