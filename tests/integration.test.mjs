@@ -447,6 +447,7 @@ test('GM declares and checks a temporary distraction on the map without adding p
  game.users=[{isGM:false,character:{id:'stealth'}}];game.user.targets.clear();
  scene.walls.splice(0);
  for(const t of tokens.filter(t=>t!==a)){t.document.x=1100;t.document.y=1100;}
+ canvas.tiles={placeables:[],controlled:[]};
  await api.resetMemory();await api.setProfile('auto');
  await api.reportNoise({x:350,y:150},8);
  assert.equal(scene.getFlag('cpr-horde-controller','memory').records.length,0);
@@ -485,4 +486,24 @@ test('standalone distraction assigns one investigator while the others continue 
  assert.equal(b.document.getFlag('cpr-horde-controller','patrolRoute'),'NoiseB');
  const second=await api.stepAres(2,true);
  assert.equal(second.find(t=>t.noise).id,'a');
+});
+
+
+test('new distraction cannot take the only patrol responsible for a weight-five game point',async()=>{
+ const stealth=tokens.find(t=>t.id==='stealth');stealth.document.hidden=true;
+ for(const t of tokens.filter(t=>t!==a&&t!==b)){t.document.x=1100;t.document.y=1100;t.document.hidden=true;}
+ a.document.x=100;a.document.y=100;b.document.x=100;b.document.y=600;b.document.hidden=false;
+ a.actor.system.stats={move:{value:8}};b.actor.system.stats={move:{value:3}};
+ a.document.sight.enabled=true;a.document.sight.range=null;b.document.sight.enabled=true;b.document.sight.range=null;
+ const key=token('important-tile',100,100);Object.assign(key.document,{width:100,height:100,rotation:0});
+ const ordinary=token('normal-tile',100,900);Object.assign(ordinary.document,{width:100,height:100,rotation:0});
+ canvas.tiles={placeables:[key,ordinary],controlled:[key]};await api.markPatrolPoints('Key',1,5);
+ canvas.tiles.controlled=[ordinary];await api.markPatrolPoints('Ordinary',1,1);
+ canvas.tokens.controlled=[a];await api.assignPatrol('Key');
+ canvas.tokens.controlled=[b];await api.assignPatrol('Ordinary');
+ await api.resetMemory();await api.setProfile('auto');game.users=[{isGM:false,character:{id:'stealth'}}];game.user.targets.clear();
+ scene.walls.splice(0);await api.reportNoise({x:350,y:150},8);
+ const tasks=await api.stepAres(2,true);
+ assert.equal(tasks.find(p=>p.noise)?.id,'b');
+ assert.ok(tasks.some(p=>p.id==='a'&&p.mode==='patrol'));
 });

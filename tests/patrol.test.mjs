@@ -82,3 +82,16 @@ test('guard assignments use only marked weight-five game tiles, leave search uni
  assert.ok(guard.some(p=>p.targetId==='guard:far'));
  assert.deepEqual(planGuards({...opts,members:[members[0]],points,obstacles:members}),[]);
 });
+
+
+test('important patrol point retains an assigned RPG unit while other units are available',async()=>{
+ const {protectedPatrolIds}=await import('../scripts/patrol.mjs');
+ const routes=collectRoutes([t('key',100,100,1,'A'),t('other',300,100,2,'A'),t('normal',400,600,1,'B')],'x');
+ routes.get('A')[0].weight=5;routes.get('A')[1].weight=1;
+ const fast=npc('fast',100,100,8,'A'),slow=npc('slow',400,600,3,'B');
+ assert.deepEqual([...protectedPatrolIds([fast,slow],routes,100)],['fast']);
+ const between={...fast,x:300};
+ assert.deepEqual([...protectedPatrolIds([between,slow],routes,100)],['fast']);
+ const replacement=npc('replacement',100,100,4,'A');
+ assert.deepEqual([...protectedPatrolIds([between,replacement,slow],routes,100)],['replacement']);
+});

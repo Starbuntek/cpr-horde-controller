@@ -146,3 +146,30 @@ export function planGuards({members,points,obstacles,step,budget,bounds,canStep}
   }
   return result;
 }
+
+// Zachowaj obsadę ręcznie oznaczonych ważnych punktów gry (waga 5).
+// Najpierw jednostka znajdująca się przy punkcie, potem przydzielony patrol;
+// jeśli na trasie z ważnym punktem jest tylko jeden patrol, nie odrywaj go.
+export function protectedPatrolIds(members,routes,step,tolerance=0){
+  const keep=new Set();
+  const nearest=(list,p)=>[...list].sort((a,b)=>closest(center(a),p.point)-closest(center(b),p.point)||String(a.id).localeCompare(String(b.id)))[0];
+  for(const [route,points] of routes){
+    const important=points.filter(p=>patrolWeight(p.weight)===5);
+    if(!important.length)continue;
+    const assigned=members.filter(t=>t.route===route);
+    for(const point of important){
+      const standing=members.filter(t=>pointReached(point,center(t),step,tolerance));
+      const approaching=assigned.filter(t=>t.cursor===point.id);
+      const keeper=nearest(standing.length?standing:approaching,point);
+      if(keeper)keep.add(keeper.id);
+    }
+    // Nawet gdy patrol jest między punktami, zachowujemy jedną jednostkę
+    // odpowiadającą za trasę z punktem oznaczonym jako ważny.
+    if(!assigned.some(t=>keep.has(t.id))){
+      const keeper=assigned.map(t=>({t,d:Math.min(...important.map(p=>closest(center(t),p.point)))}))
+        .sort((a,b)=>a.d-b.d||String(a.t.id).localeCompare(String(b.t.id)))[0]?.t;
+      if(keeper)keep.add(keeper.id);
+    }
+  }
+  return keep;
+}

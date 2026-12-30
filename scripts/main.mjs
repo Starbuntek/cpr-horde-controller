@@ -5,7 +5,7 @@ import { closedDoorBlocks, crossesSegment, passableClosedDoor } from './doors.mj
 import { collectZones } from './zones.mjs';
 import { assessRisk, threatValue } from './risk.mjs';
 import { emptyMemory, observeMemory, memoryView, setHostility, checkMemory, updateRoomMemory, updateInspectionMemory, cameraSweep, nextCamera, aresBehavior, alertLevel, setNoise } from './memory.mjs';
-import { collectRoutes, routeName, patrolWeight, regularRoutes, planPatrol, planAdaptivePatrol, advancePatrolHistory, autoAssignRoutes, planGuards } from './patrol.mjs';
+import { collectRoutes, routeName, patrolWeight, regularRoutes, planPatrol, planAdaptivePatrol, advancePatrolHistory, autoAssignRoutes, planGuards, protectedPatrolIds } from './patrol.mjs';
 import { escape, panelMarkup, patrolEditorMarkup, alertMeterMarkup, metricsMarkup, detectedMarkup, tokenLabels, stateMarkup, visibilityMarkup, membersMarkup, planMarkup, riskMarkup, memoryMarkup, patrolMarkup } from './panel.mjs';
 
 // Identyfikator modułu jest również przestrzenią nazw dla flag i ustawień Foundry.
@@ -516,7 +516,12 @@ function plan(budget, autoMove = false) {
   const contactPlan=investigating?planContactInvestigation({members,goals:marked.map(t=>({...rect(t),elevation:t.document.elevation??0,inspected:currentMemory().records.find(r=>r.id===t.id)?.inspected??[]})),zones:searchZones,searchPoints,walls:canvas.scene.walls,obstacles:searchObstacles,step,bounds,budget,canStep:collision,canContact,missing:Math.max(0,expectedCount(state)-marked.length),radius:Number(game.settings.get(ID,'riskRadius'))||12,doorStates:{normal:CONST.WALL_DOOR_TYPES?.DOOR??1,closed:CONST.WALL_DOOR_STATES?.CLOSED??0,open:CONST.WALL_DOOR_STATES?.OPEN??1},allowDoorOpen:doorPolicy()==='open',tolerance:pointTolerance()}):null;
   const adapting=(patrolling||noiseMode)&&adaptivePatrol();
   const patrolPlanner=adapting?planAdaptivePatrol:planPatrol;
-  const noiseTasks=noiseMode?planNoise({members,noise:memoryViewFor(state).noise,obstacles:searchObstacles,step,budget,bounds,canStep:collision,canContact}):[];
+  const noise=noiseMode?memoryViewFor(state).noise:null;
+  const keepers=noiseMode?protectedPatrolIds(members,routes,step,pointTolerance()):new Set();
+  // Jeśli nikt nie zastępuje patrolu ważnego punktu, nie odrywamy go.
+  // Nie zmieniamy przydziału przy kolejnych krokach już rozpoczętej dywersji.
+  const noiseCandidates=members.filter(t=>!keepers.has(t.id)||t.id===noise?.responder);
+  const noiseTasks=noiseMode?planNoise({members:noiseCandidates,noise,obstacles:searchObstacles,step,budget,bounds,canStep:collision,canContact}):[];
   // Sygnał w grze zajmuje tylko jednostkę wyznaczoną do sprawdzenia.
   // Pozostali NPC zachowują własne trasy i kursory.
   const noiseIds=new Set(noiseTasks.map(p=>p.id));
@@ -541,7 +546,7 @@ function plan(budget, autoMove = false) {
   const output=[...guards,...tasks];
   draft = { sceneId:canvas.scene.id, stamp:snap(), output, auto, adapting,visibleAtPlan:marked.map(t=>t.id), roomDone:roomPlan?.done?[roomGoal.id]:[], searchRooms:searching&&!noiseMode&&!investigating&&!marked.length&&searchZones.length>0 };
   refresh();
-  if(noiseMode&&!noiseTasks.length)info('Brak dostępnej drogi do punktu dywersji.');
+  if(noiseMode&&!noiseTasks.length)info(noiseCandidates.some(t=>t.budget>0)?'Brak dostępnej drogi do punktu dywersji.':'Dostępni NPC są zajęci ważnymi punktami. Patrole kontynuowane.');
   if(roomPlan?.done)info('Brak dalszych osiągalnych Regionów. Zatwierdź zakończenie poszukiwania.');
   return output;
 }

@@ -195,3 +195,7 @@ Sam punkt dywersji na mapie nie przerywa rutyny wszystkich NPC. Tylko jedna wyzn
 ### Przydział dywersji według MOVE (0.3.17)
 
 Do nowego zgłoszenia na planszy wyznaczana jest dostępna jednostka z najwyższym efektywnym MOVE. Przy remisie wybierana jest najkrótsza osiągalna droga; niedostępne jednostki są pomijane. Już przydzielony NPC zachowuje zadanie do sprawdzenia zdarzenia, o ile może nadal do niego dotrzeć. Reszta kontynuuje swoje patrole.
+
+### Zachowanie obsady ważnych punktów gry (0.3.18)
+
+Przed przydzieleniem nowego punktu dywersji moduł zachowuje NPC znajdujących się przy Tile o wadze 5 lub odpowiedzialnych za dojście do nich. Każda obsadzona trasa zawierająca taki punkt zachowuje co najmniej jednego przypisanego patrolującego. Gdy nie ma wolnej jednostki, Ares nie odrywa patrolu od ważnego punktu; pozostałe trasy kontynuują ruch. Spośród wolnych jednostek nadal wybiera najwyższe MOVE, a następnie najkrótszą dostępną drogę.
