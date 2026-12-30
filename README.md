@@ -267,3 +267,9 @@ Debug / konfiguracja → Pamięć i alarm → Pobierz raport JSON. Jest to lokal
 
 ### 0.3.32 – Podgląd progów rozwoju
 Każda z czterech dziedzin pokazuje pasek 0–10. Uzgodnione zdolności RPG są oznaczone jako odblokowane lub oczekujące, a najbliższy próg wskazany pod listą. Panel korzysta z bieżących możliwości zapisanych w systemie rozwoju. Nie dodano nowych progów ani zmian zachowania; Behawiorystyka pozostaje fabularna.
+
+### 0.3.33 — fabularna ocena relacji
+
+W widoku Sesja, w sekcji Ocena Aresa, MG może zapisać tylko faktycznie zaobserwowane zdarzenie: agresję, samoobronę, pokojowy kontakt lub pomoc. Notatka jest opcjonalna. Historia jest osobnym ustawieniem świata i nie znika przy czyszczeniu ostatnich pozycji.
+
+Ocena RPG 0–10: agresja +2, samoobrona +2 przy Behawiorystyce 0 i proporcjonalnie mniej do 0 przy Behawiorystyce 10; pokojowy kontakt −1, pomoc −2. Wynik przeliczany z historii, z ograniczeniem 0–10 po każdym zdarzeniu. Przy wyniku 4+ sugerowana wrogość, 0–3.9 ostrożność lub przy 0 pokojowy kontakt. To początkowa, jawna mechanika fabularna do dalszego dostrojenia, nie automatyczna decyzja bojowa. Zatwierdzenie wywołuje dotychczasową funkcję wrogości na bieżącej scenie; nie wykonuje ruchu ani akcji ataku. Odrzucenie ukrywa przyciski do zmiany obserwacji lub Behawiorystyki. Stan wspólnego alarmu nadal podlega dotychczasowym regułom sieci.

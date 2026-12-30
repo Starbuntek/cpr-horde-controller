@@ -231,3 +231,11 @@
 .cpr-horde .hc-domain-features .unlocked .hc-feature-mark { color:var(--domain); font-weight:700; }
 .cpr-horde .hc-domain-features .locked .hc-feature-mark { color:#91a7af; }
 .cpr-horde .hc-domain-features small { color:var(--hc-muted); font-variant-numeric:tabular-nums; }
+
+/* Fabularne obserwacje relacji, niezależne od panelu alarmu. */
+.cpr-horde .hc-relation { margin:8px 0; padding:9px; border:1px solid var(--hc-line); border-radius:8px; background:#101e25; }
+.cpr-horde .hc-relation summary { cursor:pointer; font-weight:600; color:var(--hc-accent); margin-bottom:6px; }
+.cpr-horde .hc-relation label { display:grid; gap:3px; margin:5px 0; font-size:12px; }
+.cpr-horde .hc-relation-verdict { display:block; font-size:14px; color:#d5ecf2; }
+.cpr-horde .hc-relation-history { margin:4px 0; padding-left:20px; font-size:12px; overflow-wrap:anywhere; }
+.cpr-horde .hc-relation .hc-secondary-commands { flex-wrap:wrap; }

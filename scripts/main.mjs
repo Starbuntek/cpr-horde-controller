@@ -5,10 +5,11 @@ import { closedDoorBlocks, crossesSegment, passableClosedDoor } from './doors.mj
 import { collectZones } from './zones.mjs';
 import { assessRisk, threatValue } from './risk.mjs';
 import { decisionReport as buildDecisionReport } from './diagnostics.mjs';
+import { appendRelation, assessRelations, emptyRelations } from './relations.mjs';
 import { limitBehavior, defaultDomains, normalizeDomains, domainCapabilities, appendExperience } from './development.mjs';
 import { emptyMemory, observeMemory, memoryView, forgetLastPositions, setHostility, checkMemory, updateRoomMemory, updateInspectionMemory, cameraSweep, nextCamera, aresBehavior, alertLevel, setNoise, mergedAlertLevel, localBroadcastLevel, networkBehavior } from './memory.mjs';
 import { collectRoutes, routeName, patrolWeight, regularRoutes, planPatrol, planAdaptivePatrol, advancePatrolHistory, autoAssignRoutes, planGuards, protectedPatrolIds } from './patrol.mjs';
-import { escape, panelMarkup, experienceMarkup, domainProgressMarkup, patrolEditorMarkup, alertMeterMarkup, metricsMarkup, detectedMarkup, tokenLabels, stateMarkup, visibilityMarkup, membersMarkup, planMarkup, riskMarkup, memoryMarkup, patrolMarkup } from './panel.mjs';
+import { escape, panelMarkup, experienceMarkup, relationMarkup, domainProgressMarkup, patrolEditorMarkup, alertMeterMarkup, metricsMarkup, detectedMarkup, tokenLabels, stateMarkup, visibilityMarkup, membersMarkup, planMarkup, riskMarkup, memoryMarkup, patrolMarkup } from './panel.mjs';
 
 // Identyfikator modułu jest również przestrzenią nazw dla flag i ustawień Foundry.
 const ID = 'cpr-horde-controller';
@@ -431,6 +432,31 @@ async function addExperience(session,domain,note){
   refresh();
   return next.entries.at(-1);
 }
+// Osobna pamięć kampanii; nie dotyka pozycji, profilu ani alarmu.
+function relationAssessment(){
+  gm();
+  return assessRelations(game.settings.get(ID,'relationJournal'),developmentStats(),{
+    hostile:Boolean(canvas.scene.getFlag(ID,'memory')?.hostile),
+    rejected:canvas.scene.getFlag(ID,'relationDismissed')
+  });
+}
+async function recordRelation(kind,note=''){
+  gm();
+  const next=appendRelation(game.settings.get(ID,'relationJournal'),{kind,note});
+  await game.settings.set(ID,'relationJournal',next);
+  refresh();
+  return relationAssessment();
+}
+async function resolveRelation(approve,key){
+  gm();
+  const opinion=relationAssessment();
+  if(!opinion.action||opinion.dismissed||key!==opinion.key)throw new Error('Ocena zmieniła się. Sprawdź bieżącą rekomendację.');
+  if(approve===true)await reportAggression(opinion.action==='hostile');
+  else if(approve===false)await canvas.scene.setFlag(ID,'relationDismissed',opinion.key);
+  else throw new Error('Wybierz zatwierdzenie lub odrzucenie.');
+  refresh();
+  return relationAssessment();
+}
 async function setAlertGroup(name=''){
   gm();const raw=name===false?false:String(name??'').trim();
   if(raw!==false&&raw.length>40)throw new Error('Nazwa grupy: maksymalnie 40 znaków.');
@@ -851,6 +877,8 @@ function refresh() {
   root.find('[data-noise-status]').text(patrolPlacement?.kind==='noise'?'Kliknij pole dywersji na mapie (Esc anuluje).':view.noise?'Dywersja aktywna · '+Math.max(0,view.noise.until-view.tick)+' kroków do wygaśnięcia':'Brak aktywnej dywersji');
   root.find('[data-action="clear-noise"]').toggle(Boolean(view.noise));
   root.find('[data-detected]').html(detectedMarkup(state.visible,labels,visionEnabled(),memoryEnabled()&&visionEnabled()?view.lost:[]));
+  const relation=relationAssessment();
+  root.find('[data-relation]').html(relationMarkup(relation,game.settings.get(ID,'relationJournal')));
   root.find('[data-hostility]').text(view.hostile?'Drużyna uznana za wrogą':'Wrogość niezgłoszona');
   root.find('[data-action="report-aggression"]').toggle(!view.hostile);
   root.find('[data-action="clear-aggression"]').toggle(view.hostile);
@@ -1024,6 +1052,13 @@ function open() {
         const actions = { horde:()=>mark('horde'), target:()=>mark('target'), 'auto-targets':autoTargets,
           cover:()=>mark('cover'), sensor:()=>mark('sensor'), clear:()=>mark(null), select:chooseAll,
           'retreat-tile':()=>markZone('exit'),'retreat-room':()=>markZone('room'),'risk-room':()=>markZone('area'),'clear-zone':()=>markZone(null),
+          'relation-record':async()=>{
+            await recordRelation(html.find('[data-relation-kind]').val(),html.find('[data-relation-note]').val());
+            html.find('[data-relation-note]').val('');
+            info('Zapisano obserwację. Alarm pozostaje decyzją MG.');
+          },
+          'relation-approve':()=>resolveRelation(true,ev.currentTarget.dataset.relationKey),
+          'relation-dismiss':()=>resolveRelation(false,ev.currentTarget.dataset.relationKey),
           'experience-save':async()=>{
             await addExperience(html.find('[data-experience-session]').val(),html.find('[data-experience-domain]').val(),html.find('[data-experience-note]').val());
             html.find('[data-experience-note]').val('');
@@ -1058,6 +1093,7 @@ function open() {
 
 // 5. Hooki Foundry. Publiczne API służy wyłącznie MG (brak przycisków dla graczy).
 Hooks.once('init', () => {
+  game.settings.register(ID,'relationJournal',{name:'Obserwacje relacji Aresa',scope:'world',config:false,type:Object,default:emptyRelations(),onChange:()=>{if(canvas?.ready)refresh();}});
   game.settings.register(ID,'developmentJournal',{name:'Dziennik doświadczeń Aresa',scope:'world',config:false,type:Object,default:{entries:[]},onChange:()=>{if(canvas?.ready)refresh();}});
   game.settings.register(ID,'developmentStats',{name:'Dziedziny rozwoju Aresa',scope:'world',config:false,type:Object,default:defaultDomains(),onChange:()=>{draft=null;lastPlan=null;visionCache=null;if(canvas?.ready)refresh();}});
   game.settings.register(ID,'alertNetworks',{name:'Poziomy wspólnej sieci scen',scope:'world',config:false,type:Object,default:{},onChange:()=>{draft=null;lastPlan=null;if(canvas?.ready)refresh();}});
@@ -1080,7 +1116,7 @@ Hooks.once('init', () => {
   });
 });
 Hooks.once('ready', () => {
-  if (game.user.isGM) game.modules.get(ID).api = { open, openPatrolEditor, autoAssignPatrols, includePatrol, reportAggression, reportNoise, clearNoise, setAlertOverride, setDevelopmentStat, addExperience, decisionReport, setAlertGroup, resetAlertNetwork, broadcastAlertNetwork, mark, plan, apply, undo, initiative, autoTargets, visionState, markZone, setThreat, observe, stepObservation, stepAres, configureCamera, resetMemory, clearLastPositions, markPatrolPoints, createPatrolPointAt, setPatrolWeight, setProfile, setPanelView, assignPatrol, clearPatrol };
+  if (game.user.isGM) game.modules.get(ID).api = { open, openPatrolEditor, autoAssignPatrols, includePatrol, reportAggression, reportNoise, clearNoise, setAlertOverride, setDevelopmentStat, addExperience, recordRelation, relationAssessment, resolveRelation, decisionReport, setAlertGroup, resetAlertNetwork, broadcastAlertNetwork, mark, plan, apply, undo, initiative, autoTargets, visionState, markZone, setThreat, observe, stepObservation, stepAres, configureCamera, resetMemory, clearLastPositions, markPatrolPoints, createPatrolPointAt, setPatrolWeight, setProfile, setPanelView, assignPatrol, clearPatrol };
 });
 Hooks.on('getSceneControlButtons', controls => {
   if (!game.user.isGM) return;

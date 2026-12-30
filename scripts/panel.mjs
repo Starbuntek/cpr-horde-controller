@@ -1,5 +1,6 @@
 /* Warstwa prezentacji. Nie steruje tokenami ani nie zmienia mechaniki gry. */
 import { domainNames, normalizeDomains, defaultDomains, domainProgress } from './development.mjs';
+import { relationEvents } from './relations.mjs';
 export const escape = text => String(text ?? '').replace(/[&<>"']/g,
   c => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[c]));
 const button=(action,label,icon,cls='')=>`<button type="button" class="${cls}" data-action="${action}"><i class="fas fa-${icon}" aria-hidden="true"></i> ${label}</button>`;
@@ -7,7 +8,7 @@ const help=(s)=>`<p class="hc-help">${s}</p>`;
 export function domainProgressMarkup(key,stats=defaultDomains()){
   const entry=domainProgress(stats)[key];if(!entry)return '';
   const bar=`<div class="hc-domain-meter" role="progressbar" aria-valuemin="0" aria-valuemax="10" aria-valuenow="${entry.level}" aria-label="${escape(domainNames[key])}">${Array.from({length:10},(_,i)=>`<span class="${i<entry.level?'filled':''}"></span>`).join('')}</div>`;
-  if(entry.narrative)return bar+help('Zrozumienie ludzi: dziedzina fabularna MG. Nie zmienia automatycznie walki ani nastawienia.');
+  if(entry.narrative)return bar+help('Zrozumienie ludzi: wpływa na fabularną ocenę relacji. Nie zmienia automatycznie walki ani nastawienia.');
   const rows=entry.features.map(f=>`<li class="${f.unlocked?'unlocked':'locked'}"><span class="hc-feature-mark" aria-hidden="true">${f.unlocked?'✓':'○'}</span><small>${f.level}</small><span>${escape(f.label)}</span></li>`).join('');
   return bar+`<ul class="hc-domain-features" aria-label="Progi rozwoju">${rows}</ul>`+help(entry.next!==null?'Następny próg: '+entry.next:'Wszystkie obecnie zdefiniowane progi dostępne.');
 }
@@ -19,7 +20,7 @@ function domainCardMarkup(key){
 export function panelMarkup({hasMembers=false,debug=false}={}) {
   const view=debug?'debug':'session';
   return `<section class="cpr-horde" data-view="${view}">
-    <header class="hc-header"><div><span class="hc-eyebrow">NARZĘDZIA MISTRZA GRY</span><h2>Sterowanie grupą NPC</h2><p>Planowanie ruchu na aktualnej scenie</p></div><span class="hc-version">v0.3.32 · CPR</span></header>
+    <header class="hc-header"><div><span class="hc-eyebrow">NARZĘDZIA MISTRZA GRY</span><h2>Sterowanie grupą NPC</h2><p>Planowanie ruchu na aktualnej scenie</p></div><span class="hc-version">v0.3.33 · CPR</span></header>
     <nav class="hc-view-switch" aria-label="Widok panelu">
       <button type="button" data-action="view-session" aria-pressed="${!debug}"><i class="fas fa-dice" aria-hidden="true"></i> Sesja</button>
       <button type="button" data-action="view-debug" aria-pressed="${debug}"><i class="fas fa-bug" aria-hidden="true"></i> Debug / konfiguracja</button>
@@ -91,6 +92,13 @@ export function panelMarkup({hasMembers=false,debug=false}={}) {
         <div class="hc-command-buttons hc-main-commands">${button('step-ares','Krok','step-forward','hc-primary')}${button('apply','Wykonaj ruch','play','hc-execute')}${button('undo','Cofnij ruch','undo')}</div>
         <div class="hc-secondary-commands">${button('plan','Przelicz bez kroku','route','hc-subtle')}${button('clear-last-positions','Wyczyść ostatnie pozycje','eraser','hc-subtle')}<span data-debug-only>${button('select-auto','Tryb Aresa','brain','hc-subtle')}</span></div>
         <div class="hc-hostility"><span data-hostility class="hc-help"></span>${button('report-aggression','Agresja drużyny','exclamation-triangle','hc-aggression')}${button('clear-aggression','Zakończ wrogość','handshake','hc-subtle')}</div><div data-assignments class="hc-assignments"></div>
+        <details class="hc-relation" open><summary>Ocena Aresa: relacja z drużyną</summary>
+          <div data-relation aria-live="polite"></div>
+          <label>Zaobserwowane zdarzenie <select data-relation-kind>${Object.entries(relationEvents).map(([k,label])=>`<option value="${k}">${escape(label)}</option>`).join('')}</select></label>
+          <label>Opis (opcjonalny)<input type="text" data-relation-note maxlength="500" placeholder="Co Ares zaobserwował?"></label>
+          ${button('relation-record','Zapisz obserwację','book','hc-subtle')}
+          ${help('Ocena fabularna opiera się wyłącznie na obserwacjach potwierdzonych przez MG. Nie zmienia alarmu samodzielnie.')}
+        </details>
         <div class="hc-noise-controls"><label>Dywersja (kroki) <input data-noise-ttl type="number" min="1" max="60" value="8" aria-label="Czas dywersji"></label>${button('noise-placement','Wskaż dywersję','map-marker-alt','hc-subtle')}${button('clear-noise','Anuluj sygnał','times','hc-subtle')}<span data-noise-status class="hc-help" aria-live="polite"></span></div>
         <div data-plan aria-live="polite"></div>
       </div>
@@ -130,7 +138,7 @@ export function panelMarkup({hasMembers=false,debug=false}={}) {
 
 export function patrolEditorMarkup(){
   return `<section class="cpr-horde hc-patrol-editor">
-    <header class="hc-header"><div><span class="hc-eyebrow">TILE CONTROLS</span><h2>Edytor patroli Aresa</h2><p>Waga 0: punkt poszukiwania. Wagi 1–5: patrol.</p></div><span class="hc-version">v0.3.32 · CPR</span></header>
+    <header class="hc-header"><div><span class="hc-eyebrow">TILE CONTROLS</span><h2>Edytor patroli Aresa</h2><p>Waga 0: punkt poszukiwania. Wagi 1–5: patrol.</p></div><span class="hc-version">v0.3.33 · CPR</span></header>
     <div class="hc-section"><h3>Punkty patrolowe</h3><div class="hc-section-body">
       <div class="hc-fields"><label>Trasa<input data-patrol-name list="hc-patrol-route-options" type="text" maxlength="40" value="Patrol A"><datalist id="hc-patrol-route-options" data-patrol-options></datalist></label><label>Waga (0–5; 0 = szukanie)<input type="number" data-patrol-weight min="0" max="5" value="3"></label><label>Nr istniejącego Tile (0 = następny)<input type="number" data-patrol-order min="0" max="9999" value="0"></label><label>Losowe pole wokół punktu (0–2)<input type="number" data-point-tolerance min="0" max="2" value="1"></label><label>Strategia<select data-patrol-strategy><option value="ordered">Stała kolejność</option><option value="adaptive">Zmienne priorytety</option></select></label></div>
       <div class="hc-action-grid">${button('patrol-create','Umieść punkty patrolu','map-marker-alt','hc-primary')}${button('search-create','Umieść punkty poszukiwań','search','hc-primary')}${button('patrol-point','Oznacz istniejący Tile','map-pin')}${button('patrol-weight','Zmień wagę','sliders-h')}${button('patrol-unpoint','Usuń oznaczenie Tile','eraser')}</div>
@@ -223,4 +231,14 @@ export function experienceMarkup(journal){
     const stats=normalizeDomains(e.stats);
     return `<article class="hc-experience-entry"><strong>${escape(e.session)}</strong><small>${escape(domainNames[e.domain]??'Inne')} · ${escape(String(e.at??'').slice(0,10))}</small><p>${escape(e.note)}</p><small>S ${stats.strategy} | T ${stats.technology} | A ${stats.adaptation} | B ${stats.behaviorism}</small></article>`;
   }).join('');
+}
+
+export function relationMarkup(view,journal){
+  const titles={unknown:'Brak obserwacji',caution:'Zalecana ostrożność',hostile:'Rekomendowana wrogość',peaceful:'Możliwy pokojowy kontakt'};
+  const details=Object.entries(view.counts).filter(([,n])=>n>0).map(([k,n])=>escape(relationEvents[k])+': '+n).join(' · ');
+  const reason=view.entries?('Ocena: '+view.score+'/10 · B '+view.level+'/10. '+details):'Dodaj zaobserwowane wydarzenie, aby rozpocząć ocenę.';
+  const verdict=view.action==='hostile'?'Zatwierdź wrogość na scenie':'Zatwierdź zakończenie wrogości na scenie';
+  const controls=view.action&&!view.dismissed?`<div class="hc-secondary-commands"><button type="button" class="hc-primary" data-action="relation-approve" data-relation-key="${escape(view.key)}">${verdict}</button><button type="button" data-action="relation-dismiss" data-relation-key="${escape(view.key)}">Odrzuć</button></div>`:view.dismissed?help('Odrzucono. Nowa ocena po kolejnej obserwacji lub zmianie behawiorystyki.'):'';
+  const recent=(journal?.entries??[]).slice(-3).reverse().filter(e=>e&&Object.hasOwn(relationEvents,e.kind)).map(e=>`<li>${escape(relationEvents[e.kind])}${e.note?' — '+escape(e.note):''}</li>`).join('');
+  return `<strong class="hc-relation-verdict">${titles[view.recommendation]}</strong>${help(reason)}${recent?`<ul class="hc-relation-history">${recent}</ul>`:''}${controls}`;
 }

@@ -715,3 +715,30 @@ test('decision report is read-only and omits hidden coordinates, actor names and
  const json=JSON.stringify(report);assert.doesNotMatch(json,/"x":|"y":|"actor":|"id":|"name":"stealth"/);
  game.user.isGM=false;try{assert.throws(()=>api.decisionReport(),/Tylko MG/);}finally{game.user.isGM=true;}
 });
+
+test('fictional relationship recommendation never changes hostility until explicit approval',async()=>{
+ const ns='cpr-horde-controller';
+ await api.resetMemory();await api.setAlertOverride(null);
+ const previous=JSON.stringify(scene.getFlag(ns,'memory'));
+ await api.recordRelation('aggression','First observed event');
+ await api.recordRelation('aggression','Second observed event');
+ const opinion=api.relationAssessment();
+ assert.equal(opinion.action,'hostile');
+ assert.equal(JSON.stringify(scene.getFlag(ns,'memory')),previous);
+ await api.resolveRelation(false,opinion.key);
+ assert.equal(api.relationAssessment().dismissed,true);
+ assert.equal(JSON.stringify(scene.getFlag(ns,'memory')),previous);
+ await assert.rejects(api.resolveRelation(true,opinion.key),/zmieniła/);
+ await api.recordRelation('aggression','Another observation');
+ const next=api.relationAssessment();assert.equal(next.dismissed,false);
+ const coords=tokens.map(t=>[t.id,t.document.x,t.document.y]);
+ await api.resolveRelation(true,next.key);
+ assert.equal(scene.getFlag(ns,'memory').hostile,true);
+ assert.deepEqual(tokens.map(t=>[t.id,t.document.x,t.document.y]),coords);
+ await api.recordRelation('aid');await api.recordRelation('aid');await api.recordRelation('aid');
+ const peace=api.relationAssessment();assert.equal(peace.action,'peaceful');
+ await api.resolveRelation(true,peace.key);assert.equal(scene.getFlag(ns,'memory').hostile,false);
+ const journal=JSON.stringify(game.settings.get(ns,'relationJournal'));
+ await api.clearLastPositions();assert.equal(JSON.stringify(game.settings.get(ns,'relationJournal')),journal);
+ game.user.isGM=false;try{await assert.rejects(api.recordRelation('aid'),/Tylko MG/);}finally{game.user.isGM=true;}
+});

@@ -1,0 +1,31 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {emptyRelations,appendRelation,assessRelations} from '../scripts/relations.mjs';
+import {panelMarkup,relationMarkup} from '../scripts/panel.mjs';
+const add=(journal,kind,note='')=>appendRelation(journal,{kind,note},new Date('2045-01-01'));
+test('fictional relationship assessment requires explicit evidence and changes with understanding',()=>{
+  let journal=emptyRelations();
+  assert.equal(assessRelations(journal,{behaviorism:0}).recommendation,'unknown');
+  journal=add(add(journal,'defense'),'defense');
+  assert.equal(assessRelations(journal,{behaviorism:0}).action,'hostile');
+  assert.equal(assessRelations(journal,{behaviorism:10}).recommendation,'peaceful');
+  journal=add(add(journal,'aggression'),'aggression');
+  assert.equal(assessRelations(journal,{behaviorism:10}).action,'hostile');
+  journal=add(add(journal,'aid'),'aid');
+  assert.equal(assessRelations(journal,{behaviorism:10},{hostile:true}).action,'peaceful');
+});
+test('rejected advice stays dismissed until evidence or understanding changes',()=>{
+  const journal=add(add(emptyRelations(),'aggression'),'aggression','<script>');
+  const opinion=assessRelations(journal,{behaviorism:0});
+  assert.equal(assessRelations(journal,{behaviorism:0},{rejected:opinion.key}).dismissed,true);
+  assert.equal(assessRelations(add(journal,'dialogue'),{behaviorism:0},{rejected:opinion.key}).dismissed,false);
+  assert.equal(assessRelations(journal,{behaviorism:1},{rejected:opinion.key}).dismissed,false);
+  const html=relationMarkup(opinion,journal);
+  assert.match(html,/data-action="relation-approve"/);
+  assert.match(html,/data-action="relation-dismiss"/);
+  assert.match(html,/&lt;script&gt;/);
+  assert.doesNotMatch(html,/<script>/);
+  assert.match(panelMarkup(),/data-action="relation-record"/);
+  assert.throws(()=>add(journal,'invalid'));
+  assert.throws(()=>add(journal,'aid','x'.repeat(501)));
+});
