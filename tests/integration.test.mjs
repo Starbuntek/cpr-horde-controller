@@ -763,3 +763,22 @@ test('GM records a fictional completed-plan outcome once without modifying game 
  await api.clearLastPositions();assert.equal(JSON.stringify(game.settings.get(ns,'outcomeJournal')),history);
  game.user.isGM=false;try{await assert.rejects(api.recordOutcome('other','failure','Test'),/Tylko MG/);}finally{game.user.isGM=true;}
 });
+
+test('knowledge view is read-only, distinguishes unknown vision, and excludes hidden token info',async()=>{
+ const ns='cpr-horde-controller';
+ const stealth=tokens.find(t=>t.id==='stealth');stealth.document.hidden=true;
+ await game.settings.set(ns,'expectedTargets',6);
+ await api.setProfile('auto');
+ const saved=JSON.stringify(scene.getFlag(ns,'memory')),coords=tokens.map(t=>[t.id,t.document.x,t.document.y]);
+ const knowledge=api.aresKnowledge();
+ assert.equal(knowledge.inference.expected,6);
+ assert.equal(knowledge.observation.contacts.length,0);
+ assert.doesNotMatch(JSON.stringify(knowledge),/"x":|"y":|"id":|"name":"stealth"/);
+ assert.equal(JSON.stringify(scene.getFlag(ns,'memory')),saved);assert.deepEqual(tokens.map(t=>[t.id,t.document.x,t.document.y]),coords);
+ await game.settings.set(ns,'sharedVision',false);await api.setProfile('rush');
+ const manual=api.aresKnowledge();assert.equal(manual.observation.contacts,null);assert.equal(manual.inference.unconfirmed,null);
+ assert.equal(manual.decision.source,'manual');
+ await game.settings.set(ns,'sharedVision',true);
+ await api.setPanelView('analysis');assert.equal(game.settings.get(ns,'panelView'),'analysis');
+ game.user.isGM=false;try{assert.throws(()=>api.aresKnowledge(),/Tylko MG/);}finally{game.user.isGM=true;}
+});

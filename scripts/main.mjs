@@ -5,12 +5,13 @@ import { closedDoorBlocks, crossesSegment, passableClosedDoor } from './doors.mj
 import { collectZones } from './zones.mjs';
 import { assessRisk, threatValue } from './risk.mjs';
 import { decisionReport as buildDecisionReport } from './diagnostics.mjs';
+import { knowledgeSnapshot } from './knowledge.mjs';
 import { appendOutcome, emptyOutcomes, planOutcomeContext } from './outcomes.mjs';
 import { appendRelation, assessRelations, emptyRelations } from './relations.mjs';
 import { limitBehavior, defaultDomains, normalizeDomains, domainCapabilities, appendExperience } from './development.mjs';
 import { emptyMemory, observeMemory, memoryView, forgetLastPositions, setHostility, checkMemory, updateRoomMemory, updateInspectionMemory, cameraSweep, nextCamera, aresBehavior, alertLevel, setNoise, mergedAlertLevel, localBroadcastLevel, networkBehavior } from './memory.mjs';
 import { collectRoutes, routeName, patrolWeight, regularRoutes, planPatrol, planAdaptivePatrol, advancePatrolHistory, autoAssignRoutes, planGuards, protectedPatrolIds } from './patrol.mjs';
-import { escape, panelMarkup, experienceMarkup, relationMarkup, outcomesMarkup, domainProgressMarkup, patrolEditorMarkup, alertMeterMarkup, metricsMarkup, detectedMarkup, tokenLabels, stateMarkup, visibilityMarkup, membersMarkup, planMarkup, riskMarkup, memoryMarkup, patrolMarkup } from './panel.mjs';
+import { escape, panelMarkup, experienceMarkup, relationMarkup, outcomesMarkup, knowledgeMarkup, domainProgressMarkup, patrolEditorMarkup, alertMeterMarkup, metricsMarkup, detectedMarkup, tokenLabels, stateMarkup, visibilityMarkup, membersMarkup, planMarkup, riskMarkup, memoryMarkup, patrolMarkup } from './panel.mjs';
 
 // Identyfikator modułu jest również przestrzenią nazw dla flag i ustawień Foundry.
 const ID = 'cpr-horde-controller';
@@ -67,7 +68,7 @@ async function shareLocalAlert(scene,view){
   const group=networkGroup(scene);
   if(group?.scenes.length>=2)await setNetworkLevel(group,localBroadcastLevel(view),true);
 }
-const panelView=()=>{const v=game.settings.get(ID,'panelView');return ['debug','development'].includes(v)?v:'session';};
+const panelView=()=>{const v=game.settings.get(ID,'panelView');return ['debug','development','analysis'].includes(v)?v:'session';};
 const alarmTrigger=()=>game.settings.get(ID,'alarmTrigger')==='contact'?'contact':'aggression';
 const alarmResponse=()=>game.settings.get(ID,'alarmResponse')??'hold';
 const doorPolicy=()=>game.settings.get(ID,'doorPolicy')==='open'?'open':'pass';
@@ -189,6 +190,20 @@ function decisionReport(){
       return {id:t.id,move:moveStat(t),route,routeOrder:routes.get(route)?.find(p=>p.id===cursor)?.order};
     }),
     plan:selected?.output??[],planState:draft?'draft':lastPlan?'last-approved':'none',doorPolicy:doorPolicy(),patrolStrategy:adaptivePatrol()?'adaptive':'ordered',pointTolerance:pointTolerance()
+  });
+}
+// Widok MG bez kroków obserwacji, zapisu pamięci i wglądu w ukryte tokeny.
+function aresKnowledge(state=visionState(),view=memoryViewFor(state),behavior=behaviorFor(state)){
+  gm();
+  const shared=visionEnabled(),enabled=memoryEnabled(),profile=cfg(),network=sharedLevel(),override=profile==='auto'?alertOverride():null;
+  const valid=Boolean(shared&&state.enabled&&!state.errors.length);
+  const local=alertLevel(view);
+  return knowledgeSnapshot({
+    shared,observers:state.enabled,errors:state.errors.length,memoryEnabled:enabled,
+    visible:valid?state.visible.map(t=>({id:t.id,name:t.name})):[],
+    memory:view,expected:game.settings.get(ID,'expectedTargets'),
+    profile,behavior,local,network,override,effective:valid&&enabled?mergedAlertLevel(view,override,network):0,
+    relation:relationAssessment(),outcomes:game.settings.get(ID,'outcomeJournal')
   });
 }
 function exportDecisionReport(){
@@ -904,8 +919,10 @@ function refresh() {
   root.find('[data-action="view-session"]').attr('aria-pressed',String(panelView()==='session'));
   root.find('[data-action="view-debug"]').attr('aria-pressed',String(panelView()==='debug'));
   root.find('[data-action="view-development"]').attr('aria-pressed',String(panelView()==='development'));
+  root.find('[data-action="view-analysis"]').attr('aria-pressed',String(panelView()==='analysis'));
   const routes=patrolRoutes();
   const behavior=behaviorFor(state,routes);
+  if(panelView()==='analysis')root.find('[data-knowledge]').html(knowledgeMarkup(aresKnowledge(state,view,behavior)));
   if(view.noise&&patrolPlacement?.kind!=='noise'){
     const remaining=Math.max(0,view.noise.until-view.tick);
     const responder=view.noise.responder?labels.get(view.noise.responder)??view.noise.responder:null;
@@ -984,7 +1001,7 @@ async function run(fn) {
 }
 // To wyłącznie preferencja lokalnego interfejsu; bez kroku obserwacji ani zmian planu.
 async function setPanelView(view){
-  gm();if(!['session','debug','development'].includes(view))throw new Error('Nieznany widok panelu.');
+  gm();if(!['session','debug','development','analysis'].includes(view))throw new Error('Nieznany widok panelu.');
   await game.settings.set(ID,'panelView',view);
   if(panel?.rendered){
     refresh();
@@ -1067,7 +1084,7 @@ function open() {
           if(!busy)try{exportDecisionReport();}catch(error){warn(error.message??String(error));}
           return;
         }
-        if(['view-session','view-debug','view-development'].includes(name)){
+        if(['view-session','view-debug','view-development','view-analysis'].includes(name)){
           if(!busy)setPanelView(name.replace('view-','')).catch(error=>warn(error.message));
           return;
         }
@@ -1126,7 +1143,7 @@ Hooks.once('init', () => {
   game.settings.register(ID,'developmentStats',{name:'Dziedziny rozwoju Aresa',scope:'world',config:false,type:Object,default:defaultDomains(),onChange:()=>{draft=null;lastPlan=null;visionCache=null;if(canvas?.ready)refresh();}});
   game.settings.register(ID,'alertNetworks',{name:'Poziomy wspólnej sieci scen',scope:'world',config:false,type:Object,default:{},onChange:()=>{draft=null;lastPlan=null;if(canvas?.ready)refresh();}});
   game.settings.register(ID,'doorPolicy',{name:'Zasada ruchu przez drzwi',scope:'world',config:false,type:String,default:'pass',choices:{pass:'Przejście bez otwierania',open:'Otwieranie podczas poszukiwań'}});
-  game.settings.register(ID,'panelView',{name:'Widok panelu MG',scope:'client',config:false,type:String,default:'session',choices:{session:'Sesja',debug:'Debug',development:'Rozwój'}});
+  game.settings.register(ID,'panelView',{name:'Widok panelu MG',scope:'client',config:false,type:String,default:'session',choices:{session:'Sesja',debug:'Debug',development:'Rozwój',analysis:'Analiza'}});
   game.settings.register(ID,'alarmTrigger',{name:'Wyzwalacz alarmu Aresa',scope:'world',config:false,type:String,default:'aggression',choices:{aggression:'Zgłoszona agresja',contact:'Utrzymany kontakt'}});
   game.settings.register(ID,'alarmResponse',{name:'Reakcja Aresa na alarm',scope:'world',config:false,type:String,default:'hold',choices:{hold:'Czekaj na MG',rush:'Wręcz',cover:'Wręcz + osłony',retreat:'Wycofanie',charge:'Szarża'}});
   game.settings.register(ID,'pointTolerance',{name:'Tolerancja punktów (pola)',scope:'world',config:false,type:Number,default:1});
@@ -1144,7 +1161,7 @@ Hooks.once('init', () => {
   });
 });
 Hooks.once('ready', () => {
-  if (game.user.isGM) game.modules.get(ID).api = { open, openPatrolEditor, autoAssignPatrols, includePatrol, reportAggression, reportNoise, clearNoise, setAlertOverride, setDevelopmentStat, addExperience, recordRelation, relationAssessment, resolveRelation, recordOutcome, decisionReport, setAlertGroup, resetAlertNetwork, broadcastAlertNetwork, mark, plan, apply, undo, initiative, autoTargets, visionState, markZone, setThreat, observe, stepObservation, stepAres, configureCamera, resetMemory, clearLastPositions, markPatrolPoints, createPatrolPointAt, setPatrolWeight, setProfile, setPanelView, assignPatrol, clearPatrol };
+  if (game.user.isGM) game.modules.get(ID).api = { open, openPatrolEditor, autoAssignPatrols, includePatrol, reportAggression, reportNoise, clearNoise, setAlertOverride, setDevelopmentStat, addExperience, recordRelation, relationAssessment, resolveRelation, recordOutcome, decisionReport, aresKnowledge, setAlertGroup, resetAlertNetwork, broadcastAlertNetwork, mark, plan, apply, undo, initiative, autoTargets, visionState, markZone, setThreat, observe, stepObservation, stepAres, configureCamera, resetMemory, clearLastPositions, markPatrolPoints, createPatrolPointAt, setPatrolWeight, setProfile, setPanelView, assignPatrol, clearPatrol };
 });
 Hooks.on('getSceneControlButtons', controls => {
   if (!game.user.isGM) return;

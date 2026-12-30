@@ -1,0 +1,28 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {knowledgeSnapshot} from '../scripts/knowledge.mjs';
+import {knowledgeMarkup,panelMarkup} from '../scripts/panel.mjs';
+test('RPG knowledge distinguishes visible contacts, recorded history and declared expectations without coordinates',()=>{
+ const input={shared:true,observers:2,memoryEnabled:true,visible:[{id:'one',name:'Known',x:10}],memory:{tick:3,records:[{id:'one',name:'Known',age:0},{id:'two',name:'Remembered',x:100,age:2}],noise:{x:10,until:7}},expected:5,profile:'auto',behavior:{mode:'search',message:'Existing fictional rule'},local:2,network:3,effective:3,relation:{entries:2,score:4,recommendation:'hostile'},outcomes:{entries:[{kind:'patrol',result:'failure'}]},candidates:[{name:'Hidden'}]};
+ const s=knowledgeSnapshot(input);
+ assert.deepEqual(s.observation.contacts,[{name:'Known'}]);
+ assert.deepEqual(s.memory.contacts,[{name:'Remembered',age:2,checked:false}]);
+ assert.equal(s.inference.known,2);assert.equal(s.inference.unconfirmed,3);
+ assert.equal(s.memory.signalRemaining,4);assert.equal(s.decision.source,'network');
+ assert.equal(s.judgment.outcomes.failure,1);assert.equal(s.judgment.hostile,false);
+ assert.doesNotMatch(JSON.stringify(s),/Hidden|"id"|"x"|"y"/);
+ assert.equal(knowledgeSnapshot({...input,expected:0}).inference.unconfirmed,null);
+ assert.equal(knowledgeSnapshot({...input,override:1}).decision.source,'override');
+});
+test('unavailable vision is unknown, never manual omniscience; HTML escapes observed names',()=>{
+ const input={visible:[{id:'one',name:'<script>'}],observers:1,profile:'rush',memoryEnabled:true,expected:2};
+ for(const options of [{shared:false},{shared:true,observers:0},{shared:true,errors:1}]){
+  const s=knowledgeSnapshot({...input,...options});
+  assert.equal(s.observation.available,false);assert.equal(s.observation.contacts,null);assert.equal(s.inference.unconfirmed,null);
+  assert.doesNotMatch(JSON.stringify(s),/<script>/);assert.equal(s.decision.source,'manual');
+ }
+ const html=knowledgeMarkup(knowledgeSnapshot({...input,shared:true}));
+ assert.match(html,/&lt;script&gt;/);assert.doesNotMatch(html,/<script>/);
+ assert.match(panelMarkup(),/data-action="view-analysis"/);
+ assert.equal(knowledgeSnapshot({shared:true,observers:0,memoryEnabled:true,profile:'auto',network:4,override:3}).decision.source,'unavailable');
+});

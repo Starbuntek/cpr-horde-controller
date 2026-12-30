@@ -244,3 +244,19 @@
 .cpr-horde .hc-outcome-table th,.cpr-horde .hc-outcome-table td { padding:5px 3px; border-bottom:1px solid var(--hc-line); text-align:center; }
 .cpr-horde .hc-outcome-table th:first-child { text-align:left; }
 .cpr-horde .hc-outcome-table thead th { color:var(--hc-muted); }
+
+/* Osobny widok interpretacji, nie dodatkowy sterownik gry. */
+.cpr-horde .hc-view-switch { grid-template-columns:repeat(4,minmax(0,1fr)); }
+.cpr-horde .hc-analysis-page { display:none; }
+.cpr-horde[data-view="analysis"] .hc-analysis-page { display:block; }
+.cpr-horde[data-view="analysis"] > :not(.hc-header):not(.hc-view-switch):not(.hc-analysis-page) { display:none!important; }
+.cpr-horde .hc-knowledge-grid { display:grid; gap:8px; }
+.cpr-horde .hc-knowledge-card { padding:9px 10px; border:1px solid var(--hc-line); border-left:3px solid #6c8490; border-radius:7px; background:#101e25; overflow-wrap:anywhere; }
+.cpr-horde .hc-knowledge-card h4 { margin:0 0 5px; font-size:14px; color:#d5ecf2; }
+.cpr-horde .hc-knowledge-card.fact { border-left-color:#61c6ac; }
+.cpr-horde .hc-knowledge-card.memory { border-left-color:#51a8dc; }
+.cpr-horde .hc-knowledge-card.inference { border-left-color:#dfa958; }
+.cpr-horde .hc-knowledge-card.judgment { border-left-color:#bd98e3; }
+.cpr-horde .hc-knowledge-card.decision { border-left-color:#6ad0da; }
+.cpr-horde .hc-knowledge-card .hc-help { margin:4px 0; }
+.cpr-horde .hc-knowledge-card ul { margin:4px 0; padding-left:20px; font-size:12px; }
