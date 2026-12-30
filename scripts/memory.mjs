@@ -1,0 +1,34 @@
+/* Pamięć fikcyjnych NPC w świecie gry. Dane wejściowe zawierają wyłącznie wykryte tokeny. */
+export const emptyMemory=()=>({tick:0,contactSince:null,alerted:false,records:[]});
+export function observeMemory(previous,visible,{ttl=3,advance=false}={}){
+  const base=previous??emptyMemory(),tick=(Number(base.tick)||0)+(advance?1:0);
+  const seen=new Set(visible.map(t=>t.id));
+  const records=new Map((base.records??[]).filter(r=>tick-r.lastSeen<ttl||seen.has(r.id)).map(r=>[r.id,{...r}]));
+  for(const t of visible){
+    // Nigdy nie aktualizujemy współrzędnych osoby, której nie ma w widocznej puli.
+    records.set(t.id,{id:t.id,name:t.name,x:t.x,y:t.y,w:t.w,h:t.h,lastSeen:tick,checked:false});
+  }
+  const contactSince=visible.length?(base.contactSince??tick):null;
+  const outstanding=[...records.values()].some(r=>!r.checked);
+  const alerted=Boolean((outstanding||visible.length)&&(base.alerted||(contactSince!==null&&tick>contactSince)));
+  return {tick,contactSince,alerted,records:[...records.values()].sort((a,b)=>a.id.localeCompare(b.id))};
+}
+export function memoryView(memory,visibleIds=[],ttl=3){
+  const m=memory??emptyMemory(),visible=new Set(visibleIds);
+  const records=(m.records??[]).filter(r=>m.tick-r.lastSeen<ttl||visible.has(r.id)).map(r=>({...r,visible:visible.has(r.id),age:m.tick-r.lastSeen}));
+  const lost=records.filter(r=>!r.visible&&!r.checked);
+  const status=visible.size?(m.alerted?'alarm':'suspicion'):lost.length?'search':'calm';
+  return {tick:m.tick,status,records,lost};
+}
+export function checkMemory(memory,ids){
+  const set=new Set(ids);return {...memory,records:memory.records.map(r=>set.has(r.id)?{...r,checked:true}:r)};
+}
+// Kąt kamery na mapie obracamy po zadanym łuku, z odbiciem na krańcach.
+export function cameraSweep(base,span=180,step=45){
+  return {base:((Number(base)||0)%360+360)%360,span:Math.max(1,Math.min(360,Number(span)||180)),step:Math.max(1,Math.min(180,Number(step)||45)),offset:0,direction:1};
+}
+export function nextCamera(s){
+  const half=s.span/2,offset=Math.max(-half,Math.min(half,s.offset+s.step*s.direction));
+  const direction=offset>=half?-1:offset<=-half?1:s.direction;
+  return {sweep:{...s,offset,direction},rotation:((s.base+offset)%360+360)%360};
+}

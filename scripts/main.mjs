@@ -1,9 +1,10 @@
-import { planHorde, overlaps } from './planner.mjs';
+import { planHorde, planSearch, overlaps } from './planner.mjs';
 import { createObserver, sharedSight, tokenSamples, fullyOutsideSight } from './vision.mjs';
 import { closedDoorBlocks } from './doors.mjs';
 import { collectZones } from './zones.mjs';
 import { assessRisk, threatValue } from './risk.mjs';
-import { escape, panelMarkup, metricsMarkup, tokenLabels, stateMarkup, visibilityMarkup, membersMarkup, planMarkup, riskMarkup } from './panel.mjs';
+import { emptyMemory, observeMemory, memoryView, checkMemory, cameraSweep, nextCamera } from './memory.mjs';
+import { escape, panelMarkup, metricsMarkup, tokenLabels, stateMarkup, visibilityMarkup, membersMarkup, planMarkup, riskMarkup, memoryMarkup } from './panel.mjs';
 
 // Identyfikator modułu jest również przestrzenią nazw dla flag i ustawień Foundry.
 const ID = 'cpr-horde-controller';
@@ -17,6 +18,7 @@ let priorityId = null; // priorytet MG dla danej sceny
 let targetMode = 'auto';
 let distribution = 'balanced';
 let visionCache = null;
+let observationTimer=null, memoryQueue=Promise.resolve();
 
 const cfg = () => game.settings.get(ID, 'mode');
 const visionEnabled = () => game.settings.get(ID, 'sharedVision') !== false;
@@ -103,6 +105,52 @@ function visionState() {
   return state;
 }
 const targets = () => visionState().visible;
+const memoryEnabled=()=>game.settings.get(ID,'memoryEnabled')===true;
+const memoryTTL=()=>Math.max(1,Math.min(20,Number(game.settings.get(ID,'memoryTTL'))||3));
+const currentMemory=()=>canvas.scene.getFlag?.(ID,'memory')??emptyMemory();
+const memoryViewFor=state=>memoryView(currentMemory(),memoryEnabled()&&visionEnabled()?state.visible.map(t=>t.id):[],memoryTTL());
+// Zapisujemy tylko zmianę obserwacji na aktualnej scenie. Nigdy przy wyłączonej wspólnej wizji.
+function observe({advance=false,checked=[]}={}){
+  const scene=canvas.scene;
+  const job=memoryQueue.catch(()=>{}).then(async()=>{
+    if(!game.user.isGM||!canvas.ready||canvas.scene.id!==scene.id||!memoryEnabled()||!visionEnabled())return;
+    const state=visionState(),old=currentMemory();
+    const visible=state.visible.map(t=>rect(t));
+    let next=observeMemory(old,visible,{ttl:memoryTTL(),advance});
+    const lost=new Set(memoryView(next,state.visible.map(t=>t.id),memoryTTL()).lost.map(r=>r.id));
+    next=checkMemory(next,checked.filter(id=>lost.has(id)));
+    if(JSON.stringify(old)!==JSON.stringify(next))await scene.setFlag(ID,'memory',next);
+    refresh();
+  });
+  memoryQueue=job;return job;
+}
+function queueObservation(){
+  if(!game.user.isGM||!canvas?.ready||!memoryEnabled()||!visionEnabled())return;
+  clearTimeout(observationTimer);
+  observationTimer=setTimeout(()=>{if(!busy)observe().catch(error=>console.error(ID,error));},75);
+}
+async function stepObservation(){
+  gm();if(!memoryEnabled()||!visionEnabled())throw new Error('Najpierw włącz zbieranie obserwacji i wspólny wzrok.');
+  await observe();
+  for(const camera of sensors()){
+    const sweep=camera.document.getFlag(ID,'cameraSweep');
+    if(!sweep||!camera.document.sight?.enabled)continue;
+    const next=nextCamera(sweep);await camera.document.update({rotation:next.rotation},{animate:false});await camera.document.setFlag(ID,'cameraSweep',next.sweep);
+  }
+  draft=null;visionCache=null;await observe({advance:true});
+}
+async function configureCamera(span,step,enabled=true){
+  gm();const selected=canvas.tokens.controlled.filter(t=>role(t)==='sensor');
+  if(!selected.length)return warn('Zaznacz oznaczone tokeny kamer.');
+  for(const t of selected){
+    if(enabled)await t.document.setFlag(ID,'cameraSweep',cameraSweep(t.document.rotation,span,step));
+    else await t.document.unsetFlag(ID,'cameraSweep');
+  }
+  draft=null;refresh();info(`Zmieniono obrót ${selected.length} kamer.`);
+}
+async function resetMemory(){
+  gm();await memoryQueue.catch(()=>{});await canvas.scene.unsetFlag(ID,'memory');draft=null;lastPlan=null;refresh();
+}
 function autoTargets() {
   gm();
   const players = [...new Map([...playerTokens(),...all().filter(t=>role(t)==='target'&&usableTarget(t))].map(t=>[t.id,t])).values()];
@@ -145,6 +193,7 @@ function snap() {
     scene:canvas.scene.id, distance:canvas.scene.grid.distance, mode:cfg(), vision:visionEnabled(), targetMode, priorityId, distribution, target:targets().map(t => t.id).sort(), candidates:targetCandidates().map(t=>t.id).sort(),
     tokens:all().map(t => [t.id,t.document.x,t.document.y,t.document.width,t.document.height,t.document.hidden,role(t),hp(t),moveStat(t),t.document.sight?.enabled,t.document.sight?.range,t.document.sight?.angle,t.document.rotation]).sort(compare),
     walls:canvas.scene.walls.map(w => [w.id,w.c,w.move,w.sight,w.door,w.ds,w.dir,w.threshold]).sort(compare),
+    memory:cfg()==='search'?currentMemory():null,
     zones:retreatZones().map(z=>[z.id,z.kind,z.stamp]).sort(compare),riskSettings:[game.settings.get(ID,'expectedTargets'),game.settings.get(ID,'riskRadius'),game.settings.get(ID,'threatRatings')]
   });
 }
@@ -227,11 +276,14 @@ function plan(budget, autoMove = false) {
   const mobs = horde();
   const state = visionState();
   const marked = state.visible;
+  const searching=cfg()==='search';
+  const lost=searching&&memoryEnabled()&&visionEnabled()?memoryViewFor(state).lost:[];
+  if(searching&&!lost.length)throw new Error('Brak niezweryfikowanej ostatniej pozycji. Włącz pamięć i zbierz obserwacje.');
   const zones=cfg()==='retreat'?availableZones(state):[];
   const explicitRetreat=cfg()==='retreat'&&zones.length>0;
-  if (!mobs.length || (!state.candidates.length&&!explicitRetreat)) throw new Error('Oznacz widoczną hordę i wskaż cel (T lub oznaczenie celu).');
-  if (visionEnabled() && state.errors.length && !state.enabled && !explicitRetreat) throw new Error('Nie udało się obliczyć pola widzenia: '+state.errors[0]);
-  if (!marked.length && !explicitRetreat) {
+  if (!mobs.length || (!state.candidates.length&&!explicitRetreat&&!searching)) throw new Error('Oznacz widoczną hordę i wskaż cel (T lub oznaczenie celu).');
+  if (visionEnabled() && state.errors.length && !state.enabled && !explicitRetreat&&!searching) throw new Error('Nie udało się obliczyć pola widzenia: '+state.errors[0]);
+  if (!marked.length && !explicitRetreat&&!searching) {
     draft=null; refresh();
     throw new Error(!state.enabled && visionEnabled() ? 'Żaden obserwator nie ma włączonego Vision lub aktywnej percepcji światła.' : 'Horda nie widzi żadnego celu. Ruch ofensywny wstrzymany.');
   }
@@ -255,8 +307,12 @@ function plan(budget, autoMove = false) {
       hidePolygons.set(t.id,polygon);
     }
   }
-  const output = planHorde({
-    members:mobs.map(t => ({...rect(t),elevation:t.document.elevation??0,budget:movementBudget(t,budget,autoMove)})), targets:marked.map(t=>({...rect(t),threat:getThreat(t)})), obstacles:all().filter(impassableToken).map(rect),
+  const members=mobs.map(t => ({...rect(t),elevation:t.document.elevation??0,budget:movementBudget(t,budget,autoMove)}));
+  // Poszukiwanie nie bierze pozycji niewykrytych graczy do obliczeń ścieżki.
+  const seenIds=new Set(marked.map(t=>t.id));
+  const output = searching?planSearch({members,goals:lost,step,budget,bounds,
+    obstacles:all().filter(t=>impassableToken(t)&&(role(t)==='horde'||seenIds.has(t.id))).map(rect),canStep:collision}):planHorde({
+    members, targets:marked.map(t=>({...rect(t),threat:getThreat(t)})), obstacles:all().filter(impassableToken).map(rect),
     covers:covers().map(rect), step, budget, mode:cfg(), bounds, priorityId, distribution,zones,
     canStep:collision,
     canHide:(token,from,to)=>{
@@ -302,6 +358,7 @@ async function apply() {
       }
     }
     lastPlan = { sceneId:canvas.scene.id, output:current.output };
+    if(memoryEnabled()&&visionEnabled())await observe({checked:current.output.filter(p=>p.mode==='search'&&p.arrived).map(p=>p.goalId)});
     info(`Wykonano plan dla ${entries.length} tokenów. Rzuty i obrażenia rozlicz w CPR.`);
   } finally { refresh(); }
 }
@@ -334,10 +391,14 @@ function refresh() {
   const members=horde();
   const labels=tokenLabels(all());
   root.find('[data-summary]').html(metricsMarkup({members:members.length,visible:state.visible.length,candidates:state.candidates.length,covers:covers().length,sensors:sensors().length}));
+  const view=memoryViewFor(state);
+  root.find('[data-memory]').html(memoryMarkup(view,memoryEnabled(),visionEnabled(),sensors().filter(t=>t.document.getFlag(ID,'cameraSweep')).length));
+  root.find('[data-memory-enabled]').prop('checked',memoryEnabled());
+  root.find('[data-memory-ttl]').val(memoryTTL());
   const risk=riskState(state),zones=risk.zones,safe=zones.filter(z=>!z.blocked&&z.kind!=='area');
   root.find('[data-risk]').html(riskMarkup(risk));
   root.find('[data-zone-status]').text(`${zones.filter(z=>z.kind==='exit').length} pkt odwrotu · ${zones.filter(z=>z.kind==='room').length} pomieszczeń · ${safe.length} bez wykrytego celu`);
-  root.find('[data-state]').html(stateMarkup({members:members.length,candidates:state.candidates.length,visible:state.visible.length,enabled:state.enabled,shared:visionEnabled(),draft:!!draft,busy,retreat:cfg()==='retreat',safeZones:safe.length}));
+  root.find('[data-state]').html(stateMarkup({members:members.length,candidates:state.candidates.length,visible:state.visible.length,enabled:state.enabled,shared:visionEnabled(),draft:!!draft,busy,retreat:cfg()==='retreat',safeZones:safe.length,search:cfg()==='search',lost:view.lost.length}));
   root.find('[data-vision-count]').text(`${state.visible.length}/${state.candidates.length}`);
   root.find('[data-member-count]').text(`${members.length} NPC`);
   root.find('[data-vision-status]').text(visionEnabled()?`Aktywne oczy: ${state.enabled} (światło: ${state.lightOnly}) | Kamery: ${sensors().length}${state.errors.length?' | Błąd widzenia: '+state.errors[0]:''}`:'Wspólna wizja wyłączona (tryb ręczny).');
@@ -351,11 +412,11 @@ function refresh() {
   root.find('[data-target-mode]').val(targetMode);
   root.find('[data-expected-targets]').val(game.settings.get(ID,'expectedTargets'));
   root.find('[data-risk-radius]').val(game.settings.get(ID,'riskRadius'));
-  root.find('[data-distribution]').val(distribution).prop('disabled',cfg()==='retreat');
-  root.find('[data-priority]').prop('disabled',cfg()==='retreat');
-  root.find('[data-mode-help]').text(cfg()==='retreat'?'Bieg: 2× MOVE. Wybiera osiągalną strefę o najniższym ryzyku, następnie kryjówkę.':cfg()==='charge'?'Szarża: 2× MOVE i możliwość ataku (reguła kampanii, rozliczana ręcznie).':'Kontakt wręcz i koordynacja ruchu.');
+  root.find('[data-distribution]').val(distribution).prop('disabled',['retreat','search'].includes(cfg()));
+  root.find('[data-priority]').prop('disabled',['retreat','search'].includes(cfg()));
+  root.find('[data-mode-help]').text(cfg()==='retreat'?'Bieg: 2× MOVE. Wybiera osiągalną strefę o najniższym ryzyku, następnie kryjówkę.':cfg()==='search'?'Poszukiwanie: ruch do ostatniego znanego punktu, bez ataku.':cfg()==='charge'?'Szarża: 2× MOVE i możliwość ataku (reguła kampanii, rozliczana ręcznie).':'Kontakt wręcz i koordynacja ruchu.');
   const counts = new Map();
-  for (const p of (shown??[]).filter(p=>p.mode!=='retreat')) counts.set(p.targetId,(counts.get(p.targetId)??0)+1);
+  for (const p of (shown??[]).filter(p=>p.mode!=='retreat'&&p.mode!=='search')) counts.set(p.targetId,(counts.get(p.targetId)??0)+1);
   root.find('[data-assignments]').html([...counts].map(([id,n])=>`<span class="hc-assignment">${escape(labels.get(id)??shown.find(p=>p.targetId===id)?.targetName)} <b>${n}</b></span>`).join(''));
   root.find('[data-action="apply"]').prop('disabled',busy||!draft);
   root.find('[data-action="undo"]').prop('disabled',busy||!last?.entries.length||last.sceneId!==canvas.scene.id);
@@ -366,7 +427,7 @@ async function run(fn) {
   busy = true; refresh();
   try { await fn(); }
   catch (error) { console.error(ID,error); warn(error.message??String(error)); }
-  finally { busy = false; refresh(); }
+  finally { busy = false; refresh();queueObservation(); }
 }
 function open() {
   gm();
@@ -387,6 +448,8 @@ function open() {
         await game.settings.set(ID,expected?'expectedTargets':'riskRadius',value);draft=null;lastPlan=null;
         });
       });
+      html.on('change','[data-memory-enabled]',ev=>{const enabled=ev.currentTarget.checked;run(async()=>{await game.settings.set(ID,'memoryEnabled',enabled);draft=null;if(enabled)await observe();});});
+      html.on('change','[data-memory-ttl]',ev=>{const n=Math.max(1,Math.min(20,Math.trunc(Number(ev.currentTarget.value)||3)));run(async()=>{await game.settings.set(ID,'memoryTTL',n);draft=null;await observe();});});
       html.on('change','[data-mode]', () => run(async () => {
         await game.settings.set(ID,'mode',html.find('[data-mode]').val()); draft = null; lastPlan=null;
       }));
@@ -398,6 +461,7 @@ function open() {
         const actions = { horde:()=>mark('horde'), target:()=>mark('target'), 'auto-targets':autoTargets,
           cover:()=>mark('cover'), sensor:()=>mark('sensor'), clear:()=>mark(null), select:chooseAll,
           'retreat-tile':()=>markZone('exit'),'retreat-room':()=>markZone('room'),'risk-room':()=>markZone('area'),'clear-zone':()=>markZone(null),
+          'step-observe':stepObservation,'capture-observe':()=>observe(),'reset-memory':resetMemory,'camera-sweep':()=>configureCamera(Number(html.find('[data-camera-span]').val()),Number(html.find('[data-camera-step]').val())),'camera-static':()=>configureCamera(180,45,false),
           reveal, initiative, plan:()=>plan(Number(html.find('[data-budget]').val()),html.find('[data-auto-move]').prop('checked')), apply, undo };
         const action = actions[ev.currentTarget.dataset.action];
         if (action) run(action);
@@ -414,7 +478,7 @@ function open() {
         const t = byId(ev.currentTarget.dataset.token);
         if (t) { t.control(); canvas.animatePan({x:t.center.x,y:t.center.y}); }
       });
-      setTimeout(refresh,0);
+      setTimeout(()=>{refresh();queueObservation();},0);
     }, close:() => { panel = null; }
   }, { width:700, resizable:true });
   panel.render(true);
@@ -422,30 +486,32 @@ function open() {
 
 // 5. Hooki Foundry. Publiczne API służy wyłącznie MG (brak przycisków dla graczy).
 Hooks.once('init', () => {
+  game.settings.register(ID,'memoryEnabled',{name:'Zbieranie obserwacji Aresa',scope:'world',config:false,type:Boolean,default:false});
+  game.settings.register(ID,'memoryTTL',{name:'Trwałość pamięci w krokach obserwacji',scope:'world',config:false,type:Number,default:3});
   game.settings.register(ID,'expectedTargets',{name:'Oczekiwana liczba celów',scope:'world',config:false,type:Number,default:0});
   game.settings.register(ID,'riskRadius',{name:'Promień przypuszczalnej obecności',scope:'world',config:false,type:Number,default:12});
   game.settings.register(ID,'threatRatings',{name:'Oceny zagrożenia postaci',scope:'world',config:false,type:Object,default:{}});
   game.settings.register(ID,'sharedVision',{name:'Wspólny wzrok hordy',scope:'world',config:false,type:Boolean,default:true});
   game.settings.register(ID,'mode',{
     name:'Profil działania grupy', scope:'world', config:false, type:String, default:'rush',
-    choices:{ rush:'Wręcz', cover:'Wręcz + osłony', retreat:'Wycofanie (bieg)', charge:'Szarża (reguła kampanii)' }
+    choices:{ rush:'Wręcz', cover:'Wręcz + osłony', retreat:'Wycofanie (bieg)', charge:'Szarża (reguła kampanii)',search:'Poszukiwanie ostatniej pozycji' }
   });
 });
 Hooks.once('ready', () => {
-  if (game.user.isGM) game.modules.get(ID).api = { open, mark, plan, apply, undo, initiative, autoTargets, visionState, markZone, setThreat };
+  if (game.user.isGM) game.modules.get(ID).api = { open, mark, plan, apply, undo, initiative, autoTargets, visionState, markZone, setThreat, observe, stepObservation, configureCamera, resetMemory };
 });
 Hooks.on('getSceneControlButtons', controls => {
   if (!game.user.isGM) return;
   const token = controls.find(c => c.name === 'token');
   if (token) token.tools.push({name:'cpr-horde-panel',title:'Horde Controller',icon:'fas fa-users',button:true,onClick:open});
 });
-Hooks.on('canvasReady', () => { draft=null; last=null; lastPlan=null; priorityId=null; targetMode='auto'; visionCache=null; refresh(); });
-Hooks.on('updateToken', () => { if (!busy) { draft=null; refresh(); } });
-Hooks.on('createToken', () => { draft=null; refresh(); });
-Hooks.on('deleteToken', () => { draft=null; refresh(); });
-Hooks.on('targetToken', () => { draft=null; refresh(); });
+Hooks.on('canvasReady', () => { draft=null; last=null; lastPlan=null; priorityId=null; targetMode='auto'; visionCache=null; refresh();queueObservation(); });
+Hooks.on('updateToken', () => { if (!busy) { draft=null; refresh();queueObservation(); } });
+Hooks.on('createToken', () => { draft=null; refresh();queueObservation(); });
+Hooks.on('deleteToken', () => { draft=null; refresh();queueObservation(); });
+Hooks.on('targetToken', () => { draft=null; refresh();queueObservation(); });
 
-for (const event of ['createWall','updateWall','deleteWall','updateActor','createAmbientLight','updateAmbientLight','deleteAmbientLight','updateScene','createTile','updateTile','deleteTile','createRegion','updateRegion','deleteRegion']) Hooks.on(event, () => { if(!busy) {draft=null;visionCache=null;refresh();} });
+for (const event of ['createWall','updateWall','deleteWall','updateActor','createAmbientLight','updateAmbientLight','deleteAmbientLight','updateScene','createTile','updateTile','deleteTile','createRegion','updateRegion','deleteRegion']) Hooks.on(event, () => { if(!busy) {draft=null;visionCache=null;refresh();queueObservation();} });
 
 // Gdy Foundry przeliczy oświetlenie, odśwież wynik bez ingerencji w źródła widzenia.
-Hooks.on('lightingRefresh', () => { if (!busy && panel?.rendered) {visionCache=null;refresh();} });
+Hooks.on('lightingRefresh', () => { if (!busy) {visionCache=null;refresh();queueObservation();} });

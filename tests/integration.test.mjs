@@ -13,7 +13,8 @@ function token(id,x,y,actorName=id){
   return {id,name:id,document:doc,actor:{name:actorName,system:{derivedStats:{hp:{value:10,max:10}}}},getSize:()=>({width:100,height:100}),getCenterPoint:p=>({x:(p??doc).x+50,y:(p??doc).y+50}),checkCollision:()=>false};
 }
 const a=token('a',100,300), b=token('b',100,400), p=token('p',700,300); const tokens=[a,b,p];
-const scene={id:'scene1',walls:[],grid:{type:1,distance:2},updateEmbeddedDocuments:async(_kind,updates)=>{for(const {_id,...ch} of updates)await tokens.find(t=>t.id===_id).document.update(ch);}};
+const sceneFlags=new Map();
+const scene={id:'scene1',getFlag:(_ns,k)=>sceneFlags.get(k),setFlag:async(_ns,k,v)=>{sceneFlags.set(k,v);},unsetFlag:async(_ns,k)=>{sceneFlags.delete(k);},walls:[],grid:{type:1,distance:2},updateEmbeddedDocuments:async(_kind,updates)=>{for(const {_id,...ch} of updates)await tokens.find(t=>t.id===_id).document.update(ch);}};
 let lit=false;
 globalThis.canvas={ready:true,scene,effects:{testInsideLight:()=>lit},grid:{size:100},dimensions:{sceneRect:{x:0,y:0,width:1200,height:1200}},tokens:{placeables:tokens,controlled:[a,b],get:id=>tokens.find(t=>t.id===id)}};
 await import('../scripts/main.mjs');runHook('init');runHook('ready');const api=moduleRecord.api;
@@ -119,4 +120,20 @@ test('GM can persist target threat rating by actor id across token instances',as
   await api.setThreat(p.id,20);await api.setThreat(pc.id,3);
   assert.equal(game.settings.get('cpr-horde-controller','threatRatings')[p.document.actorId],3);
   game.user.isGM=false;await assert.rejects(api.setThreat(p.id,19),/Tylko MG/);game.user.isGM=true;
+});
+
+
+test('current scene records only observed tokens, advances camera sweep, and searches the stale position',async()=>{
+  const stealth=token('stealth',500,100),cam=token('sweepCam',700,700);
+  tokens.push(stealth,cam);game.users=[{isGM:false,character:{id:'stealth'}}];game.user.targets.clear();
+  a.document.x=100;a.document.y=100;b.document.x=100;b.document.y=900;
+  CONFIG.Canvas.polygonBackends.sight.create=()=>({contains:()=>true});
+  await game.settings.set('cpr-horde-controller','sharedVision',true);await game.settings.set('cpr-horde-controller','memoryEnabled',true);
+  canvas.tokens.controlled=[cam];await api.mark('sensor');await api.configureCamera(180,45);
+  await api.observe();let mem=scene.getFlag('cpr-horde-controller','memory');assert.equal(mem.records.find(r=>r.id==='stealth').x,500);assert.equal(mem.alerted,false);
+  await api.stepObservation();mem=scene.getFlag('cpr-horde-controller','memory');assert.equal(cam.document.rotation,45);assert.equal(mem.tick,1);assert.equal(mem.alerted,true);
+  stealth.document.hidden=true;stealth.document.x=900;await api.observe();mem=scene.getFlag('cpr-horde-controller','memory');assert.equal(mem.records.find(r=>r.id==='stealth').x,500);
+  await game.settings.set('cpr-horde-controller','mode','search');const planned=api.plan(2);assert.ok(planned.every(q=>q.mode==='search'&&q.targetId==='memory:stealth'&&!q.adjacent));
+  await api.stepObservation();await api.stepObservation();await api.stepObservation();assert.throws(()=>api.plan(2),/Brak niezweryfikowanej/);
+  await game.settings.set('cpr-horde-controller','memoryEnabled',false);await api.resetMemory();await game.settings.set('cpr-horde-controller','mode','rush');
 });

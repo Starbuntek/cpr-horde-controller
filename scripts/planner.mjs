@@ -161,3 +161,28 @@ export function planHorde({members,targets,obstacles,covers,step,budget,mode,bou
   }
   return plans;
 }
+
+/* Ruch do wirtualnego punktu pamięci, nigdy do aktualnej pozycji ukrytego tokenu. */
+export function planSearch({members,goals,obstacles,step,budget,bounds,canStep}){
+  if(!goals.length||!members.length)return [];
+  const occupied=new Map(obstacles.map(o=>[o.id,o])),assigned=new Map(goals.map(g=>[g.id,0])),plans=[];
+  const sorted=[...members].sort((a,b)=>closestDistance(a,goals)-closestDistance(b,goals)||String(a.id).localeCompare(String(b.id)));
+  for(const token of sorted){
+    const cap=Number.isInteger(token.budget)?Math.min(24,Math.max(0,token.budget)):budget;
+    const candidates=shortestPaths(token,step,cap,(from,to)=>{
+      const p={...token,...to};
+      if(p.x<bounds.x||p.y<bounds.y||p.x+p.w>bounds.x+bounds.w||p.y+p.h>bounds.y+bounds.h)return false;
+      if([...occupied.values()].some(o=>o.id!==token.id&&overlaps(p,o)))return false;
+      return canStep(token,from,to);
+    });
+    let best=null;
+    for(const choice of candidates)for(const goal of goals){
+      const a=center({...token,...choice}),b=center(goal),dist=Math.hypot(a.x-b.x,a.y-b.y)/step;
+      const score=dist+assigned.get(goal.id)*1.5+choice.path.length*0.035;
+      if(!best||score<best.score)best={choice,goal,score,dist};
+    }
+    const end={x:best.choice.x,y:best.choice.y};occupied.set(token.id,{...token,...end});assigned.set(best.goal.id,assigned.get(best.goal.id)+1);
+    plans.push({id:token.id,name:token.name,start:{x:token.x,y:token.y},end,path:best.choice.path,budget:cap,targetId:`memory:${best.goal.id}`,targetName:`Ostatnio: ${best.goal.name}`,goalId:best.goal.id,mode:'search',adjacent:false,arrived:best.dist<0.25,coverName:null});
+  }
+  return plans;
+}
