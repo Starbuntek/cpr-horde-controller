@@ -252,3 +252,6 @@ Przy Strategii 0 patrol nadal przestrzega kolejności punktów, ale omija punkty
 
 ### 0.3.27 – Dywersja na początkowym poziomie
 Ręczny stan alarmu 1 nie blokuje już osobnego sygnału wskazanego przez MG. Przy Adaptacji 0–1 sygnał pozostaje dostępny także wtedy, gdy pamięć zawiera utracony kontakt, którego Ares nie umie jeszcze szukać. Gdy wybrano ręczny profil ruchu lub inny aktywny stan, panel opisuje, dlaczego sygnał czeka. Czas dywersji: 1–60 kroków.
+
+### 0.3.28 – Odświeżenie wyglądu panelu
+Spójniejsza paleta, mocniej wyróżniony aktywny stan alarmu, duże pola rozwoju, czytelniejsze przyciski i wpisy dziennika, lepszy kontrast formularzy oraz focus klawiatury. Zmiany dotyczą tylko prezentacji; nie zmieniają planowania ruchu, pamięci i zachowania NPC.

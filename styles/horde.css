@@ -153,3 +153,70 @@
 .cpr-horde .hc-experience-entry { border:1px solid var(--hc-line); border-radius:6px; padding:8px; background:#1b252d; display:grid; gap:4px; overflow-wrap:anywhere; }
 .cpr-horde .hc-experience-entry p { white-space:pre-wrap; margin:0; }
 .cpr-horde .hc-experience-entry small { color:var(--hc-muted); font-size:11px; }
+
+/* 0.3.28: spokojny, kontrastowy interfejs Aresa. Wyłącznie prezentacja. */
+.cpr-horde {
+  --hc-bg:#10171d; --hc-card:#172129; --hc-line:#334650;
+  --hc-text:#edf5f7; --hc-muted:#b2c5ce; --hc-accent:#88e0eb;
+  --hc-green:#8be4b5; --hc-warn:#f5d17c;
+  gap:8px; padding:11px; border:1px solid #31444d; border-radius:10px;
+  background:linear-gradient(160deg,#17252c 0,#10171d 32%);
+}
+.cpr-horde .hc-header { align-items:center; padding:8px 8px 10px; border-left:3px solid var(--hc-accent); border-radius:5px; background:#14242b; }
+.cpr-horde .hc-header h2 { font-size:19px; letter-spacing:.15px; }
+.cpr-horde .hc-eyebrow { font-size:10px; letter-spacing:1.6px; }
+.cpr-horde .hc-version { background:#0f1a20; border-radius:5px; align-self:flex-start; font-variant-numeric:tabular-nums; }
+.cpr-horde .hc-view-switch { gap:4px; padding:4px; border:1px solid var(--hc-line); }
+.cpr-horde .hc-view-switch button { min-height:36px; border-radius:5px; font-size:12px; }
+.cpr-horde .hc-view-switch button[aria-pressed="true"] { border-color:#64afbb; box-shadow:inset 0 -2px 0 #88e0eb; background:#1b3d48; }
+.cpr-horde button:focus-visible, .cpr-horde input:focus-visible, .cpr-horde select:focus-visible, .cpr-horde textarea:focus-visible, .cpr-horde summary:focus-visible { outline:2px solid var(--hc-accent); outline-offset:2px; }
+.cpr-horde input[type=text],.cpr-horde textarea { color:var(--hc-text); background:#10191f; border:1px solid #4a606b; border-radius:5px; padding:5px 8px; font-size:12px; width:100%; min-width:0; }
+.cpr-horde input::placeholder,.cpr-horde textarea::placeholder { color:#8ca1ad; }
+.cpr-horde input[type=number],.cpr-horde select { border-color:#4a606b; background:#10191f; }
+.cpr-horde .hc-alert-meter { padding:9px; background:#0c1419; border-radius:8px; }
+.cpr-horde .hc-alert-heading { align-items:center; margin-bottom:8px; }
+.cpr-horde .hc-alert-heading strong { font-size:12px; letter-spacing:.3px; }
+.cpr-horde .hc-alert-heading small { font-size:11.5px; }
+.cpr-horde .hc-alert-stages { gap:5px; overflow:visible; }
+.cpr-horde button.hc-alert-stage { background:#18262d; border:1px solid #354952; border-bottom:3px solid var(--stage); border-radius:6px; min-height:53px; padding:6px 2px; gap:3px; box-shadow:none; }
+.cpr-horde button.hc-alert-stage strong { font-size:16px; }
+.cpr-horde button.hc-alert-stage span { font-size:11px; overflow-wrap:anywhere; }
+.cpr-horde button.hc-alert-stage.current { color:#fff; background:color-mix(in srgb,var(--stage) 17%,#172329); border-color:var(--stage); box-shadow:inset 0 0 0 1px var(--stage),0 0 8px color-mix(in srgb,var(--stage) 24%,transparent); }
+.cpr-horde button.hc-alert-auto { border-color:#3e5863; min-height:27px; padding:4px 11px; }
+.cpr-horde button.hc-alert-auto[aria-pressed="true"] { color:#c8fff9; background:#154354; border-color:#74c9d5; }
+.cpr-horde .hc-network-badge,.cpr-horde .hc-development-badge { background:#142128; border:1px solid var(--hc-line); padding:4px 8px; border-radius:5px; font-variant-numeric:tabular-nums; }
+.cpr-horde .hc-development-badge { margin-top:-4px; }
+.cpr-horde .hc-metric { background:#17262e; border-color:#3c5661; border-radius:7px; padding:9px 10px; }
+.cpr-horde .hc-metric strong { font-size:24px; }
+.cpr-horde .hc-state { background:#17323a; border-color:#3a6671; padding:9px 10px; }
+.cpr-horde .hc-detected { background:#15232b; padding:8px 9px; }
+.cpr-horde .hc-section { background:#152127; border-color:var(--hc-line); }
+.cpr-horde .hc-section summary,.cpr-horde .hc-section h3 { background:#1d2b33; border-radius:6px 6px 0 0; }
+.cpr-horde .hc-section summary:hover { background:#253d48; }
+.cpr-horde .hc-section-body { gap:9px; }
+.cpr-horde .hc-main-commands button { min-height:41px; font-weight:700; font-size:12px; }
+.cpr-horde button.hc-primary { background:#116679; border-color:#63b7c5; }
+.cpr-horde button.hc-execute { background:#205d42; border-color:#67ba8b; }
+.cpr-horde .hc-noise-controls { padding:8px; gap:6px; background:#19272f; border:1px solid #4b626e; }
+.cpr-horde .hc-noise-controls input { height:29px; width:54px; }
+.cpr-horde .hc-noise-controls [data-noise-status] { background:#101c23; border-radius:4px; padding:5px 7px; border-left:2px solid #71939e; font-size:11px; }
+.cpr-horde .hc-plan-header { padding:7px 0 9px; border-bottom:1px solid #39525d; flex-wrap:wrap; }
+.cpr-horde .hc-table-wrap { border:1px solid var(--hc-line); border-radius:6px; }
+.cpr-horde .hc-table th { background:#13242c; color:#b9dbe3; font-size:11px; }
+.cpr-horde .hc-table td { border-color:#293f48; }
+.cpr-horde .hc-table tr:nth-child(even) { background:#1d2d35; }
+.cpr-horde .hc-table tbody tr:hover { background:#263c46; }
+.cpr-horde .hc-table td:nth-child(3) strong { font-variant-numeric:tabular-nums; white-space:nowrap; }
+.cpr-horde .hc-pill { border:1px solid #ffffff14; padding:3px 6px; }
+.cpr-horde .hc-domain { --domain:#88d5e0; padding:10px; background:#111e25; border:1px solid #344d56; border-left:3px solid var(--domain); border-top:1px solid #344d56; }
+.cpr-horde .hc-domain.technology { --domain:#e5ca66; border-top-color:#344d56; }
+.cpr-horde .hc-domain.adaptation { --domain:#65c99a; border-top-color:#344d56; }
+.cpr-horde .hc-domain.behaviorism { --domain:#c49be3; border-top-color:#344d56; }
+.cpr-horde .hc-domain label { color:var(--domain); gap:8px; }
+.cpr-horde .hc-domain input { width:52px; height:36px; font-size:16px; font-weight:700; border-color:var(--domain); color:var(--domain); flex:none; }
+.cpr-horde .hc-domain p { line-height:1.5; color:var(--hc-muted); }
+.cpr-horde .hc-experience h4 { font-size:15px; color:var(--hc-accent); letter-spacing:.25px; }
+.cpr-horde .hc-experience-entry { border-left:3px solid #526f7c; background:#101e25; }
+.cpr-horde .hc-experience-entry strong { color:#cce9f0; }
+.cpr-horde .hc-experience-list { padding:2px; scrollbar-color:#47616c #101b20; }
+.cpr-horde-dialog .window-content { scrollbar-color:#45606c #101b20; }
