@@ -65,3 +65,18 @@ test('debug contains door rule and automatic patrol point tool',()=>{
  assert.match(editor,/data-placement-status/);
  assert.match(editor,/data-patrol-auto/);
 });
+
+test('session shows only detected names and explicitly labeled remembered targets',async()=>{
+ const {detectedMarkup}=await import('../scripts/panel.mjs');
+ const html=detectedMarkup([{id:'a',name:'<NPC>'}],new Map(),true,[{id:'b',name:'Previous'}]);
+ assert.match(html,/Wykryto.*&lt;NPC&gt;/);
+ assert.match(html,/Poszukiwani.*Previous/);
+ assert.doesNotMatch(html,/<NPC>/);
+ assert.match(detectedMarkup([],new Map(),false),/Cele ręczne/);
+ assert.match(panelMarkup(),/data-action="report-aggression"/);
+});
+
+test('search-only point placement has a separate tool',()=>{
+ assert.match(patrolEditorMarkup(),/data-action="search-create"/);
+ assert.match(patrolEditorMarkup(),/Umieść punkty poszukiwań/);
+});

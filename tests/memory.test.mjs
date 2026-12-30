@@ -58,3 +58,28 @@ test('alarm response is independent of remembered contact and limited to explici
  assert.equal(aresBehavior({...input,alarmResponse:'hold'}).mode,null);
  assert.equal(aresBehavior({...input,alarmResponse:'bad'}).mode,null);
 });
+
+test('aggression trigger does not escalate on mere continued detection, but declared hostility immediately alarms',async()=>{
+ const {setHostility,aresBehavior}=await import('../scripts/memory.mjs');
+ let m=observeMemory(emptyMemory(),[pc],{alarmTrigger:'aggression'});
+ for(let i=0;i<4;i++)m=observeMemory(m,[pc],{advance:true,alarmTrigger:'aggression'});
+ assert.equal(memoryView(m,['p']).status,'suspicion');
+ const input={view:memoryView(m,['p']),shared:true,memory:true,eyes:1,alarmTrigger:'aggression',alarmResponse:'rush'};
+ assert.equal(aresBehavior(input).mode,'investigate');
+ m=observeMemory(setHostility(m,true),[pc],{alarmTrigger:'aggression'});
+ assert.equal(memoryView(m,['p']).status,'alarm');
+ assert.equal(aresBehavior({...input,view:memoryView(m,['p'])}).mode,'rush');
+ m=observeMemory(setHostility(m,false),[pc],{alarmTrigger:'aggression'});
+ assert.equal(memoryView(m,['p']).status,'suspicion');
+});
+
+test('checked inspection Regions persist during continued contact and carry into subsequent room search',async()=>{
+ const {updateInspectionMemory,updateRoomMemory}=await import('../scripts/memory.mjs');
+ let m=observeMemory(null,[pc],{alarmTrigger:'aggression'});
+ m=updateInspectionMemory(m,[{goalId:'p',regionId:'a'},{goalId:'p',regionId:'b'}]);
+ m=observeMemory(m,[pc],{advance:true,alarmTrigger:'aggression'});
+ assert.deepEqual(m.records[0].inspected,['a','b']);
+ m=observeMemory(m,[],{advance:true,alarmTrigger:'aggression'});
+ m=updateRoomMemory(m,{start:['p']});
+ assert.deepEqual(m.records[0].roomSearch.visited,['a','b']);
+});

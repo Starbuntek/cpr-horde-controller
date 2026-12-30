@@ -1,30 +1,41 @@
 /* Pamięć fikcyjnych NPC w świecie gry. Dane wejściowe zawierają wyłącznie wykryte tokeny. */
 const roomActive=(r,tick)=>Boolean(r.roomSearch&&tick<r.roomSearch.until);
 const pending=(r,tick)=>!r.checked||roomActive(r,tick);
-export const emptyMemory=()=>({tick:0,contactSince:null,alerted:false,records:[],recent:[]});
-export function observeMemory(previous,visible,{ttl=3,advance=false}={}){
+export const emptyMemory=()=>({tick:0,contactSince:null,alerted:false,hostile:false,records:[],recent:[]});
+export function observeMemory(previous,visible,{ttl=3,advance=false,alarmTrigger="contact"}={}){
   const base=previous??emptyMemory(),tick=(Number(base.tick)||0)+(advance?1:0);
   const seen=new Set(visible.map(t=>t.id));
   const records=new Map((base.records??[]).filter(r=>tick-r.lastSeen<ttl||roomActive(r,tick)||seen.has(r.id)).map(r=>[r.id,{...r}]));
   for(const t of visible){
     // Nigdy nie aktualizujemy współrzędnych osoby, której nie ma w widocznej puli.
-    records.set(t.id,{id:t.id,name:t.name,x:t.x,y:t.y,w:t.w,h:t.h,lastSeen:tick,elevation:t.elevation??0,checked:false});
+    records.set(t.id,{id:t.id,name:t.name,x:t.x,y:t.y,w:t.w,h:t.h,lastSeen:tick,elevation:t.elevation??0,checked:false,inspected:base.contactSince!==null?(records.get(t.id)?.inspected??[]):[]});
   }
   const contactSince=visible.length?(base.contactSince??tick):null;
   const outstanding=[...records.values()].some(r=>pending(r,tick));
-  const alerted=Boolean((outstanding||visible.length)&&(base.alerted||(contactSince!==null&&tick>contactSince)));
+  const hostile=base.hostile===true;
+  const alerted=Boolean((outstanding||visible.length)&&(hostile||(alarmTrigger==='contact'&&(base.alerted||(contactSince!==null&&tick>contactSince)))));
   // Sygnały fikcyjnej planszy utrzymują chwilowe zainteresowanie po wygaśnięciu alarmu.
   const signals=new Map((base.recent??[]).filter(r=>tick-r.tick<12).map(r=>[r.id,r]));
   for(const t of visible)signals.set(t.id,{id:t.id,x:t.x+t.w/2,y:t.y+t.h/2,tick});
   const recent=[...signals.values()].sort((a,b)=>b.tick-a.tick||a.id.localeCompare(b.id)).slice(0,64);
-  return {tick,contactSince,alerted,records:[...records.values()].sort((a,b)=>a.id.localeCompare(b.id)),recent};
+  return {tick,contactSince,alerted,hostile,records:[...records.values()].sort((a,b)=>a.id.localeCompare(b.id)),recent};
 }
 export function memoryView(memory,visibleIds=[],ttl=3){
   const m=memory??emptyMemory(),visible=new Set(visibleIds);
   const records=(m.records??[]).filter(r=>m.tick-r.lastSeen<ttl||roomActive(r,m.tick)||visible.has(r.id)).map(r=>({...r,visible:visible.has(r.id),age:m.tick-r.lastSeen}));
   const lost=records.filter(r=>!r.visible&&pending(r,m.tick));
-  const status=visible.size?(m.alerted?'alarm':'suspicion'):lost.length?'search':'calm';
-  return {tick:m.tick,status,records,lost};
+  const status=visible.size?((m.alerted||m.hostile)?'alarm':'suspicion'):lost.length?'search':'calm';
+  return {tick:m.tick,status,records,lost,hostile:m.hostile===true};
+}
+export function setHostility(memory,hostile){
+  const m=memory??emptyMemory();
+  return {...m,hostile:Boolean(hostile),alerted:Boolean(hostile),contactSince:hostile?m.contactSince:null};
+}
+export function updateInspectionMemory(memory,visits){
+  return {...memory,records:memory.records.map(r=>{
+    const ids=visits.filter(v=>v.goalId===r.id).map(v=>v.regionId);
+    return ids.length?{...r,inspected:[...new Set([...(r.inspected??[]),...ids])]}:r;
+  })};
 }
 export function checkMemory(memory,ids){
   const set=new Set(ids);return {...memory,records:memory.records.map(r=>set.has(r.id)?{...r,checked:true}:r)};
@@ -34,7 +45,7 @@ export function updateRoomMemory(memory,{start=[],visited=[],done=[]}={}){
   const begin=new Set(start),finish=new Set(done);
   return {...memory,records:memory.records.map(r=>{
     if(finish.has(r.id))return {...r,checked:true,roomSearch:null};
-    if(begin.has(r.id))return {...r,checked:true,roomSearch:{until:memory.tick+6,visited:[]}};
+    if(begin.has(r.id))return {...r,checked:true,roomSearch:{until:memory.tick+6,visited:r.inspected??[]}};
     const region=visited.find(p=>p.goalId===r.id);
     if(region&&roomActive(r,memory.tick))return {...r,roomSearch:{...r.roomSearch,visited:[...new Set([...r.roomSearch.visited,region.regionId])]}};
     return r;
@@ -51,14 +62,14 @@ export function nextCamera(s){
 }
 
 // Wspólny cykl sceny RPG. Alarm nie rozpoczyna walki bez decyzji MG.
-export function aresBehavior({view,shared,memory,eyes,errors=0,assigned=0,alarmResponse="hold"}){
+export function aresBehavior({view,shared,memory,eyes,errors=0,assigned=0,alarmResponse="hold",alarmTrigger="contact"}){
   if(!shared||!memory)return {mode:null,message:'Włącz wspólny wzrok i zbieranie obserwacji.'};
   if(errors||!eyes)return {mode:null,message:'Sprawdź Vision obserwatorów przed wykonaniem kroku.'};
   if(view.status==='alarm'){
     const labels={rush:'Podejście',cover:'Podejście z osłonami',retreat:'Wycofanie',charge:'Szarża'};
     return labels[alarmResponse]?{mode:alarmResponse,message:'ALARM — wybrana reakcja: '+labels[alarmResponse]}:{mode:null,message:'ALARM — reakcja: czekaj na decyzję MG.'};
   }
-  if(view.status==='suspicion')return {mode:null,message:'PODEJRZENIE — wykryto kontakt. Poczekaj na następny krok obserwacji.'};
+  if(view.status==='suspicion')return alarmTrigger==='aggression'?{mode:'investigate',message:'PODEJRZENIE — sprawdź kontakt, bez ataku.'}:{mode:null,message:'PODEJRZENIE — wykryto kontakt. Poczekaj na następny krok obserwacji.'};
   if(view.status==='search')return {mode:'search',message:view.lost?.some(r=>r.roomSearch)?'POSZUKIWANIE — sprawdzaj pobliskie Regiony.':'POSZUKIWANIE — sprawdź ostatni znany punkt.'};
   if(assigned)return {mode:'patrol',message:'SPOKÓJ — kontynuuj przypisane trasy.'};
   return {mode:null,message:'SPOKÓJ — brak przypisanych tras; NPC pozostają na miejscach.'};

@@ -45,3 +45,27 @@ test('automatic route allocation keeps manual assignment, prefers weighted route
  assert.deepEqual(out,[{id:'b',route:'A'},{id:'c',route:'B'}]);
  assert.ok(out.every(p=>p.id!=='a'&&p.id!=='d'&&p.id!=='e'));
 });
+
+test('weight zero points are marked for search but never assigned to routine patrol',async()=>{
+ const {patrolWeight,regularRoutes,autoAssignRoutes,planAdaptivePatrol}=await import('../scripts/patrol.mjs');
+ assert.equal(patrolWeight(0),0);assert.equal(patrolWeight(undefined),3);
+ const points=[{id:'search',weight:0,order:1,point:{x:150,y:150},contains:p=>p.x===150&&p.y===150},{id:'patrol',weight:3,order:2,point:{x:350,y:150},contains:p=>p.x===350&&p.y===150}];
+ const routes=new Map([['A',points],['only-search',[points[0]]]]);
+ assert.deepEqual([...regularRoutes(routes).keys()],['A']);
+ assert.equal(autoAssignRoutes([{id:'b'},{id:'c'}],routes).length,1);
+ const a=npc('a',100,100,2);
+ assert.equal(planPatrol({...opts,members:[a],obstacles:[a],routes})[0].targetId,'patrol:patrol');
+ assert.equal(planAdaptivePatrol({...opts,members:[a],obstacles:[a],routes})[0].targetId,'patrol:patrol');
+});
+
+test('random patrol offsets use only reachable cells within the chosen tolerance',()=>{
+ const routes=collectRoutes([t('p',400,400,1)],'x'),a=npc('a',100,400,5);
+ const base={...opts,members:[a],obstacles:[a],routes,tolerance:1};
+ const low=planPatrol({...base,random:()=>0})[0],high=planPatrol({...base,random:()=>.999})[0];
+ assert.notDeepEqual(low.end,high.end);
+ for(const plan of [low,high]){
+   assert.ok(Math.hypot(plan.end.x-400,plan.end.y-400)<=100);
+   assert.ok(plan.arrived);
+ }
+ const exact=planPatrol({...base,tolerance:0,random:()=>.999})[0];assert.deepEqual(exact.end,{x:400,y:400});
+});

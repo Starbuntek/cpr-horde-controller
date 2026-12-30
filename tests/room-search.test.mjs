@@ -29,3 +29,30 @@ test('pass-through rule does not propose opening a door',()=>{
  assert.equal(plan.output[0].doorId,undefined);
  assert.equal(door.ds,0);
 });
+
+test('first observed contact sends one game NPC to investigate and remaining NPCs to distinct marked Regions',async()=>{
+ const {planContactInvestigation}=await import('../scripts/room-search.mjs');
+ const members=[{id:'a',name:'a',x:300,y:400,w:100,h:100,budget:2},{id:'b',name:'b',x:100,y:100,w:100,h:100,budget:2},{id:'c',name:'c',x:700,y:100,w:100,h:100,budget:2}];
+ const goal={id:'p',name:'PC',x:400,y:400,w:100,h:100};
+ const zones=[{id:'r1',name:'A',kind:'room',contains:p=>p.x>=100&&p.x<200&&p.y>=100&&p.y<200},
+ {id:'r2',name:'B',kind:'room',contains:p=>p.x>=700&&p.x<800&&p.y>=100&&p.y<200}];
+ const out=planContactInvestigation({members,goals:[goal],zones,walls:[],obstacles:[...members,goal],step:100,bounds:{x:0,y:0,w:1000,h:1000},budget:2,canStep:()=>true,missing:3,radius:12});
+ assert.equal(out.length,3);assert.equal(out.filter(p=>!p.room).length,1);assert.equal(new Set(out.filter(p=>p.room).map(p=>p.regionId)).size,2);assert.ok(out.every(p=>p.investigate&&!p.adjacent));
+});
+test('a search-only point is preferred to an unmarked Region entry',()=>{
+ const zone={id:'region:r',name:'R',kind:'room',contains:p=>p.x>=200&&p.x<500&&p.y>=0&&p.y<200};
+ const marker={id:'marker',point:{x:350,y:150},contains:p=>p.x>=300&&p.x<400&&p.y>=100&&p.y<200};
+ const plan=planRoomSearch({members:[{...a,budget:4}],goal:g,zones:[zone],searchPoints:[marker],walls:[],obstacles:[a],step:100,bounds:{x:0,y:0,w:600,h:300},budget:4,canStep:()=>true});
+ assert.equal(plan.output[0].end.x,300);
+ assert.equal(plan.output[0].arrived,true);
+ assert.match(plan.output[0].targetName,/punkt 0/);
+});
+
+test('random offset for a search marker stays inside its marked Region',()=>{
+ const zone={id:'region:r',name:'R',kind:'room',contains:p=>p.x>=200&&p.x<500&&p.y>=100&&p.y<200};
+ const marker={id:'marker',point:{x:350,y:150},contains:p=>p.x>=300&&p.x<400&&p.y>=100&&p.y<200};
+ const input={members:[{...a,budget:4}],goal:g,zones:[zone],searchPoints:[marker],walls:[],obstacles:[a],step:100,bounds:{x:0,y:0,w:600,h:300},budget:4,canStep:()=>true,tolerance:1};
+ const p1=planRoomSearch({...input,random:()=>0}).output[0],p2=planRoomSearch({...input,random:()=>.999}).output[0];
+ assert.notDeepEqual(p1.end,p2.end);
+ for(const p of [p1,p2]){assert.ok(p.arrived);assert.ok(zone.contains({x:p.end.x+50,y:p.end.y+50}));}
+});

@@ -6,13 +6,13 @@ const help=(s)=>`<p class="hc-help">${s}</p>`;
 export function panelMarkup({hasMembers=false,debug=false}={}) {
   const view=debug?'debug':'session';
   return `<section class="cpr-horde" data-view="${view}">
-    <header class="hc-header"><div><span class="hc-eyebrow">NARZĘDZIA MISTRZA GRY</span><h2>Sterowanie grupą NPC</h2><p>Planowanie ruchu na aktualnej scenie</p></div><span class="hc-version">v0.3.8 · CPR</span></header>
+    <header class="hc-header"><div><span class="hc-eyebrow">NARZĘDZIA MISTRZA GRY</span><h2>Sterowanie grupą NPC</h2><p>Planowanie ruchu na aktualnej scenie</p></div><span class="hc-version">v0.3.9 · CPR</span></header>
     <nav class="hc-view-switch" aria-label="Widok panelu">
       <button type="button" data-action="view-session" aria-pressed="${!debug}"><i class="fas fa-dice" aria-hidden="true"></i> Sesja</button>
       <button type="button" data-action="view-debug" aria-pressed="${debug}"><i class="fas fa-bug" aria-hidden="true"></i> Debug / konfiguracja</button>
     </nav>
     <div class="hc-metrics" data-summary aria-live="polite"></div>
-    <div class="hc-state" data-state aria-live="polite"></div><div class="hc-session-status"><p data-active-profile class="hc-help" aria-live="polite"></p><span data-memory-summary class="hc-pill neutral" aria-live="polite"></span></div>
+    <div class="hc-state" data-state aria-live="polite"></div><div data-detected class="hc-detected" aria-live="polite"></div><div class="hc-session-status"><p data-active-profile class="hc-help" aria-live="polite"></p><span data-memory-summary class="hc-pill neutral" aria-live="polite"></span></div>
     <details class="hc-section" data-debug-only ${debug||!hasMembers?'open':''}>
       <summary><span class="hc-step">1</span> Przygotowanie sceny <span class="hc-meta">Oznaczenia tokenów</span></summary>
       <div class="hc-section-body">
@@ -37,6 +37,7 @@ export function panelMarkup({hasMembers=false,debug=false}={}) {
         <div class="hc-fields">
 
           <label>Rozdział celów<select data-distribution><option value="balanced">Koordynowany / rozstawienie</option><option value="nearest">Najbliższy</option></select></label>
+          <label>Wyzwalacz alarmu<select data-alarm-trigger><option value="aggression">Zgłoszona agresja</option><option value="contact">Utrzymany kontakt</option></select></label>
           <label>Przejścia przez drzwi<select data-door-policy><option value="pass">Odblokowane: bez otwierania</option><option value="open">Otwieraj przy poszukiwaniu</option></select></label>
           <label>Źródło celów<select data-target-mode><option value="auto">Gracze + oznaczone NPC</option><option value="manual">Tylko ręcznie wskazane (T)</option></select></label>
           <label>Priorytet zagrożenia<select data-priority><option value="">Brak priorytetu</option></select></label>
@@ -55,7 +56,7 @@ export function panelMarkup({hasMembers=false,debug=false}={}) {
         <div class="hc-fields hc-session-fields"><label>Profil<select data-mode><option value="rush">Wręcz — koordynacja</option><option value="cover">Wręcz + osłony</option><option value="retreat">Wycofanie — bieg (2× MOVE)</option><option value="charge">Szarża — 2× MOVE + atak</option><option value="search">Poszukiwanie ostatniej pozycji</option><option value="patrol">Patrol po trasie</option><option value="auto">Ares — automatyczna reakcja</option></select></label><label>Reakcja Aresa na alarm <select data-alarm-response><option value="hold">Czekaj na MG</option><option value="rush">Wręcz</option><option value="cover">Wręcz + osłony</option><option value="retreat">Wycofanie</option><option value="charge">Szarża (reguła kampanii)</option></select></label></div>
         <div class="hc-command-buttons hc-main-commands">${button('step-ares','Krok','step-forward','hc-primary')}${button('apply','Wykonaj ruch','play','hc-execute')}${button('undo','Cofnij ruch','undo')}</div>
         <div class="hc-secondary-commands">${button('plan','Przelicz bez kroku','route','hc-subtle')}<span data-debug-only>${button('select-auto','Tryb Aresa','brain','hc-subtle')}</span></div>
-        <div data-assignments class="hc-assignments"></div>
+        <div class="hc-hostility"><span data-hostility class="hc-help"></span>${button('report-aggression','Agresja drużyny','exclamation-triangle','hc-aggression')}${button('clear-aggression','Zakończ wrogość','handshake','hc-subtle')}</div><div data-assignments class="hc-assignments"></div>
         <div data-plan aria-live="polite"></div>
       </div>
     </section>
@@ -86,10 +87,10 @@ export function panelMarkup({hasMembers=false,debug=false}={}) {
 
 export function patrolEditorMarkup(){
   return `<section class="cpr-horde hc-patrol-editor">
-    <header class="hc-header"><div><span class="hc-eyebrow">TILE CONTROLS</span><h2>Edytor patroli Aresa</h2><p>Punkty i przydziały NPC na aktualnej scenie</p></div><span class="hc-version">v0.3.8 · CPR</span></header>
+    <header class="hc-header"><div><span class="hc-eyebrow">TILE CONTROLS</span><h2>Edytor patroli Aresa</h2><p>Waga 0: punkt poszukiwania. Wagi 1–5: patrol.</p></div><span class="hc-version">v0.3.9 · CPR</span></header>
     <div class="hc-section"><h3>Punkty patrolowe</h3><div class="hc-section-body">
-      <div class="hc-fields"><label>Trasa<input data-patrol-name list="hc-patrol-route-options" type="text" maxlength="40" value="Patrol A"><datalist id="hc-patrol-route-options" data-patrol-options></datalist></label><label>Waga (1–5)<input type="number" data-patrol-weight min="1" max="5" value="3"></label><label>Nr istniejącego Tile (0 = następny)<input type="number" data-patrol-order min="0" max="9999" value="0"></label><label>Strategia<select data-patrol-strategy><option value="ordered">Stała kolejność</option><option value="adaptive">Zmienne priorytety</option></select></label></div>
-      <div class="hc-action-grid">${button('patrol-create','Umieść punkty','map-marker-alt','hc-primary')}${button('patrol-point','Oznacz istniejący Tile','map-pin')}${button('patrol-weight','Zmień wagę','sliders-h')}${button('patrol-unpoint','Usuń oznaczenie Tile','eraser')}</div>
+      <div class="hc-fields"><label>Trasa<input data-patrol-name list="hc-patrol-route-options" type="text" maxlength="40" value="Patrol A"><datalist id="hc-patrol-route-options" data-patrol-options></datalist></label><label>Waga (0–5; 0 = szukanie)<input type="number" data-patrol-weight min="0" max="5" value="3"></label><label>Nr istniejącego Tile (0 = następny)<input type="number" data-patrol-order min="0" max="9999" value="0"></label><label>Losowe pole wokół punktu (0–2)<input type="number" data-point-tolerance min="0" max="2" value="1"></label><label>Strategia<select data-patrol-strategy><option value="ordered">Stała kolejność</option><option value="adaptive">Zmienne priorytety</option></select></label></div>
+      <div class="hc-action-grid">${button('patrol-create','Umieść punkty patrolu','map-marker-alt','hc-primary')}${button('search-create','Umieść punkty poszukiwań','search','hc-primary')}${button('patrol-point','Oznacz istniejący Tile','map-pin')}${button('patrol-weight','Zmień wagę','sliders-h')}${button('patrol-unpoint','Usuń oznaczenie Tile','eraser')}</div>
       <p data-placement-status class="hc-help" aria-live="polite"></p>
     </div></div>
     <div class="hc-section"><h3>Przydziały jednostek</h3><div class="hc-section-body">
@@ -113,6 +114,10 @@ export function tokenLabels(tokens) {
 export function metricsMarkup({members,visible,candidates,covers,sensors}) {
   return [[members,'NPC'],[`${visible}/${candidates}`,'Widoczne cele'],[covers,'Osłony'],[sensors,'Kamery']].map(([value,label],i)=>`<div class="hc-metric" ${i>=2?'data-debug-only':''}><strong>${escape(value)}</strong><span>${label}</span></div>`).join('');
 }
+export function detectedMarkup(visible,labels,shared,lost=[]){
+  const names=entries=>entries.map(t=>`<span class="hc-pill neutral">${escape(labels.get(t.id)??t.name)}</span>`).join('');
+  return `<div class="hc-contact-row"><strong>${shared?'Wykryto':'Cele ręczne'}</strong>${visible.length?names(visible):'<span class="hc-help">Brak</span>'}</div>${shared&&lost.length?`<div class="hc-contact-row"><strong>Poszukiwani</strong>${names(lost)}</div>`:''}`;
+}
 export function stateMarkup({members,candidates,visible,enabled,shared,draft,busy,retreat=false,safeZones=0,search=false,lost=0,patrol=false,routes=0,auto=false,autoMessage=""}) {
   const [type,message] = busy?['neutral','Przetwarzanie…']:!members?['warn','Włącz Debug, zaznacz tokeny i dodaj je do hordy.']:draft?['good','Plan gotowy. Sprawdź go, następnie wykonaj ruch.']:auto?['neutral',escape(autoMessage)]:patrol?(visible?['warn','Wykryto cel — patrol wstrzymany.']:lost?['warn','Trwa poszukiwanie — wybierz odpowiedni profil.']:routes?['good','Gotowe do planowania patrolu.']:['warn','Najpierw przygotuj trasę patrolu.']):search?(lost?['good','Gotowe do sprawdzenia ostatnich pozycji.']:['warn','Brak niezweryfikowanej ostatniej pozycji.']):retreat&&safeZones?['good','Gotowe do wycofania w oznaczone strefy.']:!candidates?['warn','Nie wykryto celów. Wskaż graczy lub oznacz NPC.']:shared&&!enabled?['warn','Brak aktywnych obserwatorów. Sprawdź Vision.']:!visible?['warn','Brak widocznych celów. Ruch ofensywny wstrzymany.']:['good','Gotowe do planowania.'];
   return `<span class="hc-dot ${type}"></span>${message}`;
@@ -132,7 +137,7 @@ export function membersMarkup(members,labels){
 export function planMarkup(shown,isDraft,labels){
   if(!shown?.length)return '<div class="hc-empty hc-plan-empty">Brak planu. Kliknij <strong>Krok</strong> lub przelicz plan bez kroku.</div>';
   const retreat=shown[0]?.mode==='retreat', charge=shown[0]?.mode==='charge',search=shown[0]?.mode==='search',patrol=shown[0]?.mode==='patrol';
-  const rows=shown.map(p=>`<tr><td><button class="hc-token-link" type="button" data-token="${escape(p.id)}" title="Pokaż NPC na mapie">${escape(labels.get(p.id)??p.name)}</button></td><td>${escape(labels.get(p.targetId)??p.targetName)}</td><td><strong>${p.path.length}/${p.budget}</strong> <small>pól</small></td><td><span class="hc-pill ${p.adjacent||p.hidden?'good':p.path.length?'neutral':'muted'}">${patrol?(p.arrived?'Punkt osiągnięty':p.path.length?'Patrol':'Bez ruchu'):search?(p.doorId?'Otwórz drzwi':p.arrived?(p.room?'Sprawdzono Region':'Sprawdzono miejsce'):p.path.length?'Poszukiwanie':'Bez ruchu'):retreat?(p.arrived?'W strefie odwrotu':p.zone?'Do strefy':p.hidden?'Poza linią wzroku':p.path.length?'Wycofanie':'Bez ruchu'):p.adjacent?(charge?'Szarża: przy celu':'Przy celu'):p.path.length?'Podejście':'Bez ruchu'}</span>${p.zoneRisk!=null?`<small class="hc-cover">Ryzyko ${Math.round(p.zoneRisk)}</small>`:''}${p.coverName?`<small class="hc-cover">Osłona: ${escape(p.coverName)}</small>`:''}</td><td>${!retreat&&!search&&!patrol&&!isDraft&&p.adjacent?`<button class="hc-card-button" type="button" data-action-card="${escape(p.id)}" data-target-id="${escape(p.targetId)}" title="Otwórz kartę NPC i wskaż cel"><i class="fas fa-id-card" aria-hidden="true"></i> Karta</button>`:'—'}</td></tr>`).join('');
+  const rows=shown.map(p=>`<tr><td><button class="hc-token-link" type="button" data-token="${escape(p.id)}" title="Pokaż NPC na mapie">${escape(labels.get(p.id)??p.name)}</button></td><td>${escape(labels.get(p.targetId)??p.targetName)}</td><td><strong>${p.path.length}/${p.budget}</strong> <small>pól</small></td><td><span class="hc-pill ${p.adjacent||p.hidden?'good':p.path.length?'neutral':'muted'}">${patrol?(p.arrived?'Punkt osiągnięty':p.path.length?'Patrol':'Bez ruchu'):search?(p.investigate?(p.doorId?'Otwórz drzwi':p.arrived?(p.room?'Sprawdzono Region':'Kontakt sprawdzony'):p.path.length?(p.room?'Sprawdzenie Regionu':'Sprawdzenie kontaktu'):'Bez ruchu'):p.doorId?'Otwórz drzwi':p.arrived?(p.room?'Sprawdzono Region':'Sprawdzono miejsce'):p.path.length?'Poszukiwanie':'Bez ruchu'):retreat?(p.arrived?'W strefie odwrotu':p.zone?'Do strefy':p.hidden?'Poza linią wzroku':p.path.length?'Wycofanie':'Bez ruchu'):p.adjacent?(charge?'Szarża: przy celu':'Przy celu'):p.path.length?'Podejście':'Bez ruchu'}</span>${p.zoneRisk!=null?`<small class="hc-cover">Ryzyko ${Math.round(p.zoneRisk)}</small>`:''}${p.coverName?`<small class="hc-cover">Osłona: ${escape(p.coverName)}</small>`:''}</td><td>${!retreat&&!search&&!patrol&&!isDraft&&p.adjacent?`<button class="hc-card-button" type="button" data-action-card="${escape(p.id)}" data-target-id="${escape(p.targetId)}" title="Otwórz kartę NPC i wskaż cel"><i class="fas fa-id-card" aria-hidden="true"></i> Karta</button>`:'—'}</td></tr>`).join('');
   return `<div class="hc-plan-header"><strong>${isDraft?'Podgląd planu':'Ostatni wykonany plan'}</strong><span>${patrol?`${shown.filter(p=>p.arrived).length}/${shown.length} NPC przy punkcie patrolu`:search?`${shown.filter(p=>p.arrived).length}/${shown.length} NPC przy ostatniej pozycji`:retreat?`${shown.filter(p=>p.hidden).length}/${shown.length} NPC poza linią wzroku`:`${shown.filter(p=>p.adjacent).length}/${shown.length} NPC przy celu`}</span></div><div class="hc-table-wrap"><table class="hc-table"><thead><tr><th>NPC</th><th>${patrol?'Punkt trasy':search?'Ostatnia pozycja':retreat?(shown.some(p=>p.zone)?'Kierunek odwrotu':'Zagrożenie'):'Cel'}</th><th>Ruch</th><th>Status</th><th>Karta</th></tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 

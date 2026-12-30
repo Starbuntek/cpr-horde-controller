@@ -2,7 +2,8 @@
 import {shortestPaths,center,overlaps} from './planner.mjs';
 import {pointInTile} from './zones.mjs';
 export function routeName(raw){const name=String(raw??'').trim();if(!name||name.length>40)throw new Error('Nazwa trasy: od 1 do 40 znaków.');return name;}
-export const patrolWeight=value=>Math.max(1,Math.min(5,Math.round(Number(value)||3)));
+export const patrolWeight=value=>value===undefined||value===null||value===''||!Number.isFinite(Number(value))?3:Math.max(0,Math.min(5,Math.round(Number(value))));
+export const regularRoutes=routes=>new Map([...routes].map(([name,points])=>[name,points.filter(p=>patrolWeight(p.weight)>0)]).filter(([,points])=>points.length));
 export function collectRoutes(tiles,namespace){
   const routes=new Map();
   for(const tile of tiles){
@@ -15,18 +16,28 @@ export function collectRoutes(tiles,namespace){
   return routes;
 }
 const closest=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
-function nextPoint(points,cursor,pos){
+export const pointReached=(p,pos,step,tolerance=0)=>p.contains(pos)||(tolerance>0&&closest(p.point,pos)<=tolerance*step+1e-6);
+export function pickPoint(choices,token,point,step,tolerance=0,cap=Infinity,random=Math.random,within=()=>true){
+  const inside=choices.filter(c=>{const p=center({...token,...c});return within(p)&&pointReached(point,p,step,tolerance);});
+  if(!inside.length)return null;
+  if(!tolerance)return inside.sort((a,b)=>a.path.length-b.path.length||closest(center({...token,...a}),point.point)-closest(center({...token,...b}),point.point))[0];
+  const reachable=inside.filter(c=>c.path.length<=cap),pool=reachable.length?reachable:inside;
+  const moving=pool.filter(c=>c.path.length>0),options=moving.length?moving:pool;
+  const index=Math.max(0,Math.min(options.length-1,Math.floor(random()*options.length)));
+  return options[index];
+}
+function nextPoint(points,cursor,pos,step,tolerance){
   let i=points.findIndex(p=>p.id===cursor);
   if(i<0){i=0;for(let j=1;j<points.length;j++)if(closest(points[j].point,pos)<closest(points[i].point,pos))i=j;}
-  if(points.length>1&&points[i].contains(pos))i=(i+1)%points.length;
+  if(points.length>1&&pointReached(points[i],pos,step,tolerance))i=(i+1)%points.length;
   return {point:points[i],next:points[(i+1)%points.length]};
 }
-export function planPatrol({members,routes,obstacles,step,budget,bounds,canStep}){
+export function planPatrol({members,routes,obstacles,step,budget,bounds,canStep,tolerance=0,random=Math.random}){
   const occupied=new Map(obstacles.map(o=>[o.id,o])),result=[];
   for(const token of [...members].sort((a,b)=>String(a.id).localeCompare(String(b.id)))){
-    const points=routes.get(token.route);if(!points?.length)continue;
+    const points=(routes.get(token.route)??[]).filter(p=>patrolWeight(p.weight)>0);if(!points.length)continue;
     const cap=Number.isInteger(token.budget)?Math.min(24,Math.max(0,token.budget)):budget;
-    const {point,next}=nextPoint(points,token.cursor,center(token));
+    const {point,next}=nextPoint(points,token.cursor,center(token),step,tolerance);
     const horizon=cap?Math.min(64,Math.max(12,3*cap)):0;
     const choices=shortestPaths(token,step,horizon,(from,to)=>{
       const p={...token,...to};
@@ -34,12 +45,11 @@ export function planPatrol({members,routes,obstacles,step,budget,bounds,canStep}
       if([...occupied.values()].some(o=>o.id!==token.id&&overlaps(p,o)))return false;
       return canStep(token,from,to);
     });
-    const inside=choices.filter(c=>point.contains(center({...token,...c})));
-    const direct=inside.sort((a,b)=>a.path.length-b.path.length||closest(center({...token,...a}),point.point)-closest(center({...token,...b}),point.point))[0];
+    const direct=pickPoint(choices,token,point,step,tolerance,cap,random);
     const possible=choices.filter(c=>c.path.length<=cap);
     const best=direct??possible.sort((a,b)=>closest(center({...token,...a}),point.point)-closest(center({...token,...b}),point.point)||a.path.length-b.path.length)[0];
     const path=best.path.slice(0,cap),end=path.at(-1)??{x:token.x,y:token.y};
-    const arrived=point.contains(center({...token,...end}));
+    const arrived=pointReached(point,center({...token,...end}),step,tolerance);
     occupied.set(token.id,{...token,...end});
     result.push({id:token.id,name:token.name,start:{x:token.x,y:token.y},end,path,budget:cap,targetId:`patrol:${point.id}`,targetName:`${token.route} · pkt ${point.order}`,mode:'patrol',adjacent:false,arrived,patrolCursor:arrived?next.id:point.id,coverName:null});
   }
@@ -47,11 +57,11 @@ export function planPatrol({members,routes,obstacles,step,budget,bounds,canStep}
 }
 
 // Alternatywna mechanika gry: wybór punktów z ręcznie nadaną wagą, zamiast kolejki.
-export function planAdaptivePatrol({members,routes,obstacles,step,budget,bounds,canStep,history={},recent=[],tick=0}){
+export function planAdaptivePatrol({members,routes,obstacles,step,budget,bounds,canStep,history={},recent=[],tick=0,tolerance=0,random=Math.random}){
   const occupied=new Map(obstacles.map(o=>[o.id,o])),claimed=new Set(),result=[];
   const clock=Number(history.clock)||0,visits=history.visits??{};
   for(const token of [...members].sort((a,b)=>String(a.id).localeCompare(String(b.id)))){
-    const points=routes.get(token.route);if(!points?.length)continue;
+    const points=(routes.get(token.route)??[]).filter(p=>patrolWeight(p.weight)>0);if(!points.length)continue;
     const cap=Number.isInteger(token.budget)?Math.min(24,Math.max(0,token.budget)):budget;
     const horizon=cap?Math.min(48,Math.max(12,3*cap)):0;
     const choices=shortestPaths(token,step,horizon,(from,to)=>{
@@ -63,7 +73,7 @@ export function planAdaptivePatrol({members,routes,obstacles,step,budget,bounds,
     let best=null;
     for(const point of points){
       if(claimed.has(point.id))continue;
-      const direct=choices.filter(c=>point.contains(center({...token,...c}))).sort((a,b)=>a.path.length-b.path.length||closest(center({...token,...a}),point.point)-closest(center({...token,...b}),point.point))[0];
+      const direct=choices.filter(c=>pointReached(point,center({...token,...c}),step,tolerance)).sort((a,b)=>a.path.length-b.path.length||closest(center({...token,...a}),point.point)-closest(center({...token,...b}),point.point))[0];
       if(!direct)continue;
       const age=Math.max(0,Math.min(12,clock-(visits[point.id]??clock-8)));
       const interest=Math.max(0,...recent.map(r=>Math.max(0,1-(tick-r.tick)/12)*Math.max(0,1-closest(point.point,r)/(3*step))*24));
@@ -71,8 +81,8 @@ export function planAdaptivePatrol({members,routes,obstacles,step,budget,bounds,
       if(!best||score>best.score)best={point,direct,score,interest};
     }
     if(!best)continue;
-    const {point,direct,interest}=best,path=direct.path.slice(0,cap),end=path.at(-1)??{x:token.x,y:token.y};
-    const arrived=point.contains(center({...token,...end}));
+    const {point,interest}=best,direct=pickPoint(choices,token,point,step,tolerance,cap,random)??best.direct,path=direct.path.slice(0,cap),end=path.at(-1)??{x:token.x,y:token.y};
+    const arrived=pointReached(point,center({...token,...end}),step,tolerance);
     claimed.add(point.id);occupied.set(token.id,{...token,...end});
     result.push({id:token.id,name:token.name,start:{x:token.x,y:token.y},end,path,budget:cap,targetId:`patrol:${point.id}`,targetName:`${token.route} · pkt ${point.order} (priorytet ${point.weight})`,mode:'patrol',adjacent:false,arrived,adaptive:true,pointId:point.id,patrolCursor:point.id,interest:Math.round(interest),coverName:null});
   }
@@ -88,6 +98,7 @@ export function advancePatrolHistory(history,plans,validPointIds){
 // Przydział wirtualnych NPC do ręcznie przygotowanych tras gry.
 // Zachowujemy istniejące przydziały i nie używamy wykluczonych jednostek.
 export function autoAssignRoutes(members,routes){
+  routes=regularRoutes(routes);
   const count=new Map([...routes].map(([name])=>[name,0]));
   for(const token of members)if(token.available!==false&&routes.has(token.route))count.set(token.route,count.get(token.route)+1);
   const out=[];

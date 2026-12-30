@@ -17,7 +17,7 @@ const sceneFlags=new Map();
 const scene={id:'scene1',getFlag:(_ns,k)=>sceneFlags.get(k),setFlag:async(_ns,k,v)=>{sceneFlags.set(k,v);},unsetFlag:async(_ns,k)=>{sceneFlags.delete(k);},walls:[],grid:{type:1,distance:2},updateEmbeddedDocuments:async(_kind,updates)=>{for(const {_id,...ch} of updates)await tokens.find(t=>t.id===_id).document.update(ch);}};
 let lit=false;
 globalThis.canvas={ready:true,scene,effects:{testInsideLight:()=>lit},grid:{size:100},dimensions:{sceneRect:{x:0,y:0,width:1200,height:1200}},tokens:{placeables:tokens,controlled:[a,b],get:id=>tokens.find(t=>t.id===id)}};
-await import('../scripts/main.mjs');runHook('init');runHook('ready');const api=moduleRecord.api;
+await import('../scripts/main.mjs');runHook('init');runHook('ready');const api=moduleRecord.api;await game.settings.set('cpr-horde-controller','pointTolerance',0);
 test('marks selected NPCs; creates plan, applies it, undoes it, rejects stale plan',async()=>{
   assert.ok(api);await api.mark('horde');assert.equal(a.document.getFlag('cpr-horde-controller','role'),'horde');
   game.user.targets.add(p);const planned=api.plan(3);assert.equal(planned.length,2);assert.equal(a.document.x,100);await api.apply();assert.ok(a.document.x>100);assert.ok(b.document.x>100);await api.undo();assert.equal(a.document.x,100);assert.equal(b.document.x,100);
@@ -125,6 +125,7 @@ test('GM can persist target threat rating by actor id across token instances',as
 
 
 test('current scene records only observed tokens, advances camera sweep, and searches the stale position',async()=>{
+ await game.settings.set('cpr-horde-controller','alarmTrigger','contact');
   const stealth=token('stealth',500,100),cam=token('sweepCam',700,700);
   tokens.push(stealth,cam);game.users=[{isGM:false,character:{id:'stealth'}}];game.user.targets.clear();
   a.document.x=100;a.document.y=100;b.document.x=100;b.document.y=900;
@@ -159,6 +160,7 @@ test('patrol immediately stops after newly seeing a player during movement',asyn
  CONFIG.Canvas.polygonBackends.sight.create=()=>({contains:()=>true});a.document.rotation=90;assert.throws(()=>api.plan(2,true),/Wykryto cel/);
 });
 test('Ares cycle previews patrol, stops at visible contact, searches remembered point then returns to patrol',async()=>{
+ await game.settings.set('cpr-horde-controller','alarmTrigger','contact');
  const stealth=tokens.find(t=>t.id==='stealth');
  a.document.x=100;a.document.y=100;a.document.sight.range=null;
  b.document.x=100;b.document.y=900;
@@ -223,6 +225,7 @@ test('Ares enters a marked Region after reaching last known point, opens ordinar
 });
 
 test('Krok preserves explicit manual profile; Ares alarm response is configurable',async()=>{
+ await game.settings.set('cpr-horde-controller','alarmTrigger','contact');
  const stealth=tokens.find(t=>t.id==='stealth');stealth.document.hidden=false;stealth.document.x=600;stealth.document.y=100;
  a.document.x=100;a.document.y=100;b.document.x=100;b.document.y=900;
  a.document.sight.range=null;game.users=[{isGM:false,character:{id:'stealth'}}];
@@ -385,4 +388,26 @@ test('calm automatic step assigns available horde, preserves manual route and le
  for(const t of [reserve,slow,dead])assert.equal(t.document.getFlag('cpr-horde-controller','patrolRoute'),undefined);
  await api.includePatrol();await api.autoAssignPatrols();
  assert.equal(reserve.document.getFlag('cpr-horde-controller','patrolRoute'),'B');
+});
+
+test('during first visible contact Ares investigates without attack until explicit aggression flag',async()=>{
+ const stealth=tokens.find(t=>t.id==='stealth');stealth.document.hidden=false;stealth.document.x=600;stealth.document.y=100;
+ for(const t of tokens.filter(t=>t.document.getFlag('cpr-horde-controller','role')==='horde'))if(t!==a&&t!==b)t.document.hidden=true;
+ a.document.x=200;a.document.y=100;a.document.sight.enabled=true;a.document.sight.range=null;b.document.x=100;b.document.y=900;
+ game.users=[{isGM:false,character:{id:'stealth'}}];game.user.targets.clear();
+ await game.settings.set('cpr-horde-controller','alarmTrigger','aggression');
+ await game.settings.set('cpr-horde-controller','memoryEnabled',true);
+ await game.settings.set('cpr-horde-controller','sharedVision',true);
+ await game.settings.set('cpr-horde-controller','alarmResponse','rush');
+ await api.resetMemory();await api.setProfile('auto');
+ let plan=await api.stepAres(2,true);
+ assert.ok(plan.length&&plan.every(p=>p.investigate&&!p.adjacent));
+ plan=await api.stepAres(2,true);
+ assert.ok(plan.every(p=>p.investigate));
+ assert.equal(scene.getFlag('cpr-horde-controller','memory').alerted,false);
+ await api.reportAggression(true);
+ assert.equal(scene.getFlag('cpr-horde-controller','memory').hostile,true);
+ assert.ok(api.plan(2,true).every(p=>p.mode==='rush'));
+ await api.reportAggression(false);
+ assert.ok(api.plan(2,true).every(p=>p.investigate));
 });

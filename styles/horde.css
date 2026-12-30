@@ -97,3 +97,8 @@
 .cpr-horde-dialog .dialog-content { flex:0 0 auto; min-height:0; overflow:visible; }
 .cpr-horde-dialog .dialog-buttons { flex:0 0 auto !important; min-height:unset; align-items:center; justify-content:flex-end; padding:3px 0 0; }
 .cpr-horde-dialog .dialog-buttons button { flex:0 0 auto !important; width:auto !important; min-width:90px; height:30px !important; min-height:30px; max-height:34px; line-height:1.2 !important; }
+.cpr-horde .hc-detected { display:grid; gap:4px; background:#1b252d; border:1px solid var(--hc-line); padding:7px; border-radius:6px; }
+.cpr-horde .hc-contact-row { display:flex; flex-wrap:wrap; align-items:center; gap:5px; font-size:11.5px; }
+.cpr-horde .hc-contact-row .hc-pill { white-space:normal; overflow-wrap:anywhere; }
+.cpr-horde .hc-hostility { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; }
+.cpr-horde button.hc-aggression { width:auto; background:#633b30; border-color:#a9705e; color:#ffe0cc; min-height:28px; font-size:11.5px; }
