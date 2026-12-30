@@ -411,3 +411,24 @@ test('during first visible contact Ares investigates without attack until explic
  await api.reportAggression(false);
  assert.ok(api.plan(2,true).every(p=>p.investigate));
 });
+
+test('window allows sight but explicit movement wall requires a game path around it',async()=>{
+ const stealth=tokens.find(t=>t.id==='stealth');stealth.document.hidden=false;stealth.document.x=200;stealth.document.y=100;
+ for(const t of tokens.filter(t=>t.document.getFlag('cpr-horde-controller','role')==='horde'))if(t!==a)t.document.hidden=true;
+ a.document.x=100;a.document.y=100;a.document.sight.range=null;a.actor.system.stats={move:{value:2}};
+ game.users=[{isGM:false,character:{id:'stealth'}}];game.user.targets.clear();
+ const windowWall={id:'window',move:20,sight:0,door:0,dir:0,c:[200,0,200,400]};
+ scene.walls.push(windowWall);
+ const oldRect=canvas.dimensions.sceneRect;canvas.dimensions.sceneRect={x:0,y:0,width:600,height:700};
+ await game.settings.set('cpr-horde-controller','sharedVision',true);
+ await game.settings.set('cpr-horde-controller','memoryEnabled',true);
+ await game.settings.set('cpr-horde-controller','alarmTrigger','aggression');
+ await api.resetMemory();await api.setProfile('auto');
+ assert.ok(api.visionState().visible.some(t=>t.id==='stealth'));
+ const out=await api.stepAres(2,true);
+ assert.equal(out[0].arrived,false);assert.equal(out[0].path.length,2);assert.ok(out[0].end.y>100);
+ await api.reportAggression(true);
+ const attack=api.plan(2,true);
+ assert.equal(attack[0].adjacent,false);assert.equal(attack[0].path.length,2);
+ scene.walls.splice(0);canvas.dimensions.sceneRect=oldRect;
+});

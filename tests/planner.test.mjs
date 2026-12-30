@@ -96,3 +96,21 @@ test('threat score changes target preference without changing baseline movement 
  const targets=[{...r('weak',500,400),threat:3},{...r('strong',500,600),threat:20}];
  const out=base({members:[r('a',100,500)],targets,budget:3})[0];assert.equal(out.targetId,'strong');assert.equal(out.budget,3);
 });
+
+test('visible target across a blocking window uses a walkable detour, not false adjacency',async()=>{
+ const {planSearch,planHorde}=await import('../scripts/planner.mjs');
+ const {crossesSegment}=await import('../scripts/doors.mjs');
+ const npc={id:'a',name:'NPC',x:100,y:100,w:100,h:100,budget:2};
+ const target={id:'p',name:'PC',x:200,y:100,w:100,h:100};
+ const wall=[200,0,200,400];
+ const canStep=(_token,from,to)=>!crossesSegment({x:from.x+50,y:from.y+50},{x:to.x+50,y:to.y+50},wall);
+ const common={members:[npc],obstacles:[npc,target],step:100,budget:2,bounds:{x:0,y:0,w:600,h:700},canStep};
+ const search=planSearch({...common,goals:[target],investigate:true,canContact:canStep})[0];
+ assert.equal(search.arrived,false);
+ assert.equal(search.path.length,2);
+ assert.ok(search.end.y>npc.y); // toward the actual opening even though farther in a straight line
+ const attack=planHorde({...common,targets:[target],covers:[],mode:'rush',canReach:canStep})[0];
+ assert.equal(attack.adjacent,false);
+ assert.equal(attack.path.length,2);
+ assert.ok(attack.end.y>npc.y);
+});

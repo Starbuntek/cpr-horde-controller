@@ -392,6 +392,9 @@ function movementBlocked(token, from, to) {
   const through=pass?walls.filter(w=>passableClosedDoor(w,doorStates)):[];
   const rest=pass?walls.filter(w=>!passableClosedDoor(w,doorStates)):walls;
   if(nearWall(destination,rest,canvas.grid.size,{type:'move',open})||closedDoorBlocks(origin,destination,rest,open))return true;
+  // Okna i inne zwykłe ściany mogą przepuszczać wzrok, lecz jeśli blokują
+  // ruch, nie pozwalamy na kontakt przez ich odcinek.
+  if(rest.some(w=>Number(w.move)>0&&!Number(w.dir)&&!(Number(w.door)>0&&w.ds===open)&&crossesSegment(origin,destination,w.c)))return true;
   if(!token.checkCollision(destination,{origin,type:'move',mode:'any'}))return false;
   // Natywny test ruchu może blokować zwykłe zamknięte drzwi. W regule
   // przejścia bez otwierania ignorujemy wyłącznie ich konkretny odcinek,
@@ -400,6 +403,12 @@ function movementBlocked(token, from, to) {
   if(!through.some(w=>Number(w.move)>0&&touch(w)))return true;
   if(rest.some(w=>Number(w.move)>0&&!(Number(w.door)>0&&w.ds===open)&&touch(w)))return true;
   return false;
+}
+
+function contactBlocked(token,from,to){
+  // Nawet jeśli MG zezwala na ruch przez zamknięte drzwi, są one
+  // przeszkodą dla bezpośredniego kontaktu przez zamknięte skrzydło.
+  return closedDoorBlocks(token.getCenterPoint(from),token.getCenterPoint(to),canvas.scene.walls,CONST.WALL_DOOR_STATES?.OPEN??1)||movementBlocked(token,from,to);
 }
 
 // 3. Plan ruchu to czysta propozycja: bez zmiany położenia do czasu akceptacji.
@@ -438,6 +447,7 @@ function plan(budget, autoMove = false) {
   });
   if (unsupported.length) throw new Error('Prototyp planuje tylko dla tokenów hordy 1×1.');
   const collision = (token, from, to) => !movementBlocked(byId(token.id),from,to);
+  const canContact=(token,from,to)=>!contactBlocked(byId(token.id),from,to);
   // Przy odwrocie sprawdzamy ściany typu sight od strony każdego znanego celu.
   // Osłona, która jest wyłącznie tokenem graficznym, nie daje rzeczywistej niewidoczności.
   const hidePolygons = new Map();
@@ -459,11 +469,11 @@ function plan(budget, autoMove = false) {
   const searchPoints=[...patrolRoutes().values()].flat().filter(p=>p.weight===0);
   const roomGoal=searching&&!investigating&&!marked.length&&!lost.some(r=>!r.checked)?lost.find(r=>r.roomSearch):null;
   const roomPlan=roomGoal?planRoomSearch({members,goal:roomGoal,zones:searchZones,searchPoints,walls:canvas.scene.walls,obstacles:searchObstacles,step,bounds,budget,canStep:collision,doorStates:{normal:CONST.WALL_DOOR_TYPES?.DOOR??1,closed:CONST.WALL_DOOR_STATES?.CLOSED??0,open:CONST.WALL_DOOR_STATES?.OPEN??1},allowDoorOpen:doorPolicy()==='open',tolerance:pointTolerance()}):null;
-  const contactPlan=investigating?planContactInvestigation({members,goals:marked.map(t=>({...rect(t),elevation:t.document.elevation??0,inspected:currentMemory().records.find(r=>r.id===t.id)?.inspected??[]})),zones:searchZones,searchPoints,walls:canvas.scene.walls,obstacles:searchObstacles,step,bounds,budget,canStep:collision,missing:Math.max(0,expectedCount(state)-marked.length),radius:Number(game.settings.get(ID,'riskRadius'))||12,doorStates:{normal:CONST.WALL_DOOR_TYPES?.DOOR??1,closed:CONST.WALL_DOOR_STATES?.CLOSED??0,open:CONST.WALL_DOOR_STATES?.OPEN??1},allowDoorOpen:doorPolicy()==='open',tolerance:pointTolerance()}):null;
+  const contactPlan=investigating?planContactInvestigation({members,goals:marked.map(t=>({...rect(t),elevation:t.document.elevation??0,inspected:currentMemory().records.find(r=>r.id===t.id)?.inspected??[]})),zones:searchZones,searchPoints,walls:canvas.scene.walls,obstacles:searchObstacles,step,bounds,budget,canStep:collision,canContact,missing:Math.max(0,expectedCount(state)-marked.length),radius:Number(game.settings.get(ID,'riskRadius'))||12,doorStates:{normal:CONST.WALL_DOOR_TYPES?.DOOR??1,closed:CONST.WALL_DOOR_STATES?.CLOSED??0,open:CONST.WALL_DOOR_STATES?.OPEN??1},allowDoorOpen:doorPolicy()==='open',tolerance:pointTolerance()}):null;
   const adapting=patrolling&&adaptivePatrol();
   const patrolPlanner=adapting?planAdaptivePatrol:planPatrol;
   const output = contactPlan??(roomPlan?roomPlan.output:patrolling?patrolPlanner({members,routes,step,budget,bounds,obstacles:all().filter(t=>impassableToken(t)&&role(t)==='horde').map(rect),canStep:collision,history:patrolHistory(),recent:memoryEnabled()?currentMemory().recent??[]:[],tick:currentMemory().tick,tolerance:pointTolerance()}):searching?planSearch({members,goals:investigating?marked.map(rect):lost.filter(r=>!r.checked),step,budget,bounds,investigate:investigating,
-    obstacles:searchObstacles,canStep:collision}):planHorde({
+    obstacles:searchObstacles,canStep:collision,canContact}):planHorde({
     members, targets:marked.map(t=>({...rect(t),threat:getThreat(t)})), obstacles:all().filter(impassableToken).map(rect),
     covers:covers().map(rect), step, budget, mode, bounds, priorityId, distribution,zones,
     canStep:collision,
@@ -471,7 +481,7 @@ function plan(budget, autoMove = false) {
       const polygon=hidePolygons.get(to.id);
       return fullyOutsideSight(byId(token.id),from,polygon);
     },
-    canReach:(token,from,to) => collision(token,from,{
+    canReach:(token,from,to) => canContact(token,from,{
       x:to.x+(to.w-token.w)/2, y:to.y+(to.h-token.h)/2
     })
   }));

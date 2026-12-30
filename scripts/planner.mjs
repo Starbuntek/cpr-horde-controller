@@ -127,12 +127,13 @@ export function planHorde({members,targets,obstacles,covers,step,budget,mode,bou
   for(const token of sorted){
     const tokenBudget = multiplier*(Number.isInteger(token.budget) ? Math.min(24, Math.max(0, token.budget)) : budget);
     const horizon=retreat&&zones.length&&tokenBudget>0?Math.min(64,tokenBudget*2):tokenBudget;
-    const candidates=shortestPaths(token,step,horizon,(from,to)=>{
+    const explore=limit=>shortestPaths(token,step,limit,(from,to)=>{
       const next={...token,...to};
       if(next.x<bounds.x||next.y<bounds.y||next.x+next.w>bounds.x+bounds.w||next.y+next.h>bounds.y+bounds.h)return false;
       if([...occupied.values()].some(o=>o.id!==token.id&&overlaps(next,o)))return false;
       return canStep(token,from,to);
     });
+    const candidates=explore(horizon);
     if(retreat){
       const destination=plannedZoneRetreat(token,candidates,targets,zones,tokenBudget,canHide);
       const nearest=targets.length?[...targets].sort((a,b)=>separation(token,a)-separation(token,b))[0]:null;
@@ -143,6 +144,17 @@ export function planHorde({members,targets,obstacles,covers,step,budget,mode,bou
       continue;
     }
     let choices=targets.map(target=>bestForTarget(token,candidates,target,covers,step,mode,canReach,previous));
+    // Jeżeli lokalny plan prowadzi pod szybę / ścianę, spróbuj dojścia
+    // do faktycznie sąsiedniego pola w kolejnych turach. Nie wydłużaj MOVE.
+    const detours=choices.filter(p=>!p.adjacent&&!canReach(token,{...token,...p.choice},p.target));
+    if(tokenBudget>0&&detours.length){
+      const lookahead=explore(Math.max(tokenBudget,Math.min(48,Math.max(12,tokenBudget*4))));
+      choices=choices.map(p=>{
+        if(!detours.includes(p))return p;
+        const candidate=bestForTarget(token,lookahead,p.target,covers,step,mode,canReach,previous);
+        return candidate.adjacent?candidate:p;
+      });
+    }
     // Unikaj przydziału do celu, do którego NPC w ogóle nie może się zbliżyć.
     const improving=choices.filter(p=>p.adjacent||p.progress>1e-6);
     if(improving.length)choices=improving;
@@ -153,37 +165,55 @@ export function planHorde({members,targets,obstacles,covers,step,budget,mode,bou
     const rank = p => p.score + (distribution==='balanced'?assigned.get(p.target.id)*2:0) - (p.target.id===priorityId?4:0) - (priorityId?0:((p.target.threat??10)-10)*0.12);
     choices.sort((a,b)=>rank(a)-rank(b)||String(a.target.id).localeCompare(String(b.target.id)));
     const best=choices[0];
-    const end={...token,x:best.choice.x,y:best.choice.y};
+    const path=best.choice.path.slice(0,tokenBudget),position=path.at(-1)??{x:token.x,y:token.y};
+    const end={...token,...position};
+    const actual=bestForTarget(token,[{...position,path}],best.target,covers,step,mode,canReach,previous);
     occupied.set(token.id,end);
     previous.push({rect:end,targetId:best.target.id});
     assigned.set(best.target.id,assigned.get(best.target.id)+1);
-    plans.push({id:token.id,name:token.name,start:{x:token.x,y:token.y},end:{x:end.x,y:end.y},path:best.choice.path,targetId:best.target.id,targetName:best.target.name,budget:tokenBudget,mode,adjacent:best.adjacent,coverName:best.cover?.name??null});
+    plans.push({id:token.id,name:token.name,start:{x:token.x,y:token.y},end:{x:end.x,y:end.y},path,targetId:best.target.id,targetName:best.target.name,budget:tokenBudget,mode,adjacent:actual.adjacent,coverName:actual.cover?.name??null});
   }
   return plans;
 }
 
 /* Ruch do wirtualnego punktu pamięci, nigdy do aktualnej pozycji ukrytego tokenu. */
-export function planSearch({members,goals,obstacles,step,budget,bounds,canStep,investigate=false}){
+export function planSearch({members,goals,obstacles,step,budget,bounds,canStep,canContact=canStep,investigate=false}){
   if(!goals.length||!members.length)return [];
   const occupied=new Map(obstacles.map(o=>[o.id,o])),assigned=new Map(goals.map(g=>[g.id,0])),plans=[];
   const sorted=[...members].sort((a,b)=>closestDistance(a,goals)-closestDistance(b,goals)||String(a.id).localeCompare(String(b.id)));
   for(const token of sorted){
     const cap=Number.isInteger(token.budget)?Math.min(24,Math.max(0,token.budget)):budget;
-    const candidates=shortestPaths(token,step,cap,(from,to)=>{
+    const explore=limit=>shortestPaths(token,step,limit,(from,to)=>{
       const p={...token,...to};
       if(p.x<bounds.x||p.y<bounds.y||p.x+p.w>bounds.x+bounds.w||p.y+p.h>bounds.y+bounds.h)return false;
       if([...occupied.values()].some(o=>o.id!==token.id&&overlaps(p,o)))return false;
       return canStep(token,from,to);
     });
-    let best=null;
-    for(const choice of candidates)for(const goal of goals){
+    const goalPosition=g=>({x:g.x+(g.w-token.w)/2,y:g.y+(g.h-token.h)/2});
+    const evaluate=(choice,goal)=>{
       const a=center({...token,...choice}),b=center(goal),dist=Math.hypot(a.x-b.x,a.y-b.y)/step;
-      const reached=investigate&&dist<=1.05&&canStep(token,choice,{x:goal.x+(goal.w-token.w)/2,y:goal.y+(goal.h-token.h)/2});
+      const reached=investigate?dist<=1.05&&canContact(token,choice,goalPosition(goal)):dist<0.25;
       const score=(reached?-3:dist)+assigned.get(goal.id)*1.5+choice.path.length*0.035;
-      if(!best||score<best.score)best={choice,goal,score,dist,reached};
+      return {choice,goal,score,dist,reached};
+    };
+    const choose=(candidates,onlyReached=false)=>{
+      let best=null;
+      for(const choice of candidates)for(const goal of goals){
+        const p=evaluate(choice,goal);
+        if(onlyReached&&!p.reached)continue;
+        if(!best||p.score<best.score)best=p;
+      }
+      return best;
+    };
+    let best=choose(explore(cap));
+    if(cap&&!best.reached&&(!best.choice.path.length||!canContact(token,best.choice,goalPosition(best.goal)))){
+      const late=choose(explore(Math.min(48,Math.max(cap,12,cap*4))),true);
+      if(late)best=late;
     }
-    const end={x:best.choice.x,y:best.choice.y};occupied.set(token.id,{...token,...end});assigned.set(best.goal.id,assigned.get(best.goal.id)+1);
-    plans.push({id:token.id,name:token.name,start:{x:token.x,y:token.y},end,path:best.choice.path,budget:cap,targetId:`memory:${best.goal.id}`,targetName:`${investigate?'Sprawdź':'Ostatnio'}: ${best.goal.name}`,goalId:best.goal.id,mode:'search',investigate,adjacent:false,arrived:investigate?best.reached:best.dist<0.25,coverName:null});
+    const path=best.choice.path.slice(0,cap),end=path.at(-1)??{x:token.x,y:token.y};
+    const actual=evaluate({...end,path},best.goal);
+    occupied.set(token.id,{...token,...end});assigned.set(best.goal.id,assigned.get(best.goal.id)+1);
+    plans.push({id:token.id,name:token.name,start:{x:token.x,y:token.y},end,path,budget:cap,targetId:`memory:${best.goal.id}`,targetName:`${investigate?'Sprawdź':'Ostatnio'}: ${best.goal.name}`,goalId:best.goal.id,mode:'search',investigate,adjacent:false,arrived:actual.reached,coverName:null});
   }
   return plans;
 }
