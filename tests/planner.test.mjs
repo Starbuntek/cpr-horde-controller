@@ -114,3 +114,23 @@ test('visible target across a blocking window uses a walkable detour, not false 
  assert.equal(attack.path.length,2);
  assert.ok(attack.end.y>npc.y);
 });
+
+test('blocked contact beyond the local wall uses an accessible nearby square when all exact contact squares are occupied',async()=>{
+ const {crossesSegment}=await import('../scripts/doors.mjs');
+ const npc=r('a',100,200),target=r('p',200,200);
+ const wall=[200,0,200,500];
+ const canStep=(_token,from,to)=>!crossesSegment({x:from.x+50,y:from.y+50},{x:to.x+50,y:to.y+50},wall);
+ // Wszystkie bezpośrednio przylegające pola po drugiej stronie są zajęte.
+ const obstacles=[r('occupied-n',200,100),r('occupied-e',300,200),r('occupied-s',200,300)];
+ const out=base({members:[npc],targets:[target],obstacles,budget:2,canStep,canReach:canStep})[0];
+ assert.equal(out.adjacent,false);
+ assert.equal(out.path.length,2);
+ assert.ok(out.end.y>npc.y);
+});
+test('movement report distinguishes a blocked starting square from an unreachable destination',()=>{
+ const root=base({budget:5,canStep:()=>false,canReach:()=>false})[0];
+ assert.equal(root.blocked,'Brak wolnego pola');
+ const wall=base({members:[r('a',100,300)],targets:[r('p',300,300)],budget:5,
+  canStep:(_t,_a,b)=>b.x<200,canReach:()=>false})[0];
+ assert.equal(wall.blocked,'Brak dojścia');
+});

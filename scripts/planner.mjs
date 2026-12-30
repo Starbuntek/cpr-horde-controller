@@ -52,7 +52,7 @@ function formationPenalty(rect,target,previous,step){
   }
   return penalty;
 }
-function bestForTarget(token,candidates,target,covers,step,mode,canReach,previous){
+function bestForTarget(token,candidates,target,covers,step,mode,canReach,previous,accept=()=>true){
   let best=null;
   for(const choice of candidates){
     const rect={...token,x:choice.x,y:choice.y};
@@ -60,6 +60,7 @@ function bestForTarget(token,candidates,target,covers,step,mode,canReach,previou
     const sharesEdge = Math.min(rect.x+rect.w,target.x+target.w)-Math.max(rect.x,target.x)>0 ||
       Math.min(rect.y+rect.h,target.y+target.h)-Math.max(rect.y,target.y)>0;
     const adjacent=dist<step*0.1 && sharesEdge && canReach(token,rect,target);
+    if(!accept({rect,dist,adjacent,choice}))continue;
     // Osłona umieszczona pod tokenem nie chroni go. Można jednak po niej przejść.
     const cover=covers.find(c=>!overlaps(rect,c)&&separation(rect,c)<=step*0.75&&intersectsCover(center(target),center(rect),c));
     let score=dist/step + choice.path.length*0.035;
@@ -70,6 +71,7 @@ function bestForTarget(token,candidates,target,covers,step,mode,canReach,previou
     score+=formationPenalty(rect,target,previous,step);
     if(best===null||score<best.score)best={score,choice,target,adjacent,cover,distance:dist};
   }
+  if(!best)return null;
   return {...best,progress:separation(token,target)-best.distance};
 }
 
@@ -146,17 +148,25 @@ export function planHorde({members,targets,obstacles,covers,step,budget,mode,bou
     let choices=targets.map(target=>bestForTarget(token,candidates,target,covers,step,mode,canReach,previous));
     // Jeżeli lokalny plan prowadzi pod szybę / ścianę, spróbuj dojścia
     // do faktycznie sąsiedniego pola w kolejnych turach. Nie wydłużaj MOVE.
-    const detours=choices.filter(p=>!p.adjacent&&!canReach(token,{...token,...p.choice},p.target));
+    const detours=choices.filter(p=>!p.adjacent&&(!p.choice.path.length||!canReach(token,{...token,...p.choice},p.target)));
     if(tokenBudget>0&&detours.length){
-      const lookahead=explore(Math.max(tokenBudget,Math.min(48,Math.max(12,tokenBudget*4))));
+      const lookahead=explore(Math.max(tokenBudget,Math.min(64,Math.max(24,tokenBudget*5))));
       choices=choices.map(p=>{
         if(!detours.includes(p))return p;
-        const candidate=bestForTarget(token,lookahead,p.target,covers,step,mode,canReach,previous);
-        return candidate.adjacent?candidate:p;
+        // Najpierw wymagaj rzeczywiście dostępnego pola kontaktu; nie pozwól
+        // zwykłej punktacji formacji odrzucić poprawnej drogi wokół okna.
+        const adjacent=bestForTarget(token,lookahead,p.target,covers,step,mode,canReach,previous,q=>q.adjacent);
+        if(adjacent)return {...adjacent,detour:true};
+        // Gdy sąsiednie pola są zajęte, szukaj wolnego pola w pobliżu po
+        // dostępnej stronie przeszkody. Nie oznaczaj takiego pola jako ataku.
+        const alreadyNear=separation(token,p.target)<=step*1.1&&canReach(token,token,p.target);
+        const near=alreadyNear?null:bestForTarget(token,lookahead,p.target,covers,step,mode,canReach,previous,
+          q=>q.choice.path.length>0&&q.dist<=step*1.1&&canReach(token,q.rect,p.target));
+        return near?{...near,detour:true}:p;
       });
     }
     // Unikaj przydziału do celu, do którego NPC w ogóle nie może się zbliżyć.
-    const improving=choices.filter(p=>p.adjacent||p.progress>1e-6);
+    const improving=choices.filter(p=>p.adjacent||p.detour||p.progress>1e-6);
     if(improving.length)choices=improving;
     if(distribution==='balanced'){
       const hasCapacity=choices.filter(p=>assigned.get(p.target.id)<cap(p.target));
@@ -171,7 +181,7 @@ export function planHorde({members,targets,obstacles,covers,step,budget,mode,bou
     occupied.set(token.id,end);
     previous.push({rect:end,targetId:best.target.id});
     assigned.set(best.target.id,assigned.get(best.target.id)+1);
-    plans.push({id:token.id,name:token.name,start:{x:token.x,y:token.y},end:{x:end.x,y:end.y},path,targetId:best.target.id,targetName:best.target.name,budget:tokenBudget,mode,adjacent:actual.adjacent,coverName:actual.cover?.name??null});
+    plans.push({id:token.id,name:token.name,start:{x:token.x,y:token.y},end:{x:end.x,y:end.y},path,targetId:best.target.id,targetName:best.target.name,budget:tokenBudget,mode,adjacent:actual.adjacent,coverName:actual.cover?.name??null,blocked:!path.length&&!actual.adjacent&&tokenBudget>0?(candidates.length===1?'Brak wolnego pola':'Brak dojścia') : null});
   }
   return plans;
 }

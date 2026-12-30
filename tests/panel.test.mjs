@@ -80,3 +80,8 @@ test('search-only point placement has a separate tool',()=>{
  assert.match(patrolEditorMarkup(),/data-action="search-create"/);
  assert.match(patrolEditorMarkup(),/Umieść punkty poszukiwań/);
 });
+
+test('blocked movement status is reported in the plan instead of generic no movement',()=>{
+ const p={id:'a',name:'NPC',targetId:'p',targetName:'PC',budget:5,path:[],mode:'rush',adjacent:false,blocked:'Brak wolnego pola'};
+ assert.match(planMarkup([p],true,new Map()),/Brak wolnego pola/);
+});

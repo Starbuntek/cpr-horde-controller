@@ -165,3 +165,7 @@ W edytorze **Losowe pole wokół punktu (0–2)** ustawia promień wybierania do
 ### Dojście do kontaktu przez właściwe przejście (0.3.10)
 
 Pełna ściana blokująca ruch (w tym okno, które przepuszcza wzrok) nie jest dostępem bezpośrednim do postaci. Zamknięte drzwi też nie są bezpośrednim kontaktem, nawet gdy opcjonalna reguła gry pozwala przejść przez nie w trakcie ruchu. Jeśli zwykły plan zatrzymuje NPC przy przeszkodzie, wyszukiwanie i podejście wręcz mogą sprawdzić dłuższą drogę (ograniczoną do 48 pól przewidywanej ścieżki) do rzeczywiście dostępnego miejsca. Wykonanie nadal nie przekracza bieżącego budżetu MOVE. Status „przy celu” jest liczony na końcu obecnego ruchu, nie na końcu przewidywanej drogi. Okno musi mieć w Foundry włączone blokowanie ruchu, niezależnie od przepuszczania wzroku.
+
+### Diagnostyka zablokowanego ruchu (0.3.11)
+
+Gdy zwykły plan ruchu wręcz zatrzymuje się przy przeszkodzie, wyszukiwanie do 64 pól najpierw sprawdza wyłącznie miejsca prawdziwego kontaktu. Jeśli wszystkie takie pola są zajęte, może zaproponować osiągalne wolne pole w odległości do jednego pola od celu, bez oznaczania kontaktu lub wykonywania ataku. Rzeczywisty ruch nadal mieści się w MOVE. Przy zerowym ruchu panel rozróżnia „Brak wolnego pola” (żadnego dostępnego sąsiedniego pola) i „Brak dojścia” (lokalny ruch jest możliwy, ale brak sensownej dostępnej drogi). Nie zmienia zasad zamkniętych drzwi, okien ani kolizji tokenów.
