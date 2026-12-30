@@ -1,4 +1,4 @@
-# CPR Horde Controller — 0.3.0
+# CPR Horde Controller — 0.3.1
 
 Pierwszy prototyp modułu do Foundry VTT **V12** z systemem Cyberpunk RED Core (`cyberpunk-red-core`). Działa na danych sceny jako pomoc MG: nie zastępuje systemu CPR, nie korzysta z zewnętrznego API AI, nie wysyła danych i nie wymaga dodatkowego modułu.
 
@@ -28,12 +28,19 @@ W Foundry lub Forge Bazaar wybierz instalację z adresu manifestu; nowsze wydani
 7. Sprawdź **Cofnij ruch** (cofa tylko ostatnie pozycje, nie inne efekty/rzuty; zmiana pozycji przez kogoś innego blokuje cofnięcie). Jeżeli coś zmienisz między podglądem a wykonaniem, plan trzeba obliczyć ponownie.
 8. Opcjonalnie: przed rozpoczęciem walki dodaj hordę do standardowego Combat Trackera; przycisk **Wspólna inicjatywa** wykonuje systemowy rzut pierwszego NPC i przypisuje ten sam wynik pozostałym. Nie zmienia wcześniejszych wyników i nie scala tur. Używaj tylko wtedy, gdy chcesz wspólnej inicjatywy.
 
+## Trasy patroli (0.3.1)
+
+- W sekcji **Patrole NPC** wpisz nazwę (np. Patrol A). Na warstwie Tiles zaznacz znacznik punktu i kliknij **Dodaj punkt Tile**. Numer 0 dodaje następny numer automatycznie. Powtórz dla pozostałych punktów; możesz oznaczyć większy Tile jako obszar docelowy kilku NPC. Trasa jest zapętlona.
+- Zaznacz jeden lub kilka tokenów już oznaczonych jako horda i kliknij **Przypisz trasę NPC**. Profil **Patrol po trasie** planuje wyłącznie ich ruch. Wybierz Oblicz plan i Wykonaj ruch, jak wcześniej. Punkty patrolu i przypisania pozostają w tej scenie.
+- Planowanie próbuje znaleźć trasę do punktu do 3 tur naprzód (minimalnie 12 pól, maks. 64) i wykonuje jedynie bieżący MOVE. Zamknięte drzwi respektowane. Odległe, niedostępne punkty mogą wymagać dodatkowego punktu pośredniego.
+- Jeżeli wspólny wzrok wykryje cel, patrol zatrzyma się także w trakcie wykonywania ruchu. Podczas poszukiwania patrol jest wstrzymany; użyj profilu Poszukiwanie. Po uspokojeniu alarmu wznów patrol. Moduł nie wykonuje ataków samodzielnie. Cofnięcie ruchu przywraca również poprzedni punkt trasy.
+
 ## Pamięć, alarm i kamery (0.3.0)
 
 - Rozwiń **Pamięć i alarm**, włącz **Zbieraj obserwacje** i zostaw włączony wspólny wzrok. Dane są zapisywane lokalnie w aktualnej scenie. Pozycja, rozmiar i nazwa są zapamiętywane tylko dla wykrytych tokenów; po utracie widzenia ostatni zapis nie podąża za graczem. Możesz określić liczbę kroków pamięci (domyślnie 3).
 - **Krok obserwacji** przesuwa licznik o jeden. Pierwsze wykrycie to podejrzenie, utrzymany kontakt przez krok wywołuje alarm; po utracie kontaktu następuje poszukiwanie do wyczerpania zapisów lub sprawdzenia miejsc. Czas nie biegnie samoczynnie i nie zmienia tur walki.
 - Profil **Poszukiwanie ostatniej pozycji** rozplanowuje ruch do zapisanych punktów (nie do ukrytych tokenów), wyłącznie w granicach MOVE. Bez rzutu i bez ataku. Po dotarciu do zapisanego punktu bez wykrycia, miejsce jest oznaczane jako sprawdzone.
-- Zaznacz tokeny kamer z Vision, ustaw łuk i krok (domyślnie 180° i 45°), kliknij **Włącz obrót zaznaczonych**. Każdy krok obserwacji obraca je w zadanym łuku i aktualizuje wspólne widzenie. Kamery nieruchome pod względem położenia. Można zatrzymać obrót albo wyłączyć Vision, by przestały obserwować. Patrole NPC po wyznaczonych trasach będą osobnym etapem.
+- Zaznacz tokeny kamer z Vision, ustaw łuk i krok (domyślnie 180° i 45°), kliknij **Włącz obrót zaznaczonych**. Każdy krok obserwacji obraca je w zadanym łuku i aktualizuje wspólne widzenie. Kamery nieruchome pod względem położenia. Można zatrzymać obrót albo wyłączyć Vision, by przestały obserwować. Patrole NPC są dostępne od 0.3.1.
 
 ## Poprawka widoczności (0.2.2)
 

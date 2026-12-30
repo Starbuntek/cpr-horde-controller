@@ -137,3 +137,23 @@ test('current scene records only observed tokens, advances camera sweep, and sea
   await api.stepObservation();await api.stepObservation();await api.stepObservation();assert.throws(()=>api.plan(2),/Brak niezweryfikowanej/);
   await game.settings.set('cpr-horde-controller','memoryEnabled',false);await api.resetMemory();await game.settings.set('cpr-horde-controller','mode','rush');
 });
+
+test('GM creates patrol route, assigns NPC, advances cursor and restores it on undo',async()=>{
+ const wa=token('wa',100,100),wb=token('wb',300,100);for(const t of [wa,wb])Object.assign(t.document,{width:100,height:100,rotation:0});
+ canvas.tiles={placeables:[wa,wb],controlled:[wa]};await api.markPatrolPoints('Patrol A',1);canvas.tiles.controlled=[wb];await api.markPatrolPoints('Patrol A',2);
+ a.document.x=100;a.document.y=100;b.document.x=100;b.document.y=900;a.actor.system.stats={move:{value:2}};
+ canvas.tokens.controlled=[a];await api.assignPatrol('Patrol A');
+ game.user.targets.clear();game.users=[];await game.settings.set('cpr-horde-controller','mode','patrol');await game.settings.set('cpr-horde-controller','sharedVision',true);
+ const planned=api.plan(2,true);assert.equal(planned.length,1);assert.equal(planned[0].mode,'patrol');assert.equal(planned[0].arrived,true);
+ await api.apply();assert.equal(a.document.x,300);assert.equal(a.document.getFlag('cpr-horde-controller','patrolCursor'),'wa');
+ await api.undo();assert.equal(a.document.x,100);assert.equal(a.document.getFlag('cpr-horde-controller','patrolCursor'),undefined);
+});
+test('patrol immediately stops after newly seeing a player during movement',async()=>{
+ const stealth=tokens.find(t=>t.id==='stealth');stealth.document.hidden=false;stealth.document.x=900;stealth.document.y=100;game.users=[{isGM:false,character:{id:'stealth'}}];
+ CONFIG.Canvas.polygonBackends.sight.create=origin=>({contains:()=>origin.x===250&&origin.y===150});
+ a.document.x=100;a.document.y=100;a.document.sight.range=null;await game.settings.set('cpr-horde-controller','mode','patrol');
+ const planned=api.plan(2,true);assert.equal(planned[0].path.length,2);
+ await assert.rejects(api.apply(),/Wykryto cel podczas patrolu/);assert.equal(a.document.x,200);
+ await api.undo();assert.equal(a.document.x,100);assert.equal(a.document.getFlag('cpr-horde-controller','patrolCursor'),undefined);
+ CONFIG.Canvas.polygonBackends.sight.create=()=>({contains:()=>true});a.document.rotation=90;assert.throws(()=>api.plan(2,true),/Wykryto cel/);
+});

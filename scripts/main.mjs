@@ -4,7 +4,8 @@ import { closedDoorBlocks } from './doors.mjs';
 import { collectZones } from './zones.mjs';
 import { assessRisk, threatValue } from './risk.mjs';
 import { emptyMemory, observeMemory, memoryView, checkMemory, cameraSweep, nextCamera } from './memory.mjs';
-import { escape, panelMarkup, metricsMarkup, tokenLabels, stateMarkup, visibilityMarkup, membersMarkup, planMarkup, riskMarkup, memoryMarkup } from './panel.mjs';
+import { collectRoutes, routeName, planPatrol } from './patrol.mjs';
+import { escape, panelMarkup, metricsMarkup, tokenLabels, stateMarkup, visibilityMarkup, membersMarkup, planMarkup, riskMarkup, memoryMarkup, patrolMarkup } from './panel.mjs';
 
 // Identyfikator modułu jest również przestrzenią nazw dla flag i ustawień Foundry.
 const ID = 'cpr-horde-controller';
@@ -41,6 +42,7 @@ const all = () => canvas.tokens.placeables;
 const horde = () => all().filter(t => role(t) === 'horde' && t.actor && active(t) && !t.document.hidden);
 const covers = () => all().filter(t => isCover(t) && active(t));
 const sensors = () => all().filter(t => role(t) === 'sensor' && active(t));
+const patrolRoutes=()=>collectRoutes(canvas.tiles?.placeables??[],ID);
 const retreatZones=()=>collectZones({tiles:canvas.tiles?.placeables??[],regions:canvas.regions?.placeables??[],namespace:ID});
 const threatKey=t=>t.document.actorId??t.id;
 const getThreat=t=>threatValue((game.settings.get(ID,'threatRatings')??{})[threatKey(t)]);
@@ -193,7 +195,8 @@ function snap() {
     scene:canvas.scene.id, distance:canvas.scene.grid.distance, mode:cfg(), vision:visionEnabled(), targetMode, priorityId, distribution, target:targets().map(t => t.id).sort(), candidates:targetCandidates().map(t=>t.id).sort(),
     tokens:all().map(t => [t.id,t.document.x,t.document.y,t.document.width,t.document.height,t.document.hidden,role(t),hp(t),moveStat(t),t.document.sight?.enabled,t.document.sight?.range,t.document.sight?.angle,t.document.rotation]).sort(compare),
     walls:canvas.scene.walls.map(w => [w.id,w.c,w.move,w.sight,w.door,w.ds,w.dir,w.threshold]).sort(compare),
-    memory:cfg()==='search'?currentMemory():null,
+    memory:['search','patrol'].includes(cfg())?currentMemory():null,
+    patrol:cfg()==='patrol'?{routes:[...patrolRoutes()].map(([key,v])=>[key,v.map(p=>[p.id,p.order,p.stamp])]),members:horde().map(t=>[t.id,t.document.getFlag(ID,'patrolRoute'),t.document.getFlag(ID,'patrolCursor')])}:null,
     zones:retreatZones().map(z=>[z.id,z.kind,z.stamp]).sort(compare),riskSettings:[game.settings.get(ID,'expectedTargets'),game.settings.get(ID,'riskRadius'),game.settings.get(ID,'threatRatings')]
   });
 }
@@ -211,6 +214,29 @@ async function mark(value) {
   lastPlan = null;
   info(`Zmieniono oznaczenie ${selected.length} tokenów.`);
   refresh();
+}
+async function markPatrolPoints(raw,order=0){
+  gm();const route=routeName(raw),tiles=canvas.tiles?.controlled??[];
+  if(!tiles.length)return warn('Zaznacz Tile na warstwie Tiles.');
+  if(!Number.isInteger(order)||order<0||order>9999)throw new Error('Numer punktu musi mieć zakres 0–9999.');
+  let n=order||Math.max(0,...(patrolRoutes().get(route)??[]).map(p=>p.order))+1;
+  if(n+tiles.length>10000)throw new Error('Zbyt wiele punktów trasy.');
+  for(const t of tiles)await t.document.setFlag(ID,'patrolPoint',{route,order:n++});
+  draft=null;lastPlan=null;refresh();info(`Dodano ${tiles.length} punktów trasy ${route}.`);
+}
+async function assignPatrol(raw){
+  gm();const route=routeName(raw);
+  if(!patrolRoutes().has(route))return warn('Najpierw dodaj punkty tej trasy.');
+  const selected=canvas.tokens.controlled.filter(t=>role(t)==='horde');
+  if(!selected.length)return warn('Zaznacz NPC oznaczone jako horda.');
+  for(const t of selected){await t.document.setFlag(ID,'patrolRoute',route);await t.document.unsetFlag(ID,'patrolCursor');}
+  draft=null;lastPlan=null;refresh();info(`Przypisano ${selected.length} NPC do trasy ${route}.`);
+}
+async function clearPatrol(kind){
+  gm();const selected=kind==='point'?(canvas.tiles?.controlled??[]):canvas.tokens.controlled.filter(t=>role(t)==='horde');
+  if(!selected.length)return warn(kind==='point'?'Zaznacz Tile.':'Zaznacz NPC hordy.');
+  for(const t of selected){await t.document.unsetFlag(ID,kind==='point'?'patrolPoint':'patrolRoute');if(kind!=='point')await t.document.unsetFlag(ID,'patrolCursor');}
+  draft=null;lastPlan=null;refresh();
 }
 async function markZone(kind){
   gm();
@@ -276,14 +302,21 @@ function plan(budget, autoMove = false) {
   const mobs = horde();
   const state = visionState();
   const marked = state.visible;
-  const searching=cfg()==='search';
+  const searching=cfg()==='search',patrolling=cfg()==='patrol';
+  const routes=patrolling?patrolRoutes():new Map();
+  if(patrolling){
+    if(!visionEnabled())throw new Error('Patrol wymaga wspólnego wzroku.');
+    if(marked.length)throw new Error('Wykryto cel — patrol zatrzymany.');
+    if(memoryEnabled()&&memoryViewFor(state).lost.length)throw new Error('Trwa poszukiwanie — wybierz profil Poszukiwanie.');
+    if(!routes.size||!mobs.some(t=>routes.has(t.document.getFlag(ID,'patrolRoute'))))throw new Error('Oznacz punkty trasy i przypisz do niej NPC.');
+  }
   const lost=searching&&memoryEnabled()&&visionEnabled()?memoryViewFor(state).lost:[];
   if(searching&&!lost.length)throw new Error('Brak niezweryfikowanej ostatniej pozycji. Włącz pamięć i zbierz obserwacje.');
   const zones=cfg()==='retreat'?availableZones(state):[];
   const explicitRetreat=cfg()==='retreat'&&zones.length>0;
-  if (!mobs.length || (!state.candidates.length&&!explicitRetreat&&!searching)) throw new Error('Oznacz widoczną hordę i wskaż cel (T lub oznaczenie celu).');
-  if (visionEnabled() && state.errors.length && !state.enabled && !explicitRetreat&&!searching) throw new Error('Nie udało się obliczyć pola widzenia: '+state.errors[0]);
-  if (!marked.length && !explicitRetreat&&!searching) {
+  if (!mobs.length || (!state.candidates.length&&!explicitRetreat&&!searching&&!patrolling)) throw new Error('Oznacz widoczną hordę i wskaż cel (T lub oznaczenie celu).');
+  if (visionEnabled() && state.errors.length && !state.enabled && !explicitRetreat&&!searching&&!patrolling) throw new Error('Nie udało się obliczyć pola widzenia: '+state.errors[0]);
+  if (!marked.length && !explicitRetreat&&!searching&&!patrolling) {
     draft=null; refresh();
     throw new Error(!state.enabled && visionEnabled() ? 'Żaden obserwator nie ma włączonego Vision lub aktywnej percepcji światła.' : 'Horda nie widzi żadnego celu. Ruch ofensywny wstrzymany.');
   }
@@ -307,10 +340,10 @@ function plan(budget, autoMove = false) {
       hidePolygons.set(t.id,polygon);
     }
   }
-  const members=mobs.map(t => ({...rect(t),elevation:t.document.elevation??0,budget:movementBudget(t,budget,autoMove)}));
+  const members=mobs.map(t => ({...rect(t),elevation:t.document.elevation??0,budget:movementBudget(t,budget,autoMove),route:t.document.getFlag(ID,'patrolRoute'),cursor:t.document.getFlag(ID,'patrolCursor')}));
   // Poszukiwanie nie bierze pozycji niewykrytych graczy do obliczeń ścieżki.
   const seenIds=new Set(marked.map(t=>t.id));
-  const output = searching?planSearch({members,goals:lost,step,budget,bounds,
+  const output = patrolling?planPatrol({members,routes,step,budget,bounds,obstacles:all().filter(t=>impassableToken(t)&&role(t)==='horde').map(rect),canStep:collision}):searching?planSearch({members,goals:lost,step,budget,bounds,
     obstacles:all().filter(t=>impassableToken(t)&&(role(t)==='horde'||seenIds.has(t.id))).map(rect),canStep:collision}):planHorde({
     members, targets:marked.map(t=>({...rect(t),threat:getThreat(t)})), obstacles:all().filter(impassableToken).map(rect),
     covers:covers().map(rect), step, budget, mode:cfg(), bounds, priorityId, distribution,zones,
@@ -345,7 +378,7 @@ async function apply() {
       const token = byId(p.id);
       if (!token || !p.path.length) continue;
       const start = { x:token.document.x, y:token.document.y };
-      const entry = { id:p.id, start, end:start };
+      const entry = { id:p.id, start, end:start, ...(p.mode==='patrol'?{patrolBefore:token.document.getFlag(ID,'patrolCursor')??null}:{}) };
       entries.push(entry);
       for (const to of p.path) {
         if (canvas.scene.id !== current.sceneId) throw new Error('Zmieniła się scena. Wstrzymano ruch.');
@@ -355,7 +388,12 @@ async function apply() {
         if (occupied || wall) throw new Error(`Ruch ${token.name} zablokowany; zatrzymano wykonanie.`);
         await token.document.update({ x:to.x, y:to.y }, { animate:false });
         entry.end = { x:token.document.x, y:token.document.y };
+        if(p.mode==='patrol'&&visionState().visible.length){
+          if(memoryEnabled())await observe();
+          throw new Error('Wykryto cel podczas patrolu — ruch zatrzymany.');
+        }
       }
+      if(p.mode==='patrol')await token.document.setFlag(ID,'patrolCursor',p.patrolCursor);
     }
     lastPlan = { sceneId:canvas.scene.id, output:current.output };
     if(memoryEnabled()&&visionEnabled())await observe({checked:current.output.filter(p=>p.mode==='search'&&p.arrived).map(p=>p.goalId)});
@@ -379,6 +417,7 @@ async function undo() {
     }
   }
   await canvas.scene.updateEmbeddedDocuments('Token', last.entries.map(e => ({ _id:e.id,...e.start })), { animate:false });
+  for(const entry of last.entries)if(Object.hasOwn(entry,'patrolBefore')){const t=byId(entry.id);if(entry.patrolBefore===null)await t.document.unsetFlag(ID,'patrolCursor');else await t.document.setFlag(ID,'patrolCursor',entry.patrolBefore);}
   last = null; draft = null; lastPlan = null;
   refresh(); info('Cofnięto ostatni ruch.');
 }
@@ -392,13 +431,15 @@ function refresh() {
   const labels=tokenLabels(all());
   root.find('[data-summary]').html(metricsMarkup({members:members.length,visible:state.visible.length,candidates:state.candidates.length,covers:covers().length,sensors:sensors().length}));
   const view=memoryViewFor(state);
+  const routes=patrolRoutes();
+  root.find('[data-patrol]').html(patrolMarkup(routes,members.map(t=>({name:labels.get(t.id)??t.name,route:t.document.getFlag(ID,'patrolRoute'),cursor:t.document.getFlag(ID,'patrolCursor')}))));
   root.find('[data-memory]').html(memoryMarkup(view,memoryEnabled(),visionEnabled(),sensors().filter(t=>t.document.getFlag(ID,'cameraSweep')).length));
   root.find('[data-memory-enabled]').prop('checked',memoryEnabled());
   root.find('[data-memory-ttl]').val(memoryTTL());
   const risk=riskState(state),zones=risk.zones,safe=zones.filter(z=>!z.blocked&&z.kind!=='area');
   root.find('[data-risk]').html(riskMarkup(risk));
   root.find('[data-zone-status]').text(`${zones.filter(z=>z.kind==='exit').length} pkt odwrotu · ${zones.filter(z=>z.kind==='room').length} pomieszczeń · ${safe.length} bez wykrytego celu`);
-  root.find('[data-state]').html(stateMarkup({members:members.length,candidates:state.candidates.length,visible:state.visible.length,enabled:state.enabled,shared:visionEnabled(),draft:!!draft,busy,retreat:cfg()==='retreat',safeZones:safe.length,search:cfg()==='search',lost:view.lost.length}));
+  root.find('[data-state]').html(stateMarkup({members:members.length,candidates:state.candidates.length,visible:state.visible.length,enabled:state.enabled,shared:visionEnabled(),draft:!!draft,busy,retreat:cfg()==='retreat',safeZones:safe.length,search:cfg()==='search',lost:view.lost.length,patrol:cfg()==='patrol',routes:routes.size}));
   root.find('[data-vision-count]').text(`${state.visible.length}/${state.candidates.length}`);
   root.find('[data-member-count]').text(`${members.length} NPC`);
   root.find('[data-vision-status]').text(visionEnabled()?`Aktywne oczy: ${state.enabled} (światło: ${state.lightOnly}) | Kamery: ${sensors().length}${state.errors.length?' | Błąd widzenia: '+state.errors[0]:''}`:'Wspólna wizja wyłączona (tryb ręczny).');
@@ -412,11 +453,11 @@ function refresh() {
   root.find('[data-target-mode]').val(targetMode);
   root.find('[data-expected-targets]').val(game.settings.get(ID,'expectedTargets'));
   root.find('[data-risk-radius]').val(game.settings.get(ID,'riskRadius'));
-  root.find('[data-distribution]').val(distribution).prop('disabled',['retreat','search'].includes(cfg()));
-  root.find('[data-priority]').prop('disabled',['retreat','search'].includes(cfg()));
-  root.find('[data-mode-help]').text(cfg()==='retreat'?'Bieg: 2× MOVE. Wybiera osiągalną strefę o najniższym ryzyku, następnie kryjówkę.':cfg()==='search'?'Poszukiwanie: ruch do ostatniego znanego punktu, bez ataku.':cfg()==='charge'?'Szarża: 2× MOVE i możliwość ataku (reguła kampanii, rozliczana ręcznie).':'Kontakt wręcz i koordynacja ruchu.');
+  root.find('[data-distribution]').val(distribution).prop('disabled',['retreat','search','patrol'].includes(cfg()));
+  root.find('[data-priority]').prop('disabled',['retreat','search','patrol'].includes(cfg()));
+  root.find('[data-mode-help]').text(cfg()==='retreat'?'Bieg: 2× MOVE. Wybiera osiągalną strefę o najniższym ryzyku, następnie kryjówkę.':cfg()==='patrol'?'Patrol: ruch po przypisanej trasie, zatrzymanie przy wykryciu.':cfg()==='search'?'Poszukiwanie: ruch do ostatniego znanego punktu, bez ataku.':cfg()==='charge'?'Szarża: 2× MOVE i możliwość ataku (reguła kampanii, rozliczana ręcznie).':'Kontakt wręcz i koordynacja ruchu.');
   const counts = new Map();
-  for (const p of (shown??[]).filter(p=>p.mode!=='retreat'&&p.mode!=='search')) counts.set(p.targetId,(counts.get(p.targetId)??0)+1);
+  for (const p of (shown??[]).filter(p=>!['retreat','search','patrol'].includes(p.mode))) counts.set(p.targetId,(counts.get(p.targetId)??0)+1);
   root.find('[data-assignments]').html([...counts].map(([id,n])=>`<span class="hc-assignment">${escape(labels.get(id)??shown.find(p=>p.targetId===id)?.targetName)} <b>${n}</b></span>`).join(''));
   root.find('[data-action="apply"]').prop('disabled',busy||!draft);
   root.find('[data-action="undo"]').prop('disabled',busy||!last?.entries.length||last.sceneId!==canvas.scene.id);
@@ -461,6 +502,7 @@ function open() {
         const actions = { horde:()=>mark('horde'), target:()=>mark('target'), 'auto-targets':autoTargets,
           cover:()=>mark('cover'), sensor:()=>mark('sensor'), clear:()=>mark(null), select:chooseAll,
           'retreat-tile':()=>markZone('exit'),'retreat-room':()=>markZone('room'),'risk-room':()=>markZone('area'),'clear-zone':()=>markZone(null),
+          'patrol-point':()=>markPatrolPoints(html.find('[data-patrol-name]').val(),Number(html.find('[data-patrol-order]').val())), 'patrol-assign':()=>assignPatrol(html.find('[data-patrol-name]').val()),'patrol-unpoint':()=>clearPatrol('point'),'patrol-unassign':()=>clearPatrol('npc'),
           'step-observe':stepObservation,'capture-observe':()=>observe(),'reset-memory':resetMemory,'camera-sweep':()=>configureCamera(Number(html.find('[data-camera-span]').val()),Number(html.find('[data-camera-step]').val())),'camera-static':()=>configureCamera(180,45,false),
           reveal, initiative, plan:()=>plan(Number(html.find('[data-budget]').val()),html.find('[data-auto-move]').prop('checked')), apply, undo };
         const action = actions[ev.currentTarget.dataset.action];
@@ -494,11 +536,11 @@ Hooks.once('init', () => {
   game.settings.register(ID,'sharedVision',{name:'Wspólny wzrok hordy',scope:'world',config:false,type:Boolean,default:true});
   game.settings.register(ID,'mode',{
     name:'Profil działania grupy', scope:'world', config:false, type:String, default:'rush',
-    choices:{ rush:'Wręcz', cover:'Wręcz + osłony', retreat:'Wycofanie (bieg)', charge:'Szarża (reguła kampanii)',search:'Poszukiwanie ostatniej pozycji' }
+    choices:{ rush:'Wręcz', cover:'Wręcz + osłony', retreat:'Wycofanie (bieg)', charge:'Szarża (reguła kampanii)',search:'Poszukiwanie ostatniej pozycji',patrol:'Patrol po trasie' }
   });
 });
 Hooks.once('ready', () => {
-  if (game.user.isGM) game.modules.get(ID).api = { open, mark, plan, apply, undo, initiative, autoTargets, visionState, markZone, setThreat, observe, stepObservation, configureCamera, resetMemory };
+  if (game.user.isGM) game.modules.get(ID).api = { open, mark, plan, apply, undo, initiative, autoTargets, visionState, markZone, setThreat, observe, stepObservation, configureCamera, resetMemory, markPatrolPoints, assignPatrol, clearPatrol };
 });
 Hooks.on('getSceneControlButtons', controls => {
   if (!game.user.isGM) return;
