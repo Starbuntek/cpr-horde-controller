@@ -1,5 +1,5 @@
 import { planHorde, planSearch, overlaps } from './planner.mjs';
-import { createObserver, sharedSight, tokenSamples, fullyOutsideSight } from './vision.mjs';
+import { createObserver, sharedSight, tokenSamples, fullyOutsideSight, adjustedOrigin, nearWall } from './vision.mjs';
 import { planRoomSearch, ordinaryDoor } from './room-search.mjs';
 import { closedDoorBlocks } from './doors.mjs';
 import { collectZones } from './zones.mjs';
@@ -89,25 +89,26 @@ function visionState() {
   if (!visionEnabled()) return { candidates, visible:candidates, witnesses:new Map(), enabled:observers.length, errors:[] };
   // Natywny test światła Foundry jest niezależny od aktualnie zaznaczonego tokenu MG.
   const lights = new Map(candidates.map(t=>[t.id,tokenSamples(t).map(p=>Boolean(canvas.effects.testInsideLight(p,t.document.elevation??0)))]));
+  const origins=new Map(observers.map(t=>[t.id,adjustedOrigin(t)]));
   const sightStamp = JSON.stringify({
     scene:canvas.scene.id, grid:canvas.scene.grid.distance, lights:[...lights],
     targets:candidates.map(t=>[t.id,t.document.x,t.document.y,t.document.width,t.document.height]),
-    eyes:observers.map(t=>[t.id,t.document.x,t.document.y,t.document.width,t.document.height,t.document.sight?.enabled,t.document.sight?.range,t.document.sight?.angle,t.document.rotation,t.document.detectionModes]),
+    eyes:observers.map(t=>[t.id,t.document.x,t.document.y,t.document.width,t.document.height,t.document.sight?.enabled,t.document.sight?.range,t.document.sight?.angle,t.document.rotation,t.document.detectionModes,origins.get(t.id)]),
     walls:canvas.scene.walls.map(w=>[w.id,w.c,w.sight,w.door,w.ds,w.dir,w.threshold])
   });
   if (visionCache?.stamp === sightStamp) return visionCache.state;
   const backend = globalThis.CONFIG?.Canvas?.polygonBackends?.sight ?? globalThis.ClockwiseSweepPolygon;
   const sceneRect = canvas.dimensions.sceneRect;
   const sceneDiameter = Math.hypot(sceneRect.width,sceneRect.height)+canvas.grid.size;
-  const eyes = [], errors = [];
+  const eyes = [], errors = [], boundary=[];
   for (const token of observers) {
     try {
-      const eye = createObserver({token,gridSize:canvas.grid.size,gridDistance:canvas.scene.grid.distance,sceneDiameter,backend,isLit:(t,p,index)=>lights.get(t.id)?.[index]===true});
+      const eye = createObserver({token,gridSize:canvas.grid.size,gridDistance:canvas.scene.grid.distance,sceneDiameter,backend,origin:origins.get(token.id),walls:canvas.scene.walls,normal:CONST.WALL_SENSE_TYPES?.NORMAL??20,open:CONST.WALL_DOOR_STATES?.OPEN??1,onBoundary:t=>boundary.push(t.id),isLit:(t,p,index)=>lights.get(t.id)?.[index]===true});
       if (eye) eyes.push(eye);
     } catch (error) { errors.push(`${token.name}: ${error.message}`); }
   }
   const witnesses = sharedSight(candidates, eyes);
-  const state = { candidates, visible:candidates.filter(t=>witnesses.get(t.id)?.length), witnesses, enabled:eyes.length, lightOnly:eyes.filter(e=>e.lightOnly).length, errors };
+  const state = { candidates, visible:candidates.filter(t=>witnesses.get(t.id)?.length), witnesses, enabled:eyes.length, lightOnly:eyes.filter(e=>e.lightOnly).length, errors, boundary };
   visionCache = {stamp:sightStamp,state};
   return state;
 }
@@ -310,7 +311,8 @@ async function initiative() {
 // Natywne kolizje ścian + niezależny test zamkniętych i zablokowanych drzwi.
 function movementBlocked(token, from, to) {
   const origin=token.getCenterPoint(from), destination=token.getCenterPoint(to);
-  return closedDoorBlocks(origin,destination,canvas.scene.walls,CONST.WALL_DOOR_STATES?.OPEN ?? 1) ||
+  return nearWall(destination,canvas.scene.walls,canvas.grid.size,{type:'move',open:CONST.WALL_DOOR_STATES?.OPEN??1}) ||
+    closedDoorBlocks(origin,destination,canvas.scene.walls,CONST.WALL_DOOR_STATES?.OPEN ?? 1) ||
     token.checkCollision(destination,{origin,type:'move',mode:'any'});
 }
 
@@ -506,7 +508,7 @@ function refresh() {
   root.find('[data-state]').html(stateMarkup({members:members.length,candidates:state.candidates.length,visible:state.visible.length,enabled:state.enabled,shared:visionEnabled(),draft:!!draft,busy,retreat:cfg()==='retreat',safeZones:safe.length,search:cfg()==='search',lost:view.lost.length,patrol:cfg()==='patrol',routes:routes.size,auto:cfg()==='auto',autoMessage:behavior.message}));
   root.find('[data-vision-count]').text(`${state.visible.length}/${state.candidates.length}`);
   root.find('[data-member-count]').text(`${members.length} NPC`);
-  root.find('[data-vision-status]').text(visionEnabled()?`Aktywne oczy: ${state.enabled} (światło: ${state.lightOnly}) | Kamery: ${sensors().length}${state.errors.length?' | Błąd widzenia: '+state.errors[0]:''}`:'Wspólna wizja wyłączona (tryb ręczny).');
+  root.find('[data-vision-status]').text(visionEnabled()?`Aktywne oczy: ${state.enabled} (światło: ${state.lightOnly}) | Kamery: ${sensors().length}${state.errors.length?' | Błąd widzenia: '+state.errors[0]:''}${state.boundary?.length?' | Pominięci na ścianie: '+state.boundary.map(id=>labels.get(id)??id).join(', '):''}`:'Wspólna wizja wyłączona (tryb ręczny).');
   root.find('[data-seen]').html(visibilityMarkup(state.candidates,state.witnesses,labels,visionEnabled(),getThreat));
   root.find('[data-members]').html(membersMarkup(members.map(t=>({id:t.id,name:t.name,hp:hp(t),move:moveStat(t)})),labels));
   const shown = draft?.output ?? lastPlan?.output;

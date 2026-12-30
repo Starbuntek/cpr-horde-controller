@@ -1,4 +1,30 @@
 /* Wspólne pole widzenia na mapie Foundry. Każdy obserwator ma własne źródło. */
+import { crossesSegment } from './doors.mjs';
+
+// Minimalny odstęp środka od ściany. Na ukośnej ścianie (dokładnie na
+// krawędzi poligonu) obie strony poligonu mogą zostać ujawnione.
+export function distanceToSegment(p,c){
+  if(!c||c.length!==4||!Array.from(c).every(Number.isFinite))return Infinity;
+  const [x,y,bx,by]=c,dx=bx-x,dy=by-y,l=dx*dx+dy*dy;
+  const t=l?Math.max(0,Math.min(1,((p.x-x)*dx+(p.y-y)*dy)/l)):0;
+  return Math.hypot(p.x-x-t*dx,p.y-y-t*dy);
+}
+const isOpen=(w,open)=>Number(w.door)>0&&w.ds===open;
+export function nearWall(point,walls,gridSize,{type='sight',normal=20,open=1}={}){
+  return Array.from(walls).some(w=>!isOpen(w,open)&&
+    (type==='move'?(Number(w.move)>0||Number(w.door)>0):Number(w.sight)===normal)&&
+    distanceToSegment(point,w.c)<=Math.max(2,gridSize*.18));
+}
+export function adjustedOrigin(token){
+  const center=token.getCenterPoint();
+  try{
+    const adjusted=token.getMovementAdjustedPoint?.(center);
+    return adjusted&&Number.isFinite(adjusted.x)&&Number.isFinite(adjusted.y)?adjusted:center;
+  }catch{return center;}
+}
+export function solidSightBlocks(from,to,walls,{normal=20,open=1}={}){
+  return Array.from(walls).some(w=>Number(w.sight)===normal&&!Number(w.dir)&&!isOpen(w,open)&&crossesSegment(from,to,w.c));
+}
 export function rangeInPixels(range, gridSize, gridDistance, sceneDiameter) {
   if (range === null) return sceneDiameter;
   if (!Number.isFinite(Number(range)) || Number(range) <= 0) return 0;
@@ -22,7 +48,7 @@ export function fullyOutsideSight(token,position,polygon){
 }
 
 // Używa niezależnego poligonu ścian Foundry – nie widoczności użytkownika MG.
-export function createObserver({ token, gridSize, gridDistance, sceneDiameter, backend, isLit = () => false }) {
+export function createObserver({ token, gridSize, gridDistance, sceneDiameter, backend, isLit = () => false, walls=[], origin:inputOrigin, normal=20, open=1, onBoundary=()=>{} }) {
   const sight = token.document.sight;
   if (!sight?.enabled) return null;
   // Foundry: zero to brak widzenia w ciemności, a nie brak wzroku.
@@ -35,7 +61,12 @@ export function createObserver({ token, gridSize, gridDistance, sceneDiameter, b
     : rangeInPixels(sight.range, gridSize, gridDistance, sceneDiameter);
   if (!radius) return null;
   if (!backend?.create) throw new Error('Brak mechanizmu widoczności V12.');
-  const origin = token.getCenterPoint();
+  const rawCenter=token.getCenterPoint();
+  const origin=inputOrigin??adjustedOrigin(token);
+  if(nearWall(rawCenter,walls,gridSize,{normal,open})||nearWall(origin,walls,gridSize,{normal,open})){
+    onBoundary(token);
+    return null;
+  }
   const angle = Math.max(0, Math.min(360, Number(sight.angle ?? 360)));
   if (!angle) return null;
   const polygon = backend.create(origin, {
@@ -43,11 +74,12 @@ export function createObserver({ token, gridSize, gridDistance, sceneDiameter, b
     useThreshold:true, includeDarkness:false
   });
   if (!polygon || typeof polygon.contains !== 'function') throw new Error('Nie udało się obliczyć pola widzenia.');
+  const solidWalls=Array.from(walls).filter(w=>Number(w.sight)===normal&&!Number(w.dir)&&!isOpen(w,open));
   return {
     id:token.id, name:token.name, lightOnly,
     sees(target) {
       // Wystarczy widoczny fragment tokenu. Każdy punkt ma własny test oświetlenia.
-      return tokenSamples(target).some((p,index)=>Math.hypot(p.x-origin.x,p.y-origin.y)<=radius+1e-6 && polygon.contains(p.x,p.y) && (!lightOnly || isLit(target,p,index)));
+      return tokenSamples(target).some((p,index)=>Math.hypot(p.x-origin.x,p.y-origin.y)<=radius+1e-6 && polygon.contains(p.x,p.y) && !solidWalls.some(w=>crossesSegment(origin,p,w.c)) && (!lightOnly || isLit(target,p,index)));
     }
   };
 }

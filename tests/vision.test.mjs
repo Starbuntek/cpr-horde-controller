@@ -60,3 +60,28 @@ test('partial target visibility requires the same visible sample to be illuminat
   const eye=createObserver({token:token('o',0,0,{enabled:true,range:0,angle:360}),gridSize:100,gridDistance:2,sceneDiameter:1200,backend:{create:()=>({contains:x=>x>110})},isLit:(_t,p)=>p.x<100});
   assert.equal(eye.sees(t),false);
 });
+
+test('observer centered on diagonal wall is excluded even if sweep leaks; nearby clear observer works',()=>{
+ const wall={id:'w',sight:20,move:20,c:[0,0,200,200]};
+ const options={gridSize:100,gridDistance:2,sceneDiameter:1200,backend:{create:()=>({contains:()=>true})},walls:[wall]};
+ const bad=token('bad',100,100,{enabled:true,range:null,angle:360});let boundary=[];
+ assert.equal(createObserver({...options,token:bad,onBoundary:t=>boundary.push(t.id)}),null);
+ assert.deepEqual(boundary,['bad']);
+ const clear=createObserver({...options,token:token('o',20,100,{enabled:true,range:null,angle:360})});
+ assert.equal(clear.sees(token('same',50,100)),true);
+ assert.equal(clear.sees(token('other',100,20)),false);
+});
+test('native adjusted origin is supplied to the polygon backend where position is not ambiguous',()=>{
+ const t=token('o',100,100,{enabled:true,range:null,angle:360});t.getMovementAdjustedPoint=()=>({x:101,y:99});
+ let origin;
+ createObserver({token:t,gridSize:100,gridDistance:2,sceneDiameter:1200,backend:{create:o=>(origin=o,{contains:()=>true})}});
+ assert.deepEqual(origin,{x:101,y:99});
+});
+test('open doors, windows and direction-dependent walls keep native sight behavior',()=>{
+ const wall={id:'w',sight:20,c:[100,0,100,200],door:1,ds:1};
+ const o=token('o',20,100,{enabled:true,range:null,angle:360}),p=token('p',180,100);
+ const options={token:o,gridSize:100,gridDistance:2,sceneDiameter:1200,backend:{create:()=>({contains:()=>true})}};
+ assert.equal(createObserver({...options,walls:[wall]}).sees(p),true);
+ assert.equal(createObserver({...options,walls:[{...wall,door:0,sight:0}]}).sees(p),true);
+ assert.equal(createObserver({...options,walls:[{...wall,door:0,dir:1}]}).sees(p),true);
+});

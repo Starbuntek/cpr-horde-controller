@@ -252,3 +252,29 @@ test('adaptive patrol configuration stores point weights and visits in scene his
  await api.apply();const history=scene.getFlag('cpr-horde-controller','patrolHistory');assert.equal(history.clock,1);assert.equal(history.visits.adaptive1,1);
  await api.undo();assert.equal(scene.getFlag('cpr-horde-controller','patrolHistory').clock,0);
 });
+
+test('diagonal collision regression: observer on the wall cannot share a false sighting',async()=>{
+ const stealth=tokens.find(t=>t.id==='stealth');stealth.document.hidden=false;stealth.document.x=400;stealth.document.y=100;
+ game.users=[{isGM:false,character:{id:'stealth'}}];game.user.targets.clear();
+ a.document.x=100;a.document.y=100;a.document.sight.range=null;
+ b.document.hidden=true;
+ for(const t of tokens.filter(t=>t.document.getFlag('cpr-horde-controller','role')==='sensor'))t.document.sight.enabled=false;
+ const wall={id:'diagonal',sight:20,move:20,door:0,ds:0,c:[100,100,250,250]};scene.walls.push(wall);
+ await game.settings.set('cpr-horde-controller','sharedVision',true);
+ await api.resetMemory();
+ assert.equal(api.visionState().visible.length,0);assert.ok(api.visionState().boundary.includes('a'));
+ await api.observe();assert.equal(scene.getFlag('cpr-horde-controller','memory')?.records?.length??0,0);
+ a.document.x=300;a.document.y=100;assert.ok(api.visionState().visible.some(t=>t.id==='stealth'));
+ scene.walls.splice(0);b.document.hidden=false;
+});
+
+test('planned movement does not finish at center of a diagonal wall',async()=>{
+ a.document.x=100;a.document.y=100;b.document.hidden=true;
+ const stealth=tokens.find(t=>t.id==='stealth');stealth.document.hidden=false;stealth.document.x=400;stealth.document.y=100;
+ const wall={id:'diag-move',move:20,sight:20,door:0,c:[200,100,300,200]};scene.walls.push(wall);
+ await game.settings.set('cpr-horde-controller','sharedVision',false);await api.setProfile('rush');
+ const plan=api.plan(2,true);
+ assert.ok(plan.length&&plan[0].path.length);
+ assert.ok(plan[0].path.every(p=>!(p.x===200&&p.y===100)));
+ scene.walls.splice(0);b.document.hidden=false;
+});
