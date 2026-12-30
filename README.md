@@ -246,3 +246,6 @@ Fikcyjny Ares od początku potrafi obliczać drogę, utrzymywać podstawową koo
 
 ### 0.3.25 – Dziennik doświadczeń
 W zakładce Rozwój MG może zapisać nazwę sesji, dziedzinę i notatkę. Dziennik pozostaje w ustawieniach świata i pokazuje zapisany stan czterech dziedzin przy każdym wpisie. MG ręcznie zmienia poziomy w istniejących polach 0–10; notatki nie zmieniają reguł gry, zachowania NPC ani alarmu.
+
+### 0.3.26 – Zwykły patrol bez blokowania
+Przy Strategii 0 patrol nadal przestrzega kolejności punktów, ale omija punkty niedostępne lub już wybrane przez inny token w tym kroku, jeżeli istnieje następny osiągalny punkt. Nie zmienia wag i nie wymaga podwyższania Strategii.

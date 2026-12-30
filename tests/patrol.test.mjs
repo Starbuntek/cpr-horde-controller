@@ -95,3 +95,17 @@ test('important patrol point retains an assigned RPG unit while other units are 
  const replacement=npc('replacement',100,100,4,'A');
  assert.deepEqual([...protectedPatrolIds([between,replacement,slow],routes,100)],['replacement']);
 });
+
+test('ordered patrol skips a shared inaccessible RPG waypoint and uses alternative route points',()=>{
+  const routes=collectRoutes([t('blocked',600,100,1),t('near-a',200,300,2),t('near-b',200,600,3),t('near-c',200,900,4)],'x');
+  const members=[npc('a',100,300,5,'A','blocked'),npc('b',100,600,5,'A','blocked'),npc('c',100,900,5,'A','blocked')];
+  const out=planPatrol({...opts,members,obstacles:members,routes,canStep:(_t,from,to)=>!(from.x<400&&to.x>=400)});
+  assert.equal(out.length,3);assert.ok(out.every(p=>p.path.length>0&&p.path.length<=p.budget));assert.equal(new Set(out.map(p=>p.targetId)).size,3);
+  assert.ok(out.every(p=>p.targetId!=='patrol:blocked'));
+});
+test('ordered patrol starting with same reachable cursor distributes token destinations',()=>{
+  const routes=collectRoutes([t('first',400,300,1),t('second',400,600,2),t('third',400,900,3)],'x');
+  const members=[npc('a',100,300,2,'A','first'),npc('b',100,600,2,'A','first'),npc('c',100,900,2,'A','first')];
+  const out=planPatrol({...opts,members,obstacles:members,routes});
+  assert.equal(new Set(out.map(p=>p.targetId)).size,3);assert.ok(out.every(p=>p.path.length===2));
+});

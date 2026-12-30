@@ -33,21 +33,37 @@ function nextPoint(points,cursor,pos,step,tolerance){
   return {point:points[i],next:points[(i+1)%points.length]};
 }
 export function planPatrol({members,routes,obstacles,step,budget,bounds,canStep,tolerance=0,random=Math.random}){
-  const occupied=new Map(obstacles.map(o=>[o.id,o])),result=[];
+  const occupied=new Map(obstacles.map(o=>[o.id,o])),claimed=new Set(),result=[];
   for(const token of [...members].sort((a,b)=>String(a.id).localeCompare(String(b.id)))){
     const points=(routes.get(token.route)??[]).filter(p=>patrolWeight(p.weight)>0);if(!points.length)continue;
     const cap=Number.isInteger(token.budget)?Math.min(24,Math.max(0,token.budget)):budget;
-    const {point,next}=nextPoint(points,token.cursor,center(token),step,tolerance);
-    const horizon=cap?Math.min(64,Math.max(12,3*cap)):0;
+    let {point,next}=nextPoint(points,token.cursor,center(token),step,tolerance);
+    const horizon=cap?Math.min(64,Math.max(20,4*cap)):0;
     const choices=shortestPaths(token,step,horizon,(from,to)=>{
       const p={...token,...to};
       if(p.x<bounds.x||p.y<bounds.y||p.x+p.w>bounds.x+bounds.w||p.y+p.h>bounds.y+bounds.h)return false;
       if([...occupied.values()].some(o=>o.id!==token.id&&overlaps(p,o)))return false;
       return canStep(token,from,to);
     });
-    const direct=pickPoint(choices,token,point,step,tolerance,cap,random);
+    // Zwykła kolejność na planszy RPG: omijamy zajęte lub niedostępne
+    // punkty, nie zmieniamy wag trasy ani nie analizujemy zagrożenia.
+    const startIndex=points.indexOf(point);
+    const ordered=[...points.slice(startIndex),...points.slice(0,startIndex)];
+    let direct=null;
+    if(cap>0){
+      for(const candidate of ordered){
+        if(claimed.has(candidate.id)||pointReached(candidate,center(token),step,tolerance))continue;
+        const path=pickPoint(choices,token,candidate,step,tolerance,cap,random);
+        if(!path?.path.length)continue;
+        point=candidate;next=points[(points.indexOf(point)+1)%points.length];direct=path;break;
+      }
+    }
+    // Jeśli punktów jest mniej niż NPC, nadal można podążać trasą,
+    // ale żaden token nie może wejść na zajęte pole.
+    if(!direct)direct=pickPoint(choices,token,point,step,tolerance,cap,random);
     const possible=choices.filter(c=>c.path.length<=cap);
     const best=direct??possible.sort((a,b)=>closest(center({...token,...a}),point.point)-closest(center({...token,...b}),point.point)||a.path.length-b.path.length)[0];
+    if(best.path.length)claimed.add(point.id);
     const path=best.path.slice(0,cap),end=path.at(-1)??{x:token.x,y:token.y};
     const arrived=pointReached(point,center({...token,...end}),step,tolerance);
     occupied.set(token.id,{...token,...end});
