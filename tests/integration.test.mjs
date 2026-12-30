@@ -438,3 +438,23 @@ test('window allows sight but explicit movement wall requires a game path around
  assert.equal(attack[0].adjacent,false);assert.equal(attack[0].path.length,2);
  scene.walls.splice(0);canvas.dimensions.sceneRect=oldRect;
 });
+
+
+test('GM declares and checks a temporary distraction on the map without adding player memory',async()=>{
+ const stealth=tokens.find(t=>t.id==='stealth');stealth.document.hidden=true;
+ for(const t of tokens.filter(t=>t.document.getFlag('cpr-horde-controller','role')==='horde'))if(t!==a)t.document.hidden=true;
+ a.document.x=100;a.document.y=100;a.document.sight.enabled=true;a.actor.system.stats={move:{value:2}};
+ game.users=[{isGM:false,character:{id:'stealth'}}];game.user.targets.clear();
+ scene.walls.splice(0);
+ for(const t of tokens.filter(t=>t!==a)){t.document.x=1100;t.document.y=1100;}
+ await api.resetMemory();await api.setProfile('auto');
+ await api.reportNoise({x:350,y:150},8);
+ assert.equal(scene.getFlag('cpr-horde-controller','memory').records.length,0);
+ const tasks=await api.stepAres(2,true);
+ assert.equal(tasks.length,1);assert.ok(tasks[0].noise&&tasks[0].arrived);
+ await api.apply();
+ assert.equal(scene.getFlag('cpr-horde-controller','memory').noise,null);
+ assert.equal(scene.getFlag('cpr-horde-controller','memory').hostile,false);
+ await api.reportNoise({x:550,y:150},8);await api.clearNoise();
+ assert.equal(scene.getFlag('cpr-horde-controller','memory').noise,null);
+});

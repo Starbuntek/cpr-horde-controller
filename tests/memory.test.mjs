@@ -99,3 +99,20 @@ test('four-stage meter progresses from calm to suspicion, search and explicit ho
  m=setHostility(m,false);
  assert.equal(alertLevel(memoryView(m,[])),3);
 });
+
+
+test('fictional noise remains distinct from detected players, expires and yields to actual observations',async()=>{
+ const {setNoise,aresBehavior,alertLevel}=await import('../scripts/memory.mjs');
+ let m=setNoise(emptyMemory(),{x:100,y:100,w:100,h:100},2);
+ const input={shared:true,memory:true,eyes:1,alarmTrigger:'aggression'};
+ let view=memoryView(m);
+ assert.equal(view.records.length,0);assert.equal(view.lost.length,0);assert.equal(alertLevel(view),3);
+ assert.equal(aresBehavior({...input,view}).mode,'noise');
+ m=observeMemory(m,[pc],{advance:true,alarmTrigger:'aggression'});
+ assert.equal(aresBehavior({...input,view:memoryView(m,['p'])}).mode,'investigate');
+ m=observeMemory(m,[],{advance:true,alarmTrigger:'aggression'});
+ assert.equal(aresBehavior({...input,view:memoryView(m)}).mode,'search');
+ m=observeMemory(m,[],{advance:true,alarmTrigger:'aggression'});
+ assert.equal(memoryView(m).noise,null);
+ assert.equal(m.hostile,false);
+});

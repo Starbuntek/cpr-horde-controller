@@ -272,3 +272,31 @@ export function selectStepBatch({plans,indices,positions,canStep=()=>true}){
   }
   return batch;
 }
+
+// Weryfikacja punktu fikcyjnego zdarzenia. Wybiera tylko jednego dostępnego
+// NPC według długości ścieżki na planszy, a nie odległości przez ściany.
+export function planNoise({members,noise,obstacles,step,budget,bounds,canStep,canContact=canStep}){
+  if(!noise)return [];
+  let best=null;
+  for(const token of members.filter(t=>(t.budget??budget)>0)){
+    const cap=token.budget??budget;
+    const paths=shortestPaths(token,step,64,(from,to)=>{
+      const r={...token,...to};
+      return r.x>=bounds.x&&r.y>=bounds.y&&r.x+r.w<=bounds.x+bounds.w&&r.y+r.h<=bounds.y+bounds.h
+        &&!obstacles.some(o=>o.id!==token.id&&overlaps(r,o))&&canStep(token,from,to);
+    });
+    const radius=step*1.05,goalPos={x:noise.x+(noise.w-token.w)/2,y:noise.y+(noise.h-token.h)/2},g=center(noise);
+    for(const choice of paths){
+      const c=center({...token,...choice}),dist=Math.hypot(c.x-g.x,c.y-g.y);
+      if(dist>radius||dist>step*.1&&!canContact(token,choice,goalPos))continue;
+      const score=choice.path.length+(dist>step*.1?3:0);
+      if(!best||score<best.score)best={token,choice,cap,score,goalPos,g};
+    }
+  }
+  if(!best)return [];
+  const {token,choice,cap,goalPos,g}=best,path=choice.path.slice(0,cap),end=path.at(-1)??{x:token.x,y:token.y};
+  const point=center({...token,...end}),dist=Math.hypot(point.x-g.x,point.y-g.y);
+  const arrived=dist<=step*.1||(dist<=step*1.05&&canContact(token,end,goalPos));
+  return [{id:token.id,name:token.name,start:{x:token.x,y:token.y},end,path,budget:cap,
+    mode:'search',noise:true,targetId:'noise',targetName:'Punkt dywersji',arrived,adjacent:false,coverName:null}];
+}

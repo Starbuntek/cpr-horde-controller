@@ -194,3 +194,12 @@ test('a later token cannot claim a field reserved for an earlier token or exchan
  const swap=[{id:'a',path:[{x:200,y:100}]},{id:'b',path:[{x:100,y:100}]}];
  assert.deepEqual(selectStepBatch({plans:swap,indices:new Map(),positions:[a,{...b,y:100}]}),[]);
 });
+
+
+test('fictional distraction uses an accessible RPG tile and proposes only one NPC, within MOVE',async()=>{
+ const {planNoise}=await import('../scripts/planner.mjs');
+ const a=r('a',100,100),b=r('b',900,900),noise=r('event',400,100);
+ const out=planNoise({members:[a,b],noise,obstacles:[a,b],step:100,budget:2,bounds:{x:0,y:0,w:1200,h:1200},canStep:()=>true});
+ assert.equal(out.length,1);assert.equal(out[0].id,'a');assert.ok(out[0].noise);
+ assert.equal(out[0].path.length,2);assert.equal(out[0].adjacent,false);
+});

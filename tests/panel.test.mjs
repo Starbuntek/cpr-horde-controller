@@ -99,3 +99,8 @@ test('four stage meter identifies one active segment and a mixed search and guar
  const mixed=planMarkup([{...p,mode:'guard'},{...p,id:'b',mode:'search',investigate:true}],true,new Map());
  assert.match(mixed,/Pilnuje punktu/);assert.match(mixed,/Kontakt sprawdzony/);assert.match(mixed,/Zadanie \/ cel/);
 });
+
+
+test('MG has a one-click distraction control and time limit in session view',()=>{
+ const html=panelMarkup();assert.match(html,/data-action="noise-placement"/);assert.match(html,/data-noise-ttl/);assert.match(html,/data-action="clear-noise"/);
+});

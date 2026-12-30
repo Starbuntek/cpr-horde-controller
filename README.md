@@ -183,3 +183,7 @@ W pomarańczowym stanie automatycznym maksymalnie połowa ruchomych NPC może pi
 ### Równoczesne kroki tokenów (0.3.14)
 
 **Wykonaj ruch** przesyła grupowe aktualizacje tokenów: po jednym polu na NPC w każdej paczce. Pola chwilowo zajęte i pola zarezerwowane przez wcześniejszy plan są niedostępne dla kolejnego tokenu; w wąskim przejściu jednostki czekają, aż zostanie ono zwolnione. Kolizje ścian sprawdzane są przed każdym krokiem. Patrol i poszukiwanie mogą zostać przerwane po wspólnym kroku, gdy pojawi się nowy widoczny kontakt. Otwarcie drzwi w trybie MG pozostaje akcją wykonywaną kolejno, a cofnięcie ruchu nadal przywraca pozycje i zachowane kursory patrolu.
+
+### Dywersja na planszy (0.3.15)
+
+W panelu MG ustaw liczbę kroków (domyślnie 8), kliknij **Wskaż dywersję** i następnie pole na mapie. Zgłoszenie jest osobnym zdarzeniem gry w pamięci sceny, bez tworzenia tokenu gracza i bez automatycznego wywoływania wrogości. W trybie automatycznym, jeżeli nie ma widocznych ani nadal poszukiwanych postaci, Ares przechodzi do pomarańczowego stanu. Jeden dostępny NPC sprawdza oznaczone pole, a część może nadal pilnować punktów o wadze 5. Ruch wymaga zatwierdzenia. Sygnał wygasa po określonej liczbie kroków, po sprawdzeniu miejsca lub po kliknięciu **Anuluj sygnał**. Rzeczywista obserwacja ma pierwszeństwo, więc sygnał nie usuwa pamięci kontaktu. Nie jest to automatyczny system dźwięku: zdarzenie deklaruje MG. Dla makr dostępne jest API reportNoise({x,y},ttl) i clearNoise().

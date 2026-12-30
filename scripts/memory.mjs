@@ -1,7 +1,7 @@
 /* Pamięć fikcyjnych NPC w świecie gry. Dane wejściowe zawierają wyłącznie wykryte tokeny. */
 const roomActive=(r,tick)=>Boolean(r.roomSearch&&tick<r.roomSearch.until);
 const pending=(r,tick)=>!r.checked||roomActive(r,tick);
-export const emptyMemory=()=>({tick:0,contactSince:null,alerted:false,hostile:false,records:[],recent:[]});
+export const emptyMemory=()=>({tick:0,contactSince:null,alerted:false,hostile:false,records:[],recent:[],noise:null});
 export function observeMemory(previous,visible,{ttl=3,advance=false,alarmTrigger="contact"}={}){
   const base=previous??emptyMemory(),tick=(Number(base.tick)||0)+(advance?1:0);
   const seen=new Set(visible.map(t=>t.id));
@@ -18,20 +18,26 @@ export function observeMemory(previous,visible,{ttl=3,advance=false,alarmTrigger
   const signals=new Map((base.recent??[]).filter(r=>tick-r.tick<12).map(r=>[r.id,r]));
   for(const t of visible)signals.set(t.id,{id:t.id,x:t.x+t.w/2,y:t.y+t.h/2,tick});
   const recent=[...signals.values()].sort((a,b)=>b.tick-a.tick||a.id.localeCompare(b.id)).slice(0,64);
-  return {tick,contactSince,alerted,hostile,records:[...records.values()].sort((a,b)=>a.id.localeCompare(b.id)),recent};
+  return {tick,contactSince,alerted,hostile,records:[...records.values()].sort((a,b)=>a.id.localeCompare(b.id)),recent,noise:base.noise&&tick<=base.noise.until?base.noise:null};
 }
 export function memoryView(memory,visibleIds=[],ttl=3){
   const m=memory??emptyMemory(),visible=new Set(visibleIds);
   const records=(m.records??[]).filter(r=>m.tick-r.lastSeen<ttl||roomActive(r,m.tick)||visible.has(r.id)).map(r=>({...r,visible:visible.has(r.id),age:m.tick-r.lastSeen}));
   const lost=records.filter(r=>!r.visible&&pending(r,m.tick));
-  const status=visible.size?((m.alerted||m.hostile)?'alarm':'suspicion'):lost.length?'search':'calm';
-  return {tick:m.tick,status,records,lost,hostile:m.hostile===true,sustained:visible.size>0&&m.contactSince!=null&&m.tick>m.contactSince};
+  const noise=m.noise&&m.tick<=m.noise.until?m.noise:null;
+  const status=visible.size?((m.alerted||m.hostile)?'alarm':'suspicion'):(lost.length||noise)?'search':'calm';
+  return {tick:m.tick,status,records,lost,noise,hostile:m.hostile===true,sustained:visible.size>0&&m.contactSince!=null&&m.tick>m.contactSince};
 }
 // Etapy stanu sceny RPG; wrogość jest deklaracją MG, nie wynikiem samej obserwacji.
 export function alertLevel(view){
   if(view.hostile||view.status==='alarm')return 4;
   if(view.status==='search'||(view.status==='suspicion'&&view.sustained))return 3;
   return view.status==='suspicion'?2:1;
+}
+// Oddzielne, ręcznie zgłoszone zdarzenie gry: nigdy nie udaje gracza.
+export function setNoise(memory,point,ttl=8){
+  const m=memory??emptyMemory();
+  return {...m,noise:point?{x:point.x,y:point.y,w:point.w,h:point.h,until:m.tick+Math.max(1,Math.min(20,Math.floor(Number(ttl)||8)))}:null};
 }
 export function setHostility(memory,hostile){
   const m=memory??emptyMemory();
@@ -76,6 +82,7 @@ export function aresBehavior({view,shared,memory,eyes,errors=0,assigned=0,alarmR
     return labels[alarmResponse]?{mode:alarmResponse,message:'ALARM — wybrana reakcja: '+labels[alarmResponse]}:{mode:null,message:'ALARM — reakcja: czekaj na decyzję MG.'};
   }
   if(view.status==='suspicion')return alarmTrigger==='aggression'?{mode:'investigate',message:view.sustained?'POSZUKIWANIE — sprawdzaj kontakt i punkty 5.':'PODEJRZENIE — sprawdź kontakt, bez ataku.'}:{mode:null,message:'PODEJRZENIE — wykryto kontakt. Poczekaj na następny krok obserwacji.'};
+  if(view.status==='search'&&view.noise&&!view.lost?.length)return {mode:'noise',message:'POSZUKIWANIE — sprawdź zgłoszone zdarzenie gry.'};
   if(view.status==='search')return {mode:'search',message:view.lost?.some(r=>r.roomSearch)?'POSZUKIWANIE — sprawdzaj pobliskie Regiony.':'POSZUKIWANIE — sprawdź ostatni znany punkt.'};
   if(view.hostile)return assigned?{mode:'patrol',message:'ELIMINACJA — brak znanych celów, kontynuuj patrol.'}:{mode:null,message:'ELIMINACJA — brak znanych celów, oczekuj na obserwację.'};
   if(assigned)return {mode:'patrol',message:'SPOKÓJ — kontynuuj przypisane trasy.'};
