@@ -149,3 +149,20 @@ test('fictional network alert shares a level, never grants unseen player contact
  assert.equal(networkBehavior({...input,view:contact},4).mode,'rush');
  assert.equal(local.records.length,0);
 });
+
+
+test('fictional development stages unlock automatic game behavior without changing stored memory',async()=>{
+ const {developmentCapabilities,limitBehavior}=await import('../scripts/development.mjs');
+ assert.equal(developmentCapabilities(undefined).level,4);
+ assert.equal(developmentCapabilities(1).formation,false);
+ assert.equal(developmentCapabilities(2).retreat,true);
+ assert.equal(developmentCapabilities(2).analysis,false);
+ assert.equal(developmentCapabilities(3).cameras,true);
+ assert.equal(developmentCapabilities(3).network,false);
+ assert.equal(developmentCapabilities(4).network,true);
+ assert.equal(limitBehavior({mode:'cover'},1).mode,'rush');
+ assert.equal(limitBehavior({mode:'retreat'},2).mode,'retreat');
+ assert.equal(limitBehavior({mode:'search'},2).mode,null);
+ assert.equal(limitBehavior({mode:'noise'},3).mode,'noise');
+ assert.equal(limitBehavior({mode:null},1).mode,null);
+});

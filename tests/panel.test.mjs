@@ -121,3 +121,9 @@ test('network scene group control is provided in debug and its status in session
  for(const action of ['network-save','network-reset','network-off','network-broadcast'])assert.match(debug,new RegExp('data-action="'+action+'"'));
  assert.match(debug,/data-network-scenes/);
 });
+
+
+test('development stage is a separate GM setting and status from the alert meter',()=>{
+ const html=panelMarkup({debug:true});assert.match(html,/data-development-status/);assert.match(html,/data-development/);
+ assert.match(html,/Instynkt/);assert.match(html,/Adaptacja/);assert.match(html,/Analiza/);assert.match(html,/Strategia/);
+});

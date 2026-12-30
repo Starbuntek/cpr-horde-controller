@@ -218,3 +218,14 @@ Moduł automatycznie rozpoznaje sceny bieżącego świata Foundry, w których oz
 Lokalne rzeczywiste obserwacje mogą podnieść stan grupy (1–4). Lokalna dywersja sama w sobie nie podnosi poziomu grupy. Poziom sieci pozostaje do rozgłoszenia stanu lub osobnego resetu przez MG; reset nie usuwa pamięci, więc rzeczywista ponowna obserwacja może podnieść alarm. Ręczne nadpisanie paska dotyczy bieżącej sceny. Przycisk **Rozgłoś stan** jawnie przekazuje jej aktualny lokalny stan lub nadpisanie do grupy.
 
 Sieć przekazuje jedynie liczbowy poziom alarmu, nigdy pozycje graczy, obserwacje, trasy ani kamery. Na innej scenie bez lokalnego kontaktu wyższy stan oznacza gotowość i ochronę oznaczonych punktów, nie atak na niewidocznego gracza. Moduł nie porusza NPC poza oglądaną sceną. API: setAlertGroup(nazwa), setAlertGroup('') dla trybu automatycznego, setAlertGroup(false) do odłączenia, resetAlertNetwork(), broadcastAlertNetwork().
+
+### Etapy rozwoju Aresa (0.3.21)
+
+W Debug → Zaawansowane ustawienia wybierz etap rozwoju fikcyjnego Aresa, niezależny od alarmu i deklarowanej przez MG wrogości. Domyślnie **4 – Strategia**, żeby zachować dotychczasowe zachowanie istniejących scen. Etap jest ustawieniem świata gry; zmiana nie wykonuje ruchu i nie zmienia pamięci.
+
+1. **Instynkt:** podstawowe podejście wręcz do rzeczywiście wykrytej postaci, prosty przydział celów. Brak automatycznego patrolu, poszukiwania po utracie kontaktu, analizy ryzyka i kamer.
+2. **Adaptacja:** koordynacja, osłony, wycofanie i opcjonalna kampanijna szarża. Nadal bez samodzielnych poszukiwań po utracie kontaktu.
+3. **Analiza:** lokalne patrole, kamery, poszukiwania pamięci, Regions, punkty 5, oceny zagrożenia i dywersja.
+4. **Strategia:** pełny zestaw, w tym wspólny alarm scen.
+
+W trybie automatycznym wcześniejsze etapy nie wykorzystują jeszcze późniejszych zachowań. Obserwacje są nadal zapisywane, lecz wcześniejsze etapy nie uruchamiają na ich podstawie poszukiwań. MG może zawsze wybrać istniejący profil ręczny. API: setDevelopment(1–4).

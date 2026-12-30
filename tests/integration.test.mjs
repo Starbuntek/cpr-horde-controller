@@ -570,3 +570,21 @@ test('two automatically discovered game scenes share alarm only, leaving local o
  await api.setAlertGroup(false);assert.equal(other.getFlag('cpr-horde-controller','alertNetwork'),false);
  canvas.scene=scene;game.scenes=undefined;
 });
+
+
+test('GM development presets restrict automatic behavior while retaining manual profiles and narrative memory',async()=>{
+ const stealth=tokens.find(t=>t.id==='stealth');stealth.document.hidden=false;stealth.document.x=600;stealth.document.y=100;
+ for(const t of tokens.filter(t=>t!==a&&t!==stealth)){t.document.x=1100;t.document.y=1100;if(t.document.getFlag('cpr-horde-controller','role')==='horde')t.document.hidden=true;}
+ a.document.x=100;a.document.y=100;a.document.sight.enabled=true;a.document.sight.range=null;game.users=[{isGM:false,character:{id:'stealth'}}];game.user.targets.clear();
+ await api.setAlertGroup(false);await api.resetMemory();await api.setAlertOverride(null);await api.reportAggression(true);
+ await game.settings.set('cpr-horde-controller','alarmResponse','cover');
+ const saved=JSON.stringify(scene.getFlag('cpr-horde-controller','memory'));
+ await api.setDevelopment(1);assert.ok(api.plan(2,true).length&&api.plan(2,true).every(p=>p.mode==='rush'));
+ assert.equal(JSON.stringify(scene.getFlag('cpr-horde-controller','memory')),saved);
+ await api.setProfile('cover');assert.ok(api.plan(2,true).every(p=>p.mode==='cover'));
+ await api.setProfile('auto');await api.setDevelopment(2);assert.ok(api.plan(2,true).every(p=>p.mode==='cover'));
+ stealth.document.hidden=true;await api.observe();
+ assert.deepEqual(api.plan(2,true),[]);
+ await api.setDevelopment(3);assert.ok(api.plan(2,true).some(p=>p.mode==='search'));
+ await api.setDevelopment(4);
+});

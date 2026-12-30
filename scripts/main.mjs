@@ -4,6 +4,7 @@ import { planRoomSearch, planContactInvestigation, ordinaryDoor } from './room-s
 import { closedDoorBlocks, crossesSegment, passableClosedDoor } from './doors.mjs';
 import { collectZones } from './zones.mjs';
 import { assessRisk, threatValue } from './risk.mjs';
+import { developmentStage, developmentCapabilities, limitBehavior } from './development.mjs';
 import { emptyMemory, observeMemory, memoryView, setHostility, checkMemory, updateRoomMemory, updateInspectionMemory, cameraSweep, nextCamera, aresBehavior, alertLevel, setNoise, mergedAlertLevel, localBroadcastLevel, networkBehavior } from './memory.mjs';
 import { collectRoutes, routeName, patrolWeight, regularRoutes, planPatrol, planAdaptivePatrol, advancePatrolHistory, autoAssignRoutes, planGuards, protectedPatrolIds } from './patrol.mjs';
 import { escape, panelMarkup, patrolEditorMarkup, alertMeterMarkup, metricsMarkup, detectedMarkup, tokenLabels, stateMarkup, visibilityMarkup, membersMarkup, planMarkup, riskMarkup, memoryMarkup, patrolMarkup } from './panel.mjs';
@@ -25,6 +26,7 @@ let observationTimer=null, memoryQueue=Promise.resolve();
 let patrolPlacement=null;
 
 const cfg = () => game.settings.get(ID, 'mode');
+const development=()=>developmentCapabilities(game.settings.get(ID,'developmentStage'));
 const alertOverride=()=>{const v=canvas.scene.getFlag(ID,'alertOverride');return Number.isInteger(v)&&v>=1&&v<=4?v:null;};
 // Członkostwo wykrywamy po oznaczeniach TokenDocument na scenach świata gry.
 // Domyślna sieć jest wspólna; nazwane grupy i wyłączenie są opcjonalne.
@@ -43,6 +45,7 @@ function networkGroup(scene=canvas.scene){
   return {...group,scenes:scenes.filter(s=>sceneGroup(s)?.key===group.key)};
 }
 function sharedLevel(scene=canvas.scene){
+  if(!development().network)return 1;
   const group=networkGroup(scene);
   if(!group||group.scenes.length<2)return 1;
   return Math.max(1,Math.min(4,Number((game.settings.get(ID,'alertNetworks')??{})[group.key])||1));
@@ -55,6 +58,7 @@ async function setNetworkLevel(group,level,raiseOnly=false){
   settings[group.key]=level;await game.settings.set(ID,'alertNetworks',settings);
 }
 async function shareLocalAlert(scene,view){
+  if(!development().network)return;
   const group=networkGroup(scene);
   if(group?.scenes.length>=2)await setNetworkLevel(group,localBroadcastLevel(view),true);
 }
@@ -125,7 +129,7 @@ function targetCandidates() {
 // GM wybiera pulę kandydatów; ich dostępność wynika z widzenia hordy.
 function visionState() {
   const candidates = targetCandidates();
-  const observers = [...horde(),...sensors()];
+  const observers = [...horde(),...(cfg()!=='auto'||development().cameras?sensors():[])];
   if (!visionEnabled()) return { candidates, visible:candidates, witnesses:new Map(), enabled:observers.length, errors:[] };
   // Natywny test światła Foundry jest niezależny od aktualnie zaznaczonego tokenu MG.
   const lights = new Map(candidates.map(t=>[t.id,tokenSamples(t).map(p=>Boolean(canvas.effects.testInsideLight(p,t.document.elevation??0)))]));
@@ -157,10 +161,10 @@ const memoryEnabled=()=>game.settings.get(ID,'memoryEnabled')===true;
 const memoryTTL=()=>Math.max(1,Math.min(20,Number(game.settings.get(ID,'memoryTTL'))||3));
 const currentMemory=()=>canvas.scene.getFlag?.(ID,'memory')??emptyMemory();
 const memoryViewFor=state=>memoryView(currentMemory(),memoryEnabled()&&visionEnabled()?state.visible.map(t=>t.id):[],memoryTTL());
-const behaviorFor=(state=visionState(),routes=patrolRoutes())=>networkBehavior({
+const behaviorFor=(state=visionState(),routes=patrolRoutes())=>limitBehavior(networkBehavior({
   view:memoryViewFor(state),shared:visionEnabled(),memory:memoryEnabled(),eyes:state.enabled,errors:state.errors.length,alarmResponse:alarmResponse(),alarmTrigger:alarmTrigger(),override:alertOverride(),
   assigned:horde().filter(t=>regularRoutes(routes).has(t.document.getFlag(ID,'patrolRoute'))).length
-},sharedLevel());
+},sharedLevel()),development().level);
 // Zapisujemy tylko zmianę obserwacji na aktualnej scenie. Nigdy przy wyłączonej wspólnej wizji.
 function observe({advance=false,checked=[],roomStart=[],roomVisited=[],roomDone=[],inspectionVisited=[],hostility=null,noiseEvent=undefined,noiseChecked=false,noiseResponder=null}={}){
   const scene=canvas.scene;
@@ -190,7 +194,7 @@ function queueObservation(){
 async function stepObservation(){
   gm();if(!memoryEnabled()||!visionEnabled())throw new Error('Najpierw włącz zbieranie obserwacji i wspólny wzrok.');
   await observe();
-  for(const camera of sensors()){
+  for(const camera of (cfg()!=='auto'||development().cameras?sensors():[])){
     const sweep=camera.document.getFlag(ID,'cameraSweep');
     if(!sweep||!camera.document.sight?.enabled)continue;
     const next=nextCamera(sweep);await camera.document.update({rotation:next.rotation},{animate:false});await camera.document.setFlag(ID,'cameraSweep',next.sweep);
@@ -248,7 +252,7 @@ function physical() {
 function snap() {
   const compare = (a,b) => a[0].localeCompare(b[0]);
   return JSON.stringify({
-    scene:canvas.scene.id, distance:canvas.scene.grid.distance, mode:cfg(),alertOverride:alertOverride(),network:sceneGroup()?.key??null,networkLevel:sharedLevel(), pointTolerance:pointTolerance(), alarmResponse:alarmResponse(),alarmTrigger:alarmTrigger(), doorPolicy:doorPolicy(), vision:visionEnabled(), targetMode, priorityId, distribution, target:targets().map(t => t.id).sort(), candidates:targetCandidates().map(t=>t.id).sort(),
+    scene:canvas.scene.id, distance:canvas.scene.grid.distance, mode:cfg(),development:development().level,alertOverride:alertOverride(),network:sceneGroup()?.key??null,networkLevel:sharedLevel(), pointTolerance:pointTolerance(), alarmResponse:alarmResponse(),alarmTrigger:alarmTrigger(), doorPolicy:doorPolicy(), vision:visionEnabled(), targetMode, priorityId, distribution, target:targets().map(t => t.id).sort(), candidates:targetCandidates().map(t=>t.id).sort(),
     tokens:all().map(t => [t.id,t.document.x,t.document.y,t.document.width,t.document.height,t.document.hidden,role(t),hp(t),moveStat(t),t.document.sight?.enabled,t.document.sight?.range,t.document.sight?.angle,t.document.rotation]).sort(compare),
     walls:canvas.scene.walls.map(w => [w.id,w.c,w.move,w.sight,w.door,w.ds,w.dir,w.threshold]).sort(compare),
     memory:['search','patrol','auto'].includes(cfg())?[memoryEnabled(),memoryTTL(),currentMemory()]:null,
@@ -372,6 +376,11 @@ async function setPatrolWeight(weight){
 async function setProfile(mode){
   gm();await game.settings.set(ID,'mode',mode);draft=null;lastPlan=null;refresh();
 }
+async function setDevelopment(level){
+  gm();if(!Number.isInteger(level)||level<1||level>4)throw new Error('Etap rozwoju: 1–4.');
+  await game.settings.set(ID,'developmentStage',level);
+  draft=null;lastPlan=null;visionCache=null;refresh();
+}
 async function setAlertGroup(name=''){
   gm();const raw=name===false?false:String(name??'').trim();
   if(raw!==false&&raw.length>40)throw new Error('Nazwa grupy: maksymalnie 40 znaków.');
@@ -387,7 +396,7 @@ async function resetAlertNetwork(){
   info('Wspólny stan wyzerowany. Pamięć każdej sceny pozostaje bez zmian.');
 }
 async function broadcastAlertNetwork(){
-  gm();const group=networkGroup();if(!group)throw new Error('Scena nie jest połączona z siecią Aresa.');
+  gm();if(!development().network)throw new Error('Wspólny alarm jest dostępny od etapu 4.');const group=networkGroup();if(!group)throw new Error('Scena nie jest połączona z siecią Aresa.');
   draft=null;lastPlan=null;const view=memoryViewFor(visionState());
   await setNetworkLevel(group,alertLevel(view,alertOverride()));refresh();
   info('Rozgłoszono bieżący stan sceny do grupy.');
@@ -516,7 +525,7 @@ function plan(budget, autoMove = false) {
   const mobs = horde();
   const state = visionState();
   const marked = state.visible;
-  const auto=cfg()==='auto';
+  const auto=cfg()==='auto',caps=development();
   const behavior=auto?behaviorFor(state):null;
   const mode=auto?behavior.mode:cfg();
   if(auto&&!mode){draft=null;lastPlan=null;refresh();info(behavior.message);return [];}
@@ -530,7 +539,7 @@ function plan(budget, autoMove = false) {
   }
   const lost=searching&&memoryEnabled()&&visionEnabled()?memoryViewFor(state).lost:[];
   if(searching&&!investigating&&!noiseMode&&!lost.length)throw new Error('Brak niezweryfikowanej ostatniej pozycji. Włącz pamięć i zbierz obserwacje.');
-  const zones=mode==='retreat'?availableZones(state):[];
+  const zones=mode==='retreat'&&(!auto||caps.analysis)?availableZones(state):[];
   const explicitRetreat=mode==='retreat'&&zones.length>0;
   if (!mobs.length || (!state.candidates.length&&!explicitRetreat&&!searching&&!patrolling)) throw new Error('Oznacz widoczną hordę i wskaż cel (T lub oznaczenie celu).');
   if (visionEnabled() && state.errors.length && !state.enabled && !explicitRetreat&&!searching&&!patrolling) throw new Error('Nie udało się obliczyć pola widzenia: '+state.errors[0]);
@@ -563,7 +572,7 @@ function plan(budget, autoMove = false) {
   // Poszukiwanie nie bierze pozycji niewykrytych graczy do obliczeń ścieżki.
   const seenIds=new Set(marked.map(t=>t.id));
   let searchObstacles=all().filter(t=>impassableToken(t)&&(role(t)==='horde'||seenIds.has(t.id))).map(rect);
-  const guards=auto&&(searching||guarding)&&!noiseMode&&(guarding||mergedAlertLevel(memoryViewFor(state),alertOverride(),sharedLevel())===3)?planGuards({
+  const guards=auto&&caps.guards&&(searching||guarding)&&!noiseMode&&(guarding||mergedAlertLevel(memoryViewFor(state),alertOverride(),sharedLevel())===3)?planGuards({
     members,points:[...patrolRoutes().values()].flat(),obstacles:searchObstacles,step,budget,bounds,canStep:collision
   }):[];
   if(guards.length){
@@ -571,11 +580,11 @@ function plan(budget, autoMove = false) {
     members=members.filter(t=>!reserved.has(t.id));
     searchObstacles=searchObstacles.map(t=>reserved.has(t.id)?{...t,...reserved.get(t.id).end}:t);
   }
-  const searchZones=retreatZones().filter(z=>z.kind!=='exit');
+  const searchZones=auto&&!caps.analysis?[]:retreatZones().filter(z=>z.kind!=='exit');
   const searchPoints=[...patrolRoutes().values()].flat().filter(p=>p.weight===0);
   const roomGoal=searching&&!noiseMode&&!investigating&&!marked.length&&!lost.some(r=>!r.checked)?lost.find(r=>r.roomSearch):null;
   const roomPlan=roomGoal?planRoomSearch({members,goal:roomGoal,zones:searchZones,searchPoints,walls:canvas.scene.walls,obstacles:searchObstacles,step,bounds,budget,canStep:collision,doorStates:{normal:CONST.WALL_DOOR_TYPES?.DOOR??1,closed:CONST.WALL_DOOR_STATES?.CLOSED??0,open:CONST.WALL_DOOR_STATES?.OPEN??1},allowDoorOpen:doorPolicy()==='open',tolerance:pointTolerance()}):null;
-  const contactPlan=investigating?planContactInvestigation({members,goals:marked.map(t=>({...rect(t),elevation:t.document.elevation??0,inspected:currentMemory().records.find(r=>r.id===t.id)?.inspected??[]})),zones:searchZones,searchPoints,walls:canvas.scene.walls,obstacles:searchObstacles,step,bounds,budget,canStep:collision,canContact,missing:Math.max(0,expectedCount(state)-marked.length),radius:Number(game.settings.get(ID,'riskRadius'))||12,doorStates:{normal:CONST.WALL_DOOR_TYPES?.DOOR??1,closed:CONST.WALL_DOOR_STATES?.CLOSED??0,open:CONST.WALL_DOOR_STATES?.OPEN??1},allowDoorOpen:doorPolicy()==='open',tolerance:pointTolerance()}):null;
+  const contactPlan=investigating?planContactInvestigation({members,goals:marked.map(t=>({...rect(t),elevation:t.document.elevation??0,inspected:currentMemory().records.find(r=>r.id===t.id)?.inspected??[]})),zones:searchZones,searchPoints,walls:canvas.scene.walls,obstacles:searchObstacles,step,bounds,budget,canStep:collision,canContact,missing:auto&&!caps.analysis?0:Math.max(0,expectedCount(state)-marked.length),radius:Number(game.settings.get(ID,'riskRadius'))||12,doorStates:{normal:CONST.WALL_DOOR_TYPES?.DOOR??1,closed:CONST.WALL_DOOR_STATES?.CLOSED??0,open:CONST.WALL_DOOR_STATES?.OPEN??1},allowDoorOpen:doorPolicy()==='open',tolerance:pointTolerance()}):null;
   const adapting=(patrolling||noiseMode)&&adaptivePatrol();
   const patrolPlanner=adapting?planAdaptivePatrol:planPatrol;
   const noise=noiseMode?memoryViewFor(state).noise:null;
@@ -594,8 +603,8 @@ function plan(budget, autoMove = false) {
   }):[];
   const tasks = noiseMode?[...noiseTasks,...noisePatrols]:contactPlan??(roomPlan?roomPlan.output:patrolling?patrolPlanner({members,routes,step,budget,bounds,obstacles:searchObstacles,canStep:collision,history:patrolHistory(),recent:memoryEnabled()?currentMemory().recent??[]:[],tick:currentMemory().tick,tolerance:pointTolerance()}):searching?planSearch({members,goals:investigating?marked.map(rect):lost.filter(r=>!r.checked),step,budget,bounds,investigate:investigating,
     obstacles:searchObstacles,canStep:collision,canContact}):planHorde({
-    members, targets:marked.map(t=>({...rect(t),threat:getThreat(t)})), obstacles:all().filter(impassableToken).map(rect),
-    covers:covers().map(rect), step, budget, mode, bounds, priorityId, distribution,zones,
+    members, targets:marked.map(t=>({...rect(t),threat:auto&&!caps.analysis?10:getThreat(t)})), obstacles:all().filter(impassableToken).map(rect),
+    covers:covers().map(rect), step, budget, mode, bounds, priorityId:auto&&!caps.analysis?null:priorityId, distribution:auto&&!caps.formation?'nearest':distribution,zones,
     canStep:collision,
     canHide:(token,from,to)=>{
       const polygon=hidePolygons.get(to.id);
@@ -621,7 +630,7 @@ async function stepAres(budget,autoMove=false){
   if(!horde().length)throw new Error('Najpierw oznacz NPC hordy.');
   draft=null;lastPlan=null;
   if(memoryEnabled()&&visionEnabled())await stepObservation();
-  if(cfg()==='auto'&&patrolAutoEnabled()&&memoryEnabled()&&visionEnabled()){
+  if(cfg()==='auto'&&development().patrol&&patrolAutoEnabled()&&memoryEnabled()&&visionEnabled()){
     const state=visionState();
     if(state.enabled&&!state.errors.length&&(memoryViewFor(state).status==='calm'||alertOverride()===1||['noise','guardpatrol'].includes(behaviorFor(state).mode)))await autoAssignPatrols({quiet:true});
   }
@@ -802,12 +811,14 @@ function refresh() {
   const routes=patrolRoutes();
   const behavior=behaviorFor(state,routes);
   const override=cfg()==='auto'?alertOverride():null;
-  const group=networkGroup(),network=sharedLevel();
+  const group=networkGroup(),network=sharedLevel(),dev=development();
+  root.find('[data-development]').val(dev.level);
+  root.find('[data-development-status]').text('Rozwój Aresa · Etap '+dev.level+' — '+dev.name);
   const level=memoryEnabled()&&visionEnabled()&&state.enabled&&!state.errors.length?mergedAlertLevel(view,override,network):0;
   const memoryLabel=['Brak danych','Spokój','Podejrzenie','Poszukiwanie','Eliminacja'][level];
   root.find('[data-memory-summary]').text(memoryLabel).attr('class','hc-pill '+['muted','good','warn','warn','danger'][level]);
   root.find('[data-alert-meter]').html(alertMeterMarkup(level,cfg()==='auto',behavior.mode==='noise',override));
-  root.find('[data-network-status]').text(group?group.name+' · poziom '+network+' · '+group.scenes.length+' scen':'Scena poza siecią Aresa');
+  root.find('[data-network-status]').text(!dev.network?'Sieć dostępna od etapu 4':group?group.name+' · poziom '+network+' · '+group.scenes.length+' scen':'Scena poza siecią Aresa');
   root.find('[data-network-scenes]').text(group?group.scenes.map(s=>(s.id===canvas.scene.id?'▸ ':'')+(s.name??s.id)+(s.active?' [aktywna]':'')).join(' · '):'');
   const networkInput=root.find('[data-network-name]'),setting=canvas.scene.getFlag(ID,'alertNetwork');
   if(!networkInput.is(':focus'))networkInput.val(typeof setting==='string'?setting:'');
@@ -936,6 +947,7 @@ function open() {
       html.on('change','[data-target-mode]', ev => { targetMode=ev.currentTarget.value;priorityId=null;draft=null;refresh(); });
       html.on('change','[data-distribution]', ev => { distribution=ev.currentTarget.value;draft=null;refresh(); });
       html.on('change','[data-priority]', ev => { priorityId=ev.currentTarget.value||null;draft=null;refresh(); });
+      html.on('change','[data-development]',ev=>run(()=>setDevelopment(Number(ev.currentTarget.value))));
       html.on('click','[data-action]', ev => {
         const name=ev.currentTarget.dataset.action;
         if(name==='view-session'||name==='view-debug'){
@@ -974,6 +986,7 @@ function open() {
 
 // 5. Hooki Foundry. Publiczne API służy wyłącznie MG (brak przycisków dla graczy).
 Hooks.once('init', () => {
+  game.settings.register(ID,'developmentStage',{name:'Etap rozwoju Aresa',scope:'world',config:false,type:Number,default:4,onChange:()=>{draft=null;lastPlan=null;visionCache=null;if(canvas?.ready)refresh();}});
   game.settings.register(ID,'alertNetworks',{name:'Poziomy wspólnej sieci scen',scope:'world',config:false,type:Object,default:{},onChange:()=>{draft=null;lastPlan=null;if(canvas?.ready)refresh();}});
   game.settings.register(ID,'doorPolicy',{name:'Zasada ruchu przez drzwi',scope:'world',config:false,type:String,default:'pass',choices:{pass:'Przejście bez otwierania',open:'Otwieranie podczas poszukiwań'}});
   game.settings.register(ID,'panelView',{name:'Widok panelu MG',scope:'client',config:false,type:String,default:'session',choices:{session:'Sesja',debug:'Debug'}});
@@ -994,7 +1007,7 @@ Hooks.once('init', () => {
   });
 });
 Hooks.once('ready', () => {
-  if (game.user.isGM) game.modules.get(ID).api = { open, openPatrolEditor, autoAssignPatrols, includePatrol, reportAggression, reportNoise, clearNoise, setAlertOverride, setAlertGroup, resetAlertNetwork, broadcastAlertNetwork, mark, plan, apply, undo, initiative, autoTargets, visionState, markZone, setThreat, observe, stepObservation, stepAres, configureCamera, resetMemory, markPatrolPoints, createPatrolPointAt, setPatrolWeight, setProfile, setPanelView, assignPatrol, clearPatrol };
+  if (game.user.isGM) game.modules.get(ID).api = { open, openPatrolEditor, autoAssignPatrols, includePatrol, reportAggression, reportNoise, clearNoise, setAlertOverride, setDevelopment, setAlertGroup, resetAlertNetwork, broadcastAlertNetwork, mark, plan, apply, undo, initiative, autoTargets, visionState, markZone, setThreat, observe, stepObservation, stepAres, configureCamera, resetMemory, markPatrolPoints, createPatrolPointAt, setPatrolWeight, setProfile, setPanelView, assignPatrol, clearPatrol };
 });
 Hooks.on('getSceneControlButtons', controls => {
   if (!game.user.isGM) return;
