@@ -12,7 +12,7 @@ export function ordinaryDoor(from,to,walls,{normal=1,closed=0,open=1}={}){
   const door=closedDoors[0];
   return Number(door.door)===normal&&door.ds===closed?door:null;
 }
-export function planRoomSearch({members,goal,zones,walls,obstacles,step,bounds,budget,canStep,doorStates,radius=6}){
+export function planRoomSearch({members,goal,zones,walls,obstacles,step,bounds,budget,canStep,doorStates,radius=6,allowDoorOpen=true}){
   const last=center(goal),checked=new Set(goal.roomSearch?.visited??[]);
   const eligible=zones.filter(z=>['room','area'].includes(z.kind)&&!checked.has(z.id)&&!z.contains(last,goal.elevation??0));
   const insideBounds=r=>r.x>=bounds.x&&r.y>=bounds.y&&r.x+r.w<=bounds.x+bounds.w&&r.y+r.h<=bounds.y+bounds.h;
@@ -34,6 +34,7 @@ export function planRoomSearch({members,goal,zones,walls,obstacles,step,bounds,b
       for(const zone of eligible){
         // Wchodzimy co najmniej o pole do Regionu, jeśli jest dostępny.
         if(zone.contains(pos,e))consider(choice,zone,pos);
+        if(!allowDoorOpen)continue;
         for(const [dx,dy] of dirs){
           const to={x:choice.x+dx*step,y:choice.y+dy*step};
           const next=center({...token,...to});

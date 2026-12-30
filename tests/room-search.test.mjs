@@ -21,3 +21,11 @@ test('checked and original Regions are not revisited; no budget does not end sea
  const original={...room,id:'initial',contains:()=>true};assert.equal(planRoomSearch({...defaults,zones:[original]}).done,true);
  assert.equal(planRoomSearch({...defaults,members:[{...a,budget:0}]}).done,false);
 });
+
+test('pass-through rule does not propose opening a door',()=>{
+ door.door=1;door.ds=0;
+ const plan=planRoomSearch({...defaults,canStep:()=>true,allowDoorOpen:false});
+ assert.equal(plan.output[0].arrived,true);
+ assert.equal(plan.output[0].doorId,undefined);
+ assert.equal(door.ds,0);
+});

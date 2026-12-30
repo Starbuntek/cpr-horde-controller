@@ -75,6 +75,7 @@ test('shared vision: hidden target omitted for everybody, one observer informs e
 });
 
 test('door restriction is used by planning and execution even with permissive native collision',async()=>{
+  await game.settings.set('cpr-horde-controller','doorPolicy','open');
   game.settings.set('cpr-horde-controller','sharedVision',false);
   a.document.x=100;a.document.y=100;b.document.x=100;b.document.y=900;p.document.x=400;p.document.y=100;
   const ally=tokens.find(t=>t.id==='ally');ally.document.x=900;ally.document.y=900;
@@ -194,6 +195,7 @@ test('Ares cycle previews patrol, stops at visible contact, searches remembered 
 });
 
 test('Ares enters a marked Region after reaching last known point, opens ordinary door only on execution',async()=>{
+ await game.settings.set('cpr-horde-controller','doorPolicy','open');
  const stealth=tokens.find(t=>t.id==='stealth');stealth.document.hidden=true;
  a.document.x=100;a.document.y=100;b.document.x=900;b.document.y=900;
  a.actor.system.stats={move:{value:2}};b.actor.system.stats={move:{value:0}};
@@ -291,4 +293,61 @@ test('switching session and debug views does not alter game state or invalidate 
  assert.equal(game.settings.get('cpr-horde-controller','mode'),'rush');
  assert.equal(JSON.stringify(scene.getFlag('cpr-horde-controller','memory')),before);
  await api.apply();await api.undo();
+});
+
+test('unlocked ordinary closed door allows a game move without changing sight or door state, but locked or overlapping wall blocks it',async()=>{
+ const stealth=tokens.find(t=>t.id==='stealth');stealth.document.hidden=false;stealth.document.x=300;stealth.document.y=100;
+ a.document.x=100;a.document.y=100;a.document.sight.range=null;a.actor.system.stats={move:{value:2}};
+ b.document.hidden=true;
+ const point=token('beyond-door',200,100);Object.assign(point.document,{width:100,height:100,rotation:0});
+ canvas.tiles={placeables:[point],controlled:[point]};canvas.tokens.controlled=[a];
+ await api.markPatrolPoints('Przejście',1);await api.assignPatrol('Przejście');
+ const door={id:'closed-unlocked',door:1,ds:0,sight:20,move:20,c:[200,100,200,200]};
+ scene.walls.push(door);
+ const oldRect=canvas.dimensions.sceneRect;canvas.dimensions.sceneRect={x:100,y:100,width:300,height:100};
+ const oldCollision=a.checkCollision;
+ a.checkCollision=(p,{origin,type})=>type==='move'&&origin.x<200&&p.x>=200&&scene.walls.some(w=>Number(w.move)>0&&w.ds!==1);
+ await game.settings.set('cpr-horde-controller','doorPolicy','pass');
+ await game.settings.set('cpr-horde-controller','patrolStrategy','ordered');
+ await game.settings.set('cpr-horde-controller','sharedVision',true);
+ await api.resetMemory();await api.setProfile('patrol');
+ assert.equal(api.visionState().visible.length,0); // closed sight wall
+ const initial=api.plan(2,true);assert.equal(initial[0].end.x,200);
+ // Reaching the other side can reveal a player, but the door itself never opens.
+ await assert.rejects(api.apply(),/Wykryto cel podczas patrolu/);
+ assert.equal(a.document.x,200);assert.equal(door.ds,0);
+ assert.ok(api.visionState().visible.some(t=>t.id==='stealth'));
+ stealth.document.hidden=true;await api.undo();await api.resetMemory();
+ door.ds=2;assert.equal(api.plan(2,true)[0].path.length,0);
+ door.ds=0;door.door=2;assert.equal(api.plan(2,true)[0].path.length,0);
+ door.door=1;scene.walls.push({id:'extra-wall',door:0,ds:0,move:20,sight:20,c:[200,100,200,200]});
+ assert.equal(api.plan(2,true)[0].path.length,0);
+ scene.walls.pop();door.move=0;assert.equal(api.plan(2,true)[0].end.x,200);
+ assert.equal(door.ds,0);
+ scene.walls.splice(0);canvas.dimensions.sceneRect=oldRect;a.checkCollision=oldCollision;b.document.hidden=false;
+});
+
+test('automatic map point creation snaps grid, creates hidden Tile and appends route numbers',async()=>{
+ canvas.tiles={placeables:[],controlled:[]};let created=[];
+ const original=scene.createEmbeddedDocuments;
+ scene.createEmbeddedDocuments=async(kind,docs)=>{
+   assert.equal(kind,'Tile');const out=[];
+   for(const data of docs){
+     const t=token('tile-'+(created.length+1),data.x,data.y);
+     Object.assign(t.document,{...data, id:t.id});await t.document.setFlag('cpr-horde-controller','patrolPoint',data.flags['cpr-horde-controller'].patrolPoint);
+     canvas.tiles.placeables.push(t);created.push(data);out.push(t.document);
+   }
+   return out;
+ };
+ const first=await api.createPatrolPointAt({x:225,y:325},'Laboratorium',5);
+ const second=await api.createPatrolPointAt({x:425,y:525},'Laboratorium',1);
+ assert.equal(first.x,200);assert.equal(first.y,300);assert.equal(first.width,100);assert.equal(first.hidden,true);
+ assert.match(first.texture.src,/patrol-point.svg$/);
+ assert.equal(first.getFlag('cpr-horde-controller','patrolPoint').order,1);
+ assert.equal(second.getFlag('cpr-horde-controller','patrolPoint').order,2);
+ assert.equal(second.getFlag('cpr-horde-controller','patrolPoint').weight,1);
+ await assert.rejects(api.createPatrolPointAt({x:229,y:329},'Laboratorium',5),/już punkt/);
+ await assert.rejects(api.createPatrolPointAt({x:-10,y:100},'Laboratorium',5),/wewnątrz sceny/);
+ assert.equal(created.length,2);
+ scene.createEmbeddedDocuments=original;
 });

@@ -6,7 +6,7 @@ const help=(s)=>`<p class="hc-help">${s}</p>`;
 export function panelMarkup({hasMembers=false,debug=false}={}) {
   const view=debug?'debug':'session';
   return `<section class="cpr-horde" data-view="${view}">
-    <header class="hc-header"><div><span class="hc-eyebrow">NARZĘDZIA MISTRZA GRY</span><h2>Sterowanie grupą NPC</h2><p>Planowanie ruchu na aktualnej scenie</p></div><span class="hc-version">v0.3.6 · CPR</span></header>
+    <header class="hc-header"><div><span class="hc-eyebrow">NARZĘDZIA MISTRZA GRY</span><h2>Sterowanie grupą NPC</h2><p>Planowanie ruchu na aktualnej scenie</p></div><span class="hc-version">v0.3.7 · CPR</span></header>
     <nav class="hc-view-switch" aria-label="Widok panelu">
       <button type="button" data-action="view-session" aria-pressed="${!debug}"><i class="fas fa-dice" aria-hidden="true"></i> Sesja</button>
       <button type="button" data-action="view-debug" aria-pressed="${debug}"><i class="fas fa-bug" aria-hidden="true"></i> Debug / konfiguracja</button>
@@ -37,6 +37,7 @@ export function panelMarkup({hasMembers=false,debug=false}={}) {
         <div class="hc-fields">
 
           <label>Rozdział celów<select data-distribution><option value="balanced">Koordynowany / rozstawienie</option><option value="nearest">Najbliższy</option></select></label>
+          <label>Przejścia przez drzwi<select data-door-policy><option value="pass">Odblokowane: bez otwierania</option><option value="open">Otwieraj przy poszukiwaniu</option></select></label>
           <label>Źródło celów<select data-target-mode><option value="auto">Gracze + oznaczone NPC</option><option value="manual">Tylko ręcznie wskazane (T)</option></select></label>
           <label>Priorytet zagrożenia<select data-priority><option value="">Brak priorytetu</option></select></label>
         </div>
@@ -63,7 +64,7 @@ export function panelMarkup({hasMembers=false,debug=false}={}) {
     </details>
     <details class="hc-section" data-debug-only ${debug?'open':''}><summary><i class="fas fa-route" aria-hidden="true"></i> Patrole NPC <span class="hc-meta">Trasy i punkty</span></summary>
       <div class="hc-section-body"><div class="hc-fields"><label>Nazwa trasy<input data-patrol-name type="text" maxlength="40" value="Patrol A"></label><label>Nr punktu (0 = następny)<input type="number" data-patrol-order min="0" max="9999" value="0"></label><label>Waga punktu (1–5)<input type="number" data-patrol-weight min="1" max="5" value="3"></label><label>Strategia<select data-patrol-strategy><option value="ordered">Stała kolejność</option><option value="adaptive">Zmienne priorytety</option></select></label></div>
-      <div class="hc-action-grid">${button('patrol-point','Dodaj punkt Tile','map-pin')}${button('patrol-weight','Zmień wagę zaznaczonych','sliders-h')}${button('patrol-assign','Przypisz trasę NPC','users')}${button('patrol-unpoint','Usuń oznaczenie Tile','eraser')}${button('patrol-unassign','Odepnij trasę NPC','unlink')}</div><div data-patrol></div>${help('Zaznacz kolejno Tile trasy, przypisz trasę tokenom hordy i wybierz profil Patrol po trasie. Stała kolejność działa w pętli. Zmienne priorytety wybierają różne osiągalne punkty według wag 1–5, czasu od wizyty i niedawnych obserwacji. Patrol zatrzyma się, jeśli Ares wykryje cel.')}</div>
+      <div class="hc-action-grid">${button('patrol-create','Umieść punkty','map-marker-alt','hc-primary')}${button('patrol-point','Oznacz istniejący Tile','map-pin')}${button('patrol-weight','Zmień wagę zaznaczonych','sliders-h')}${button('patrol-assign','Przypisz trasę NPC','users')}${button('patrol-unpoint','Usuń oznaczenie Tile','eraser')}${button('patrol-unassign','Odepnij trasę NPC','unlink')}</div><p data-placement-status class="hc-help" aria-live="polite"></p><div data-patrol></div>${help('Umieść punkty na mapie lub zaznacz istniejące Tile. Przypisz trasę tokenom hordy i wybierz profil Patrol po trasie. Stała kolejność działa w pętli. Zmienne priorytety wybierają różne osiągalne punkty według wag 1–5, czasu od wizyty i niedawnych obserwacji. Patrol zatrzyma się, jeśli Ares wykryje cel.')}</div>
     </details>
     <details class="hc-section" data-debug-only ${debug?'open':''}><summary><i class="fas fa-brain" aria-hidden="true"></i> Pamięć i alarm <span class="hc-meta">Skradanie</span></summary>
       <div class="hc-section-body">

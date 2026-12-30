@@ -22,3 +22,9 @@ export function crossesSegment(from,to,coords) {
 export function closedDoorBlocks(from,to,walls,openState=1) {
   return Array.from(walls).some(w=>Number(w.door)>0 && w.ds!==openState && crossesSegment(from,to,w.c));
 }
+
+// Opcjonalna reguła gry: zwykłe odblokowane drzwi zachowują swój stan
+// widzenia, ale nie zatrzymują ruchu NPC. Klucz i sekret pozostają blokadą.
+export function passableClosedDoor(w,{normal=1,closed=0}={}){
+  return Number(w.door)===normal&&w.ds===closed;
+}

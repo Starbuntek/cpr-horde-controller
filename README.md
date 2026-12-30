@@ -139,3 +139,9 @@ W jednej płaszczyźnie mapy używamy dostosowanego przez Foundry V12 punktu wid
 ### Widok Sesja i Debug (0.3.6)
 
 Na górze panelu można wybrać **Sesja** (domyślnie, skrócony widok) lub **Debug / konfiguracja** (wszystkie dotychczasowe ustawienia i diagnostyka). Widok Sesja pokazuje stan pamięci, aktualny profil, reakcję na alarm, plan, Krok, Wykonaj ruch, Cofnij ruch oraz Przelicz bez kroku. W Debug znajdziesz oznaczenia NPC, Regiony, szersze ustawienia ruchu, widoczność, parametry pamięci, kamery, trasy i ryzyko. Widok jest indywidualnym ustawieniem klienta, a przełączenie nie zmienia profilu, ruchu, pamięci ani planu. Okno jest mniejsze w widoku sesji.
+
+### Drzwi i szybkie tworzenie punktów (0.3.7)
+
+Domyślna reguła **Odblokowane: bez otwierania** pozwala tokenom NPC przechodzić przez zwykłe zamknięte, ale nie zablokowane drzwi bez zmiany dokumentu i bez ujawniania widoku przez zamkniętą ścianę. Drzwi zamknięte na klucz, drzwi sekretne i zwykłe ściany nadal blokują ruch. W Debug → Zaawansowane ustawienia można wrócić do poprzedniego zachowania **Otwieraj przy poszukiwaniu**.
+
+W Debug → Patrole NPC wpisz nazwę trasy i wagę, kliknij **Umieść punkty**, a następnie klikaj kolejne pola na mapie. Moduł tworzy Tile 1×1 ukryty dla graczy, automatycznie zapisuje trasę, wagę i kolejny numer. Ponowne kliknięcie przycisku lub Esc wyłącza dodawanie. Przycisk **Oznacz istniejący Tile** zachowuje dotychczasowe ręczne oznaczanie. Nie można przypadkiem dodać dwóch punktów tej samej trasy w tym samym polu narzędziem automatycznym.

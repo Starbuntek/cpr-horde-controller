@@ -1,7 +1,7 @@
 import { planHorde, planSearch, overlaps } from './planner.mjs';
-import { createObserver, sharedSight, tokenSamples, fullyOutsideSight, adjustedOrigin, nearWall } from './vision.mjs';
+import { createObserver, sharedSight, tokenSamples, fullyOutsideSight, adjustedOrigin, nearWall, distanceToSegment } from './vision.mjs';
 import { planRoomSearch, ordinaryDoor } from './room-search.mjs';
-import { closedDoorBlocks } from './doors.mjs';
+import { closedDoorBlocks, crossesSegment, passableClosedDoor } from './doors.mjs';
 import { collectZones } from './zones.mjs';
 import { assessRisk, threatValue } from './risk.mjs';
 import { emptyMemory, observeMemory, memoryView, checkMemory, updateRoomMemory, cameraSweep, nextCamera, aresBehavior } from './memory.mjs';
@@ -21,10 +21,12 @@ let targetMode = 'auto';
 let distribution = 'balanced';
 let visionCache = null;
 let observationTimer=null, memoryQueue=Promise.resolve();
+let patrolPlacement=null;
 
 const cfg = () => game.settings.get(ID, 'mode');
 const panelView=()=>game.settings.get(ID,'panelView')==='debug'?'debug':'session';
 const alarmResponse=()=>game.settings.get(ID,'alarmResponse')??'hold';
+const doorPolicy=()=>game.settings.get(ID,'doorPolicy')==='open'?'open':'pass';
 const adaptivePatrol=()=>game.settings.get(ID,'patrolStrategy')==='adaptive';
 const patrolHistory=()=>canvas.scene.getFlag?.(ID,'patrolHistory')??{clock:0,visits:{}};
 const profileName=mode=>({auto:'Ares — automatyczny',rush:'Wręcz',cover:'Wręcz + osłony',retreat:'Wycofanie',charge:'Szarża',search:'Poszukiwanie',patrol:'Patrol'})[mode]??mode;
@@ -204,7 +206,7 @@ function physical() {
 function snap() {
   const compare = (a,b) => a[0].localeCompare(b[0]);
   return JSON.stringify({
-    scene:canvas.scene.id, distance:canvas.scene.grid.distance, mode:cfg(), alarmResponse:alarmResponse(), vision:visionEnabled(), targetMode, priorityId, distribution, target:targets().map(t => t.id).sort(), candidates:targetCandidates().map(t=>t.id).sort(),
+    scene:canvas.scene.id, distance:canvas.scene.grid.distance, mode:cfg(), alarmResponse:alarmResponse(), doorPolicy:doorPolicy(), vision:visionEnabled(), targetMode, priorityId, distribution, target:targets().map(t => t.id).sort(), candidates:targetCandidates().map(t=>t.id).sort(),
     tokens:all().map(t => [t.id,t.document.x,t.document.y,t.document.width,t.document.height,t.document.hidden,role(t),hp(t),moveStat(t),t.document.sight?.enabled,t.document.sight?.range,t.document.sight?.angle,t.document.rotation]).sort(compare),
     walls:canvas.scene.walls.map(w => [w.id,w.c,w.move,w.sight,w.door,w.ds,w.dir,w.threshold]).sort(compare),
     memory:['search','patrol','auto'].includes(cfg())?[memoryEnabled(),memoryTTL(),currentMemory()]:null,
@@ -235,6 +237,55 @@ async function markPatrolPoints(raw,order=0,weight=3){
   if(n+tiles.length>10000)throw new Error('Zbyt wiele punktów trasy.');
   for(const t of tiles)await t.document.setFlag(ID,'patrolPoint',{route,order:n++,weight:patrolWeight(weight)});
   draft=null;lastPlan=null;refresh();info(`Dodano ${tiles.length} punktów trasy ${route}.`);
+}
+// Utwórz ukryty dla graczy Tile w klikniętym polu sceny. Flagi i obraz
+// są zapisane atomowo w jednym dokumencie, bez ręcznego oznaczania Tile.
+async function createPatrolPointAt(point,raw,weight=3){
+  gm();const route=routeName(raw),{step,bounds}=physical(),scene=canvas.scene;
+  if(!Number.isFinite(point?.x)||!Number.isFinite(point?.y))throw new Error('Kliknij pole mapy.');
+  const pos=canvas.grid.getTopLeftPoint?.(point)??{x:bounds.x+Math.floor((point.x-bounds.x)/step)*step,y:bounds.y+Math.floor((point.y-bounds.y)/step)*step};
+  const {x,y}=pos;
+  if(x<bounds.x||y<bounds.y||x+step>bounds.x+bounds.w||y+step>bounds.y+bounds.h)throw new Error('Punkt musi znajdować się wewnątrz sceny.');
+  const tileSources=scene.tiles?Array.from(scene.tiles).map(d=>({document:d,id:d.id})):(canvas.tiles?.placeables??[]);
+  const points=collectRoutes(tileSources,ID).get(route)??[];
+  if(points.some(p=>p.contains({x:x+step/2,y:y+step/2})))throw new Error('Ta trasa ma już punkt w tym polu.');
+  const order=Math.max(0,...points.map(p=>p.order))+1;
+  if(order>9999)throw new Error('Zbyt wiele punktów trasy.');
+  const [tile]=await scene.createEmbeddedDocuments('Tile',[{
+    x,y,width:step,height:step,rotation:0,hidden:true,locked:false,
+    texture:{src:`modules/${ID}/styles/patrol-point.svg`},
+    flags:{[ID]:{patrolPoint:{route,order,weight:patrolWeight(weight)}}}
+  }]);
+  draft=null;lastPlan=null;refresh();info(`Dodano punkt ${order} trasy ${route}.`);return tile;
+}
+function cancelPatrolPlacement(){
+  if(!patrolPlacement)return;
+  const placement=patrolPlacement;patrolPlacement=null;
+  placement.element.removeEventListener('pointerdown',placement.click,true);
+  globalThis.document?.removeEventListener('keydown',placement.key,true);
+  refresh();
+}
+function togglePatrolPlacement(raw,weight){
+  gm();
+  if(patrolPlacement){cancelPatrolPlacement();return;}
+  const route=routeName(raw);physical();
+  const element=canvas.app?.view;
+  if(!element?.addEventListener||typeof canvas.canvasCoordinatesFromClient!=='function')throw new Error('Klikanie mapy jest niedostępne. Użyj ręcznego oznaczenia Tile.');
+  const placement={element,route,weight:patrolWeight(weight),sceneId:canvas.scene.id,pending:false};
+  placement.click=event=>{
+    if(event.button!==0)return;
+    if(!canvas.ready||canvas.scene.id!==placement.sceneId){cancelPatrolPlacement();return;}
+    event.preventDefault();event.stopImmediatePropagation();
+    if(placement.pending)return;
+    const point=canvas.canvasCoordinatesFromClient({x:event.clientX,y:event.clientY});
+    placement.pending=true;
+    createPatrolPointAt(point,placement.route,placement.weight).catch(error=>warn(error.message??String(error))).finally(()=>{placement.pending=false;});
+  };
+  placement.key=event=>{if(event.key==='Escape'){event.preventDefault();event.stopImmediatePropagation();cancelPatrolPlacement();}};
+  patrolPlacement=placement;
+  element.addEventListener('pointerdown',placement.click,true);
+  globalThis.document?.addEventListener('keydown',placement.key,true);
+  refresh();info('Klikaj pola mapy, aby dodawać punkty. Esc kończy umieszczanie.');
 }
 async function setPatrolWeight(weight){
   gm();const tiles=(canvas.tiles?.controlled??[]).filter(t=>t.document.getFlag(ID,'patrolPoint'));
@@ -312,9 +363,20 @@ async function initiative() {
 // Natywne kolizje ścian + niezależny test zamkniętych i zablokowanych drzwi.
 function movementBlocked(token, from, to) {
   const origin=token.getCenterPoint(from), destination=token.getCenterPoint(to);
-  return nearWall(destination,canvas.scene.walls,canvas.grid.size,{type:'move',open:CONST.WALL_DOOR_STATES?.OPEN??1}) ||
-    closedDoorBlocks(origin,destination,canvas.scene.walls,CONST.WALL_DOOR_STATES?.OPEN ?? 1) ||
-    token.checkCollision(destination,{origin,type:'move',mode:'any'});
+  const walls=Array.from(canvas.scene.walls),open=CONST.WALL_DOOR_STATES?.OPEN??1;
+  const doorStates={normal:CONST.WALL_DOOR_TYPES?.DOOR??1,closed:CONST.WALL_DOOR_STATES?.CLOSED??0};
+  const pass=doorPolicy()==='pass';
+  const through=pass?walls.filter(w=>passableClosedDoor(w,doorStates)):[];
+  const rest=pass?walls.filter(w=>!passableClosedDoor(w,doorStates)):walls;
+  if(nearWall(destination,rest,canvas.grid.size,{type:'move',open})||closedDoorBlocks(origin,destination,rest,open))return true;
+  if(!token.checkCollision(destination,{origin,type:'move',mode:'any'}))return false;
+  // Natywny test ruchu może blokować zwykłe zamknięte drzwi. W regule
+  // przejścia bez otwierania ignorujemy wyłącznie ich konkretny odcinek,
+  // nigdy dodatkową ścianę na drodze. Stan wizji i dokument drzwi bez zmian.
+  const touch=w=>crossesSegment(origin,destination,w.c)||distanceToSegment(origin,w.c)<=1;
+  if(!through.some(w=>Number(w.move)>0&&touch(w)))return true;
+  if(rest.some(w=>Number(w.move)>0&&!(Number(w.door)>0&&w.ds===open)&&touch(w)))return true;
+  return false;
 }
 
 // 3. Plan ruchu to czysta propozycja: bez zmiany położenia do czasu akceptacji.
@@ -372,7 +434,7 @@ function plan(budget, autoMove = false) {
   const searchObstacles=all().filter(t=>impassableToken(t)&&(role(t)==='horde'||seenIds.has(t.id))).map(rect);
   const searchZones=retreatZones().filter(z=>z.kind!=='exit');
   const roomGoal=searching&&!marked.length&&!lost.some(r=>!r.checked)?lost.find(r=>r.roomSearch):null;
-  const roomPlan=roomGoal?planRoomSearch({members,goal:roomGoal,zones:searchZones,walls:canvas.scene.walls,obstacles:searchObstacles,step,bounds,budget,canStep:collision,doorStates:{normal:CONST.WALL_DOOR_TYPES?.DOOR??1,closed:CONST.WALL_DOOR_STATES?.CLOSED??0,open:CONST.WALL_DOOR_STATES?.OPEN??1}}):null;
+  const roomPlan=roomGoal?planRoomSearch({members,goal:roomGoal,zones:searchZones,walls:canvas.scene.walls,obstacles:searchObstacles,step,bounds,budget,canStep:collision,doorStates:{normal:CONST.WALL_DOOR_TYPES?.DOOR??1,closed:CONST.WALL_DOOR_STATES?.CLOSED??0,open:CONST.WALL_DOOR_STATES?.OPEN??1},allowDoorOpen:doorPolicy()==='open'}):null;
   const adapting=patrolling&&adaptivePatrol();
   const patrolPlanner=adapting?planAdaptivePatrol:planPatrol;
   const output = roomPlan?roomPlan.output:patrolling?patrolPlanner({members,routes,step,budget,bounds,obstacles:all().filter(t=>impassableToken(t)&&role(t)==='horde').map(rect),canStep:collision,history:patrolHistory(),recent:memoryEnabled()?currentMemory().recent??[]:[],tick:currentMemory().tick}):searching?planSearch({members,goals:lost.filter(r=>!r.checked),step,budget,bounds,
@@ -502,8 +564,11 @@ function refresh() {
   root.find('[data-ares-status]').text(cfg()==='auto'?behavior.message:'Stan pamięci niezależny od wybranego profilu ręcznego.');
   root.find('[data-active-profile]').text('Profil: '+profileName(cfg())+(cfg()==='auto'&&behavior.mode?' → '+profileName(behavior.mode):''));
   root.find('[data-alarm-response]').val(alarmResponse());
+  root.find('[data-door-policy]').val(doorPolicy());
   root.find('[data-patrol-strategy]').val(adaptivePatrol()?'adaptive':'ordered');
   root.find('[data-mode]').val(cfg());
+  root.find('[data-placement-status]').text(patrolPlacement?`Dodawanie: ${patrolPlacement.route} (waga ${patrolPlacement.weight}). Klikaj mapę; Esc kończy.`:'Wybierz trasę i wagę, następnie umieść punkty klikając mapę.');
+  root.find('[data-action="patrol-create"]').html(patrolPlacement?'<i class="fas fa-stop"></i> Zakończ dodawanie':'<i class="fas fa-map-marker-alt"></i> Umieść punkty');
   root.find('[data-patrol]').html(patrolMarkup(routes,members.map(t=>({name:labels.get(t.id)??t.name,route:t.document.getFlag(ID,'patrolRoute'),cursor:t.document.getFlag(ID,'patrolCursor')}))));
   root.find('[data-memory]').html(memoryMarkup(view,memoryEnabled(),visionEnabled(),sensors().filter(t=>t.document.getFlag(ID,'cameraSweep')).length));
   root.find('[data-memory-enabled]').prop('checked',memoryEnabled());
@@ -547,6 +612,7 @@ async function run(fn) {
 // To wyłącznie preferencja lokalnego interfejsu; bez kroku obserwacji ani zmian planu.
 async function setPanelView(view){
   gm();if(!['session','debug'].includes(view))throw new Error('Nieznany widok panelu.');
+  if(view==='session')cancelPatrolPlacement();
   await game.settings.set(ID,'panelView',view);
   if(panel?.rendered){
     refresh();
@@ -577,8 +643,8 @@ function open() {
       });
       html.on('change','[data-memory-enabled]',ev=>{const enabled=ev.currentTarget.checked;run(async()=>{await game.settings.set(ID,'memoryEnabled',enabled);draft=null;if(enabled)await observe();});});
       html.on('change','[data-memory-ttl]',ev=>{const n=Math.max(1,Math.min(20,Math.trunc(Number(ev.currentTarget.value)||3)));run(async()=>{await game.settings.set(ID,'memoryTTL',n);draft=null;await observe();});});
-      html.on('change','[data-alarm-response], [data-patrol-strategy]',ev=>{
-        const el=ev.currentTarget,value=el.value,key=el.hasAttribute('data-alarm-response')?'alarmResponse':'patrolStrategy';
+      html.on('change','[data-alarm-response], [data-patrol-strategy], [data-door-policy]',ev=>{
+        const el=ev.currentTarget,value=el.value,key=el.hasAttribute('data-alarm-response')?'alarmResponse':el.hasAttribute('data-door-policy')?'doorPolicy':'patrolStrategy';
         run(async()=>{await game.settings.set(ID,key,value);draft=null;lastPlan=null;});
       });
       html.on('change','[data-mode]', ev => {
@@ -600,7 +666,7 @@ function open() {
         const actions = { horde:()=>mark('horde'), target:()=>mark('target'), 'auto-targets':autoTargets,
           cover:()=>mark('cover'), sensor:()=>mark('sensor'), clear:()=>mark(null), select:chooseAll,
           'retreat-tile':()=>markZone('exit'),'retreat-room':()=>markZone('room'),'risk-room':()=>markZone('area'),'clear-zone':()=>markZone(null),
-          'patrol-point':()=>markPatrolPoints(html.find('[data-patrol-name]').val(),Number(html.find('[data-patrol-order]').val()),Number(html.find('[data-patrol-weight]').val())), 'patrol-weight':()=>setPatrolWeight(Number(html.find('[data-patrol-weight]').val())), 'patrol-assign':()=>assignPatrol(html.find('[data-patrol-name]').val()),'patrol-unpoint':()=>clearPatrol('point'),'patrol-unassign':()=>clearPatrol('npc'),
+          'patrol-create':()=>togglePatrolPlacement(html.find('[data-patrol-name]').val(),Number(html.find('[data-patrol-weight]').val())), 'patrol-point':()=>markPatrolPoints(html.find('[data-patrol-name]').val(),Number(html.find('[data-patrol-order]').val()),Number(html.find('[data-patrol-weight]').val())), 'patrol-weight':()=>setPatrolWeight(Number(html.find('[data-patrol-weight]').val())), 'patrol-assign':()=>assignPatrol(html.find('[data-patrol-name]').val()),'patrol-unpoint':()=>clearPatrol('point'),'patrol-unassign':()=>clearPatrol('npc'),
           'select-auto':()=>setProfile('auto'),'step-observe':stepObservation,'step-ares':()=>stepAres(Number(html.find('[data-budget]').val()),html.find('[data-auto-move]').prop('checked')),'capture-observe':()=>observe(),'reset-memory':resetMemory,'camera-sweep':()=>configureCamera(Number(html.find('[data-camera-span]').val()),Number(html.find('[data-camera-step]').val())),'camera-static':()=>configureCamera(180,45,false),
           reveal, initiative, plan:()=>plan(Number(html.find('[data-budget]').val()),html.find('[data-auto-move]').prop('checked')), apply, undo };
         const action = actions[ev.currentTarget.dataset.action];
@@ -619,13 +685,14 @@ function open() {
         if (t) { t.control(); canvas.animatePan({x:t.center.x,y:t.center.y}); }
       });
       setTimeout(()=>{panel?.element?.addClass('cpr-horde-dialog');refresh();queueObservation();},0);
-    }, close:() => { panel = null; }
+    }, close:() => { panel = null; cancelPatrolPlacement(); }
   }, { width:panelView()==='debug'?700:530, height:'auto', resizable:true });
   panel.render(true);
 }
 
 // 5. Hooki Foundry. Publiczne API służy wyłącznie MG (brak przycisków dla graczy).
 Hooks.once('init', () => {
+  game.settings.register(ID,'doorPolicy',{name:'Zasada ruchu przez drzwi',scope:'world',config:false,type:String,default:'pass',choices:{pass:'Przejście bez otwierania',open:'Otwieranie podczas poszukiwań'}});
   game.settings.register(ID,'panelView',{name:'Widok panelu MG',scope:'client',config:false,type:String,default:'session',choices:{session:'Sesja',debug:'Debug'}});
   game.settings.register(ID,'alarmResponse',{name:'Reakcja Aresa na alarm',scope:'world',config:false,type:String,default:'hold',choices:{hold:'Czekaj na MG',rush:'Wręcz',cover:'Wręcz + osłony',retreat:'Wycofanie',charge:'Szarża'}});
   game.settings.register(ID,'patrolStrategy',{name:'Strategia patroli',scope:'world',config:false,type:String,default:'ordered',choices:{ordered:'Po kolei',adaptive:'Priorytety'}});
@@ -641,14 +708,14 @@ Hooks.once('init', () => {
   });
 });
 Hooks.once('ready', () => {
-  if (game.user.isGM) game.modules.get(ID).api = { open, mark, plan, apply, undo, initiative, autoTargets, visionState, markZone, setThreat, observe, stepObservation, stepAres, configureCamera, resetMemory, markPatrolPoints, setPatrolWeight, setProfile, setPanelView, assignPatrol, clearPatrol };
+  if (game.user.isGM) game.modules.get(ID).api = { open, mark, plan, apply, undo, initiative, autoTargets, visionState, markZone, setThreat, observe, stepObservation, stepAres, configureCamera, resetMemory, markPatrolPoints, createPatrolPointAt, setPatrolWeight, setProfile, setPanelView, assignPatrol, clearPatrol };
 });
 Hooks.on('getSceneControlButtons', controls => {
   if (!game.user.isGM) return;
   const token = controls.find(c => c.name === 'token');
   if (token) token.tools.push({name:'cpr-horde-panel',title:'Horde Controller',icon:'fas fa-users',button:true,onClick:open});
 });
-Hooks.on('canvasReady', () => { draft=null; last=null; lastPlan=null; priorityId=null; targetMode='auto'; visionCache=null; refresh();queueObservation(); });
+Hooks.on('canvasReady', () => { cancelPatrolPlacement();draft=null; last=null; lastPlan=null; priorityId=null; targetMode='auto'; visionCache=null; refresh();queueObservation(); });
 Hooks.on('updateToken', () => { if (!busy) { draft=null; refresh();queueObservation(); } });
 Hooks.on('createToken', () => { draft=null; refresh();queueObservation(); });
 Hooks.on('deleteToken', () => { draft=null; refresh();queueObservation(); });

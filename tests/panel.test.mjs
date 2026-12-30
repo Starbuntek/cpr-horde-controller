@@ -54,3 +54,10 @@ test('session has main actions and one view switch; debug exposes all configurat
   for(const action of ['step-ares','apply','undo','plan'])assert.match(session,new RegExp('data-action="'+action+'"'));
   assert.ok(session.includes('data-memory-summary'));
 });
+
+test('debug contains door rule and automatic patrol point tool',()=>{
+ const debug=panelMarkup({debug:true});
+ assert.match(debug,/data-door-policy/);
+ assert.match(debug,/data-action="patrol-create"/);
+ assert.match(debug,/data-placement-status/);
+});
