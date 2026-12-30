@@ -129,10 +129,10 @@ export function planHorde({members,targets,obstacles,covers,step,budget,mode,bou
   for(const token of sorted){
     const tokenBudget = multiplier*(Number.isInteger(token.budget) ? Math.min(24, Math.max(0, token.budget)) : budget);
     const horizon=retreat&&zones.length&&tokenBudget>0?Math.min(64,tokenBudget*2):tokenBudget;
-    const explore=limit=>shortestPaths(token,step,limit,(from,to)=>{
+    const explore=(limit,includeTokens=true)=>shortestPaths(token,step,limit,(from,to)=>{
       const next={...token,...to};
       if(next.x<bounds.x||next.y<bounds.y||next.x+next.w>bounds.x+bounds.w||next.y+next.h>bounds.y+bounds.h)return false;
-      if([...occupied.values()].some(o=>o.id!==token.id&&overlaps(next,o)))return false;
+      if(includeTokens&&[...occupied.values()].some(o=>o.id!==token.id&&overlaps(next,o)))return false;
       return canStep(token,from,to);
     });
     const candidates=explore(horizon);
@@ -150,19 +150,41 @@ export function planHorde({members,targets,obstacles,covers,step,budget,mode,bou
     // do faktycznie sąsiedniego pola w kolejnych turach. Nie wydłużaj MOVE.
     const detours=choices.filter(p=>!p.adjacent&&(!p.choice.path.length||!canReach(token,{...token,...p.choice},p.target)));
     if(tokenBudget>0&&detours.length){
-      const lookahead=explore(Math.max(tokenBudget,Math.min(64,Math.max(24,tokenBudget*5))));
+      const limit=64;
+      const lookahead=explore(limit);
+      let staticPaths=null;
+      const reachable=new Map(lookahead.map(q=>[key(q),q]));
       choices=choices.map(p=>{
         if(!detours.includes(p))return p;
-        // Najpierw wymagaj rzeczywiście dostępnego pola kontaktu; nie pozwól
-        // zwykłej punktacji formacji odrzucić poprawnej drogi wokół okna.
-        const adjacent=bestForTarget(token,lookahead,p.target,covers,step,mode,canReach,previous,q=>q.adjacent);
-        if(adjacent)return {...adjacent,detour:true};
-        // Gdy sąsiednie pola są zajęte, szukaj wolnego pola w pobliżu po
-        // dostępnej stronie przeszkody. Nie oznaczaj takiego pola jako ataku.
+        // Dłuższą drogę oceniaj po liczbie faktycznych pól, zamiast
+        // po odległości w linii prostej przez ściany.
+        const contact=(paths)=>{
+          let result=null;
+          for(const q of paths){
+            if(result&&q.path.length>result.choice.path.length)break;
+            const candidate=bestForTarget(token,[q],p.target,covers,step,mode,canReach,previous,
+              v=>v.adjacent&&!overlaps(v.rect,p.target));
+            if(candidate&&(!result||candidate.score<result.score))result=candidate;
+          }
+          return result;
+        };
+        const direct=contact(lookahead);
         const alreadyNear=separation(token,p.target)<=step*1.1&&canReach(token,token,p.target);
+        // Geometria ścian wyznacza dalszą trasę nawet wtedy, gdy chwilowo
+        // zajęto pola kontaktu. Nigdy nie wykonuj ruchu przez inne tokeny.
+        staticPaths??=explore(limit,false);
+        const route=contact(staticPaths);
+        const prefix=route?[...route.choice.path].reverse().map(q=>reachable.get(key(q))).find(q=>q?.path.length):null;
+        const viaQueue=prefix&&!alreadyNear?{...bestForTarget(token,[prefix],p.target,covers,step,mode,canReach,previous),
+          score:route.choice.path.length+2,detour:true,queued:true}:null;
+        if(direct&&(!viaQueue||direct.choice.path.length<=route.choice.path.length+2))
+          return {...direct,score:direct.choice.path.length-6,detour:true};
+        if(viaQueue)return viaQueue;
+        if(direct)return {...direct,score:direct.choice.path.length-6,detour:true};
+        // Brak sąsiedniego pola: osiągalne wolne pole w pobliżu.
         const near=alreadyNear?null:bestForTarget(token,lookahead,p.target,covers,step,mode,canReach,previous,
           q=>q.choice.path.length>0&&q.dist<=step*1.1&&canReach(token,q.rect,p.target));
-        return near?{...near,detour:true}:p;
+        return near?{...near,score:near.choice.path.length+3,detour:true}:p;
       });
     }
     // Unikaj przydziału do celu, do którego NPC w ogóle nie może się zbliżyć.
@@ -181,7 +203,7 @@ export function planHorde({members,targets,obstacles,covers,step,budget,mode,bou
     occupied.set(token.id,end);
     previous.push({rect:end,targetId:best.target.id});
     assigned.set(best.target.id,assigned.get(best.target.id)+1);
-    plans.push({id:token.id,name:token.name,start:{x:token.x,y:token.y},end:{x:end.x,y:end.y},path,targetId:best.target.id,targetName:best.target.name,budget:tokenBudget,mode,adjacent:actual.adjacent,coverName:actual.cover?.name??null,blocked:!path.length&&!actual.adjacent&&tokenBudget>0?(candidates.length===1?'Brak wolnego pola':'Brak dojścia') : null});
+    plans.push({id:token.id,name:token.name,start:{x:token.x,y:token.y},end:{x:end.x,y:end.y},path,targetId:best.target.id,targetName:best.target.name,budget:tokenBudget,mode,adjacent:actual.adjacent,coverName:actual.cover?.name??null,queued:best.queued??false,blocked:!path.length&&!actual.adjacent&&tokenBudget>0?(candidates.length===1?'Brak wolnego pola':'Brak dojścia') : null});
   }
   return plans;
 }

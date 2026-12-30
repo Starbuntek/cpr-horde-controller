@@ -169,3 +169,7 @@ Pełna ściana blokująca ruch (w tym okno, które przepuszcza wzrok) nie jest d
 ### Diagnostyka zablokowanego ruchu (0.3.11)
 
 Gdy zwykły plan ruchu wręcz zatrzymuje się przy przeszkodzie, wyszukiwanie do 64 pól najpierw sprawdza wyłącznie miejsca prawdziwego kontaktu. Jeśli wszystkie takie pola są zajęte, może zaproponować osiągalne wolne pole w odległości do jednego pola od celu, bez oznaczania kontaktu lub wykonywania ataku. Rzeczywisty ruch nadal mieści się w MOVE. Przy zerowym ruchu panel rozróżnia „Brak wolnego pola” (żadnego dostępnego sąsiedniego pola) i „Brak dojścia” (lokalny ruch jest możliwy, ale brak sensownej dostępnej drogi). Nie zmienia zasad zamkniętych drzwi, okien ani kolizji tokenów.
+
+### Dalsza droga i zajęte pola (0.3.12)
+
+Przy zablokowanym lokalnym planie moduł sprawdza do 64 pól niezależnie od MOVE bieżącej tury. Na wąskiej planszy RPG inne tokeny mogą chwilowo blokować dostęp do pola kontaktu. Moduł może obliczyć dalszą trasę względem ścian i drzwi, ale wykonuje wyłącznie jej aktualnie osiągalny fragment, bez przechodzenia przez zajęte pola. W tabeli taki ruch nazywa się „Obejście / zajęte pola”. Dostępne pola kontaktu są oceniane według długości ścieżki, nie tylko odległości przez ściany. Rzeczywisty ruch nie przekracza MOVE.

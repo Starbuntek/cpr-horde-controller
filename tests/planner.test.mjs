@@ -134,3 +134,34 @@ test('movement report distinguishes a blocked starting square from an unreachabl
   canStep:(_t,_a,b)=>b.x<200,canReach:()=>false})[0];
  assert.equal(wall.blocked,'Brak dojścia');
 });
+
+test('MOVE 5 can find a game-map doorway more than 25 squares away, without exceeding current MOVE',async()=>{
+ const {crossesSegment}=await import('../scripts/doors.mjs');
+ const npc=r('a',100,100),target=r('p',200,100),step=100;
+ const wall=[200,0,200,2700];
+ const canStep=(_token,from,to)=>!crossesSegment({x:from.x+50,y:from.y+50},{x:to.x+50,y:to.y+50},wall);
+ const result=planHorde({members:[npc],targets:[target],obstacles:[npc,target],covers:[],step,budget:5,mode:'rush',
+  bounds:{x:0,y:0,w:400,h:3000},canStep,canReach:canStep})[0];
+ assert.equal(result.path.length,5);
+ assert.equal(result.end.y,600);
+ assert.equal(result.adjacent,false);
+});
+test('a temporarily occupied path allows movement toward a game doorway but never through an occupied square',async()=>{
+ const {crossesSegment}=await import('../scripts/doors.mjs');
+ const npc=r('a',100,100),target=r('p',200,100),step=100;
+ const wall=[200,0,200,600];
+ const canStep=(_token,from,to)=>!crossesSegment({x:from.x+50,y:from.y+50},{x:to.x+50,y:to.y+50},wall);
+ const blockers=[r('occupied-1',200,300),r('occupied-2',300,300)];
+ const params={members:[npc],targets:[target],obstacles:[npc,target,...blockers],covers:[],step,budget:5,mode:'rush',
+  bounds:{x:0,y:0,w:400,h:800},canStep,canReach:canStep};
+ const first=planHorde(params)[0];
+ assert.equal(first.path.length,5);
+ assert.ok(first.queued);
+ assert.equal(first.adjacent,false);
+ assert.equal(first.end.y,600);
+ const moved={...npc,...first.end};
+ const second=planHorde({...params,members:[moved],obstacles:[moved,target,...blockers]})[0];
+ assert.ok(second.path.length>0&&second.path.length<=5);
+ for(const q of second.path)assert.ok(blockers.every(b=>!overlaps({...npc,...q},b)));
+ assert.equal(second.adjacent,false);
+});
