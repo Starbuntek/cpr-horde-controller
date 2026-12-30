@@ -157,3 +157,37 @@ test('patrol immediately stops after newly seeing a player during movement',asyn
  await api.undo();assert.equal(a.document.x,100);assert.equal(a.document.getFlag('cpr-horde-controller','patrolCursor'),undefined);
  CONFIG.Canvas.polygonBackends.sight.create=()=>({contains:()=>true});a.document.rotation=90;assert.throws(()=>api.plan(2,true),/Wykryto cel/);
 });
+test('Ares cycle previews patrol, stops at visible contact, searches remembered point then returns to patrol',async()=>{
+ const stealth=tokens.find(t=>t.id==='stealth');
+ a.document.x=100;a.document.y=100;a.document.sight.range=null;
+ b.document.x=100;b.document.y=900;
+ stealth.document.x=600;stealth.document.y=100;stealth.document.hidden=true;
+ game.users=[{isGM:false,character:{id:'stealth'}}];
+ await game.settings.set('cpr-horde-controller','memoryEnabled',true);
+ await game.settings.set('cpr-horde-controller','sharedVision',true);
+ await api.resetMemory();
+ const before=a.document.x;
+ const patrol=await api.stepAres(2,true);
+ assert.equal(game.settings.get('cpr-horde-controller','mode'),'auto');
+ assert.equal(scene.getFlag('cpr-horde-controller','memory').tick,1);
+ assert.ok(patrol.length&&patrol.every(q=>q.mode==='patrol'));
+ assert.equal(a.document.x,before);
+ stealth.document.hidden=false;await api.observe();
+ await assert.rejects(api.apply(),/zmianie/);
+ assert.equal(a.document.x,before);
+ assert.deepEqual(api.plan(2,true),[]); // suspicion: no movement before GM decision
+ assert.equal(scene.getFlag('cpr-horde-controller','memory').alerted,false);
+ assert.deepEqual(await api.stepAres(2,true),[]); // sustained visible contact: alarm
+ assert.equal(scene.getFlag('cpr-horde-controller','memory').alerted,true);
+ await assert.rejects(api.apply(),/Najpierw oblicz/);
+ stealth.document.hidden=true;stealth.document.x=1000;
+ const search=await api.stepAres(2,true);
+ assert.ok(search.length&&search.every(q=>q.mode==='search'&&q.targetId==='memory:stealth'));
+ assert.equal(scene.getFlag('cpr-horde-controller','memory').records.find(r=>r.id==='stealth').x,600);
+ assert.equal(a.document.x,before);
+ await api.stepAres(2,true);
+ const resumed=await api.stepAres(2,true);
+ assert.ok(resumed.length&&resumed.every(q=>q.mode==='patrol'));
+ await game.settings.set('cpr-horde-controller','memoryEnabled',false);
+ await assert.rejects(api.stepAres(2,true),/włącz/);
+});

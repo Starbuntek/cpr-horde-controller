@@ -23,3 +23,14 @@ test('search heads to exact recorded position and never suggests an attack',()=>
  const result=planSearch({members:[npc],goals:[pc],obstacles:[npc],step:100,budget:2,bounds:{x:0,y:0,w:1000,h:1000},canStep:()=>true})[0];
  assert.deepEqual(result.end,{x:200,y:300});assert.equal(result.arrived,true);assert.equal(result.adjacent,false);assert.equal(result.targetId,'memory:p');
 });
+
+test('Ares does not treat broken or disabled vision as calm',async()=>{
+ const {aresBehavior}=await import('../scripts/memory.mjs');
+ const input={view:{status:'calm'},memory:true,shared:true,eyes:1,assigned:1};
+ assert.equal(aresBehavior(input).mode,'patrol');
+ for(const change of [{eyes:0},{errors:1},{shared:false},{memory:false},{assigned:0}])
+   assert.equal(aresBehavior({...input,...change}).mode,null);
+ assert.equal(aresBehavior({...input,view:{status:'search'}}).mode,'search');
+ assert.equal(aresBehavior({...input,view:{status:'suspicion'}}).mode,null);
+ assert.equal(aresBehavior({...input,view:{status:'alarm'}}).mode,null);
+});

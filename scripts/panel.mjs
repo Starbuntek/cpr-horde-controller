@@ -5,7 +5,7 @@ const button=(action,label,icon,cls='')=>`<button type="button" class="${cls}" d
 const help=(s)=>`<p class="hc-help">${s}</p>`;
 export function panelMarkup({hasMembers=false}={}) {
   return `<section class="cpr-horde">
-    <header class="hc-header"><div><span class="hc-eyebrow">NARZĘDZIA MISTRZA GRY</span><h2>Sterowanie grupą NPC</h2><p>Planowanie ruchu na aktualnej scenie</p></div><span class="hc-version">v0.3.1 · CPR</span></header>
+    <header class="hc-header"><div><span class="hc-eyebrow">NARZĘDZIA MISTRZA GRY</span><h2>Sterowanie grupą NPC</h2><p>Planowanie ruchu na aktualnej scenie</p></div><span class="hc-version">v0.3.2 · CPR</span></header>
     <div class="hc-metrics" data-summary aria-live="polite"></div>
     <div class="hc-state" data-state aria-live="polite"></div>
     <details class="hc-section" ${hasMembers?'':'open'}>
@@ -30,7 +30,7 @@ export function panelMarkup({hasMembers=false}={}) {
       <summary><span class="hc-step">2</span> Ustawienia ruchu <span class="hc-meta">Zachowanie NPC</span></summary>
       <div class="hc-section-body">
         <div class="hc-fields">
-          <label>Profil<select data-mode><option value="rush">Wręcz — koordynacja</option><option value="cover">Wręcz + osłony</option><option value="retreat">Wycofanie — bieg (2× MOVE)</option><option value="charge">Szarża — 2× MOVE + atak</option><option value="search">Poszukiwanie ostatniej pozycji</option><option value="patrol">Patrol po trasie</option></select></label>
+          <label>Profil<select data-mode><option value="rush">Wręcz — koordynacja</option><option value="cover">Wręcz + osłony</option><option value="retreat">Wycofanie — bieg (2× MOVE)</option><option value="charge">Szarża — 2× MOVE + atak</option><option value="search">Poszukiwanie ostatniej pozycji</option><option value="patrol">Patrol po trasie</option><option value="auto">Ares — automatyczna reakcja</option></select></label>
           <label>Rozdział celów<select data-distribution><option value="balanced">Koordynowany / rozstawienie</option><option value="nearest">Najbliższy</option></select></label>
           <label>Źródło celów<select data-target-mode><option value="auto">Gracze + oznaczone NPC</option><option value="manual">Tylko ręcznie wskazane (T)</option></select></label>
           <label>Priorytet zagrożenia<select data-priority><option value="">Brak priorytetu</option></select></label>
@@ -62,6 +62,9 @@ export function panelMarkup({hasMembers=false}={}) {
       <div class="hc-section-body">
         <div class="hc-options"><label class="hc-check"><input type="checkbox" data-memory-enabled> Zbieraj obserwacje</label><label class="hc-budget">Pamięć (kroki) <input data-memory-ttl type="number" min="1" max="20" value="3"></label></div>
         <div data-memory></div>
+        <div class="hc-command-buttons">${button('step-ares','Krok Aresa','brain','hc-primary')}</div>
+        <p data-ares-status class="hc-help" aria-live="polite"></p>
+        ${help('Krok Aresa przesuwa obserwację i przygotowuje ruch patrolu albo poszukiwania. Przy kontakcie czeka na decyzję MG. Wykonaj ruch osobnym przyciskiem; bez automatycznych ataków.')}
         <div class="hc-command-buttons">${button('capture-observe','Sprawdź widoczność','eye')}${button('step-observe','Krok obserwacji','step-forward','hc-primary')}${button('reset-memory','Wyczyść pamięć','eraser')}</div>
         <details><summary>Obrotowe kamery</summary><div class="hc-fields"><label>Łuk obrotu (°)<input data-camera-span type="number" min="1" max="360" value="180"></label><label>Krok obrotu (°)<input data-camera-step type="number" min="1" max="180" value="45"></label></div><div class="hc-command-buttons">${button('camera-sweep','Włącz obrót zaznaczonych','sync-alt')}${button('camera-static','Zatrzymaj obrót','stop')}</div>${help('Zaznacz tokeny już oznaczone jako kamery. Obrót odbywa się przy kroku obserwacji; widzenie zależy od ich Vision.')}</details>
         ${help('Krok obserwacji przesuwa czas o 1, aktualizuje pamięć i obraca aktywne kamery. Nie wykonuje ruchów NPC ani ataków. Wybierz profil Poszukiwanie, aby sprawdzać zapamiętane miejsca.')}
@@ -86,8 +89,8 @@ export function tokenLabels(tokens) {
 export function metricsMarkup({members,visible,candidates,covers,sensors}) {
   return [[members,'NPC'],[`${visible}/${candidates}`,'Widoczne cele'],[covers,'Osłony'],[sensors,'Kamery']].map(([value,label])=>`<div class="hc-metric"><strong>${escape(value)}</strong><span>${label}</span></div>`).join('');
 }
-export function stateMarkup({members,candidates,visible,enabled,shared,draft,busy,retreat=false,safeZones=0,search=false,lost=0,patrol=false,routes=0}) {
-  const [type,message] = busy?['neutral','Przetwarzanie…']:!members?['warn','Zaznacz tokeny i dodaj je do hordy.']:draft?['good','Plan gotowy. Sprawdź go, następnie wykonaj ruch.']:patrol?(visible?['warn','Wykryto cel — patrol wstrzymany.']:lost?['warn','Trwa poszukiwanie — wybierz odpowiedni profil.']:routes?['good','Gotowe do planowania patrolu.']:['warn','Najpierw przygotuj trasę patrolu.']):search?(lost?['good','Gotowe do sprawdzenia ostatnich pozycji.']:['warn','Brak niezweryfikowanej ostatniej pozycji.']):retreat&&safeZones?['good','Gotowe do wycofania w oznaczone strefy.']:!candidates?['warn','Nie wykryto celów. Wskaż graczy lub oznacz NPC.']:shared&&!enabled?['warn','Brak aktywnych obserwatorów. Sprawdź Vision.']:!visible?['warn','Brak widocznych celów. Ruch ofensywny wstrzymany.']:['good','Gotowe do planowania.'];
+export function stateMarkup({members,candidates,visible,enabled,shared,draft,busy,retreat=false,safeZones=0,search=false,lost=0,patrol=false,routes=0,auto=false,autoMessage=""}) {
+  const [type,message] = busy?['neutral','Przetwarzanie…']:!members?['warn','Zaznacz tokeny i dodaj je do hordy.']:draft?['good','Plan gotowy. Sprawdź go, następnie wykonaj ruch.']:auto?['neutral',escape(autoMessage)]:patrol?(visible?['warn','Wykryto cel — patrol wstrzymany.']:lost?['warn','Trwa poszukiwanie — wybierz odpowiedni profil.']:routes?['good','Gotowe do planowania patrolu.']:['warn','Najpierw przygotuj trasę patrolu.']):search?(lost?['good','Gotowe do sprawdzenia ostatnich pozycji.']:['warn','Brak niezweryfikowanej ostatniej pozycji.']):retreat&&safeZones?['good','Gotowe do wycofania w oznaczone strefy.']:!candidates?['warn','Nie wykryto celów. Wskaż graczy lub oznacz NPC.']:shared&&!enabled?['warn','Brak aktywnych obserwatorów. Sprawdź Vision.']:!visible?['warn','Brak widocznych celów. Ruch ofensywny wstrzymany.']:['good','Gotowe do planowania.'];
   return `<span class="hc-dot ${type}"></span>${message}`;
 }
 export function visibilityMarkup(candidates,witnesses,labels,shared,getThreat=()=>10){

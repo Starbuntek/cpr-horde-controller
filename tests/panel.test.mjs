@@ -36,3 +36,9 @@ test('retreat shows shelter status and cannot present an attack button',()=>{
   const markup=planMarkup([p],false,new Map());assert.match(markup,/Poza linią wzroku/);assert.match(markup,/Zagrożenie/);assert.doesNotMatch(markup,/data-action-card/);
   const charge=planMarkup([{...p,mode:'charge',adjacent:true,hidden:false}],false,new Map());assert.match(charge,/Szarża: przy celu/);assert.match(charge,/data-action-card/);
 });
+test('Ares exposes a manual observation step and automatic reaction profile',()=>{
+ const markup=panelMarkup();
+ assert.match(markup,/data-action="step-ares"/);
+ assert.match(markup,/option value="auto"/);
+ assert.match(stateMarkup({members:3,auto:true,autoMessage:'<alarm>'}),/&lt;alarm&gt;/);
+});

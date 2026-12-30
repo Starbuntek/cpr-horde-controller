@@ -32,3 +32,14 @@ export function nextCamera(s){
   const direction=offset>=half?-1:offset<=-half?1:s.direction;
   return {sweep:{...s,offset,direction},rotation:((s.base+offset)%360+360)%360};
 }
+
+// Wspólny cykl sceny RPG. Alarm nie rozpoczyna walki bez decyzji MG.
+export function aresBehavior({view,shared,memory,eyes,errors=0,assigned=0}){
+  if(!shared||!memory)return {mode:null,message:'Włącz wspólny wzrok i zbieranie obserwacji.'};
+  if(errors||!eyes)return {mode:null,message:'Sprawdź Vision obserwatorów przed wykonaniem kroku.'};
+  if(view.status==='alarm')return {mode:null,message:'ALARM — kontakt potwierdzony. MG wybiera dalsze zachowanie.'};
+  if(view.status==='suspicion')return {mode:null,message:'PODEJRZENIE — wykryto kontakt. Poczekaj na następny krok obserwacji.'};
+  if(view.status==='search')return {mode:'search',message:'POSZUKIWANIE — sprawdź ostatni znany punkt.'};
+  if(assigned)return {mode:'patrol',message:'SPOKÓJ — kontynuuj przypisane trasy.'};
+  return {mode:null,message:'SPOKÓJ — brak przypisanych tras; NPC pozostają na miejscach.'};
+}
