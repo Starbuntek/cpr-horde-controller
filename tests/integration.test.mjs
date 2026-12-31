@@ -813,3 +813,18 @@ test('knowledge view is read-only, distinguishes unknown vision, and excludes hi
  await api.setPanelView('analysis');assert.equal(game.settings.get(ns,'panelView'),'analysis');
  game.user.isGM=false;try{assert.throws(()=>api.aresKnowledge(),/Tylko MG/);}finally{game.user.isGM=true;}
 });
+
+test('GM-confirmed pattern observations never change fictional movement, development or hostility',async()=>{
+ const ns='cpr-horde-controller';
+ const before=JSON.stringify(scene.getFlag(ns,'memory')),stats=JSON.stringify(game.settings.get(ns,'developmentStats'));
+ const relations=JSON.stringify(game.settings.get(ns,'relationJournal')),coords=tokens.map(t=>[t.id,t.document.x,t.document.y]);
+ await api.recordPattern('dialogue','character','Fictional A','S3-01','Narrative observation');
+ await api.recordPattern('aggression','group','','S3-02','GM-confirmed fictional event');
+ await assert.rejects(api.recordPattern('dialogue','character','Fictional A','S3-01'),/już zapisane/);
+ assert.equal(api.aresKnowledge().patterns.length,2);
+ assert.equal(JSON.stringify(scene.getFlag(ns,'memory')),before);
+ assert.equal(JSON.stringify(game.settings.get(ns,'developmentStats')),stats);
+ assert.equal(JSON.stringify(game.settings.get(ns,'relationJournal')),relations);
+ assert.deepEqual(tokens.map(t=>[t.id,t.document.x,t.document.y]),coords);
+ game.user.isGM=false;try{await assert.rejects(api.recordPattern('dialogue','group','','S3-03'),/Tylko MG/);}finally{game.user.isGM=true;}
+});

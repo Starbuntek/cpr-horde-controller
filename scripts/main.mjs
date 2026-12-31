@@ -8,10 +8,11 @@ import { decisionReport as buildDecisionReport } from './diagnostics.mjs';
 import { knowledgeSnapshot, contactInterruptionMessage } from './knowledge.mjs';
 import { appendOutcome, emptyOutcomes, planOutcomeContext, activeOutcomeTask, addTaskStep, undoTaskStep, finishOutcomeTask, pendingOutcomes, pendingOutcomeLimit, removePendingOutcome, resolvePendingOutcome } from './outcomes.mjs';
 import { appendRelation, assessRelations, emptyRelations } from './relations.mjs';
+import { appendPattern, emptyPatterns } from './patterns.mjs';
 import { limitBehavior, defaultDomains, normalizeDomains, domainCapabilities, appendExperience } from './development.mjs';
 import { emptyMemory, observeMemory, memoryView, forgetLastPositions, setHostility, checkMemory, updateRoomMemory, updateInspectionMemory, cameraSweep, nextCamera, aresBehavior, alertLevel, setNoise, mergedAlertLevel, localBroadcastLevel, networkBehavior } from './memory.mjs';
 import { collectRoutes, routeName, patrolWeight, regularRoutes, planPatrol, planAdaptivePatrol, advancePatrolHistory, autoAssignRoutes, planGuards, protectedPatrolIds } from './patrol.mjs';
-import { escape, panelMarkup, experienceMarkup, relationMarkup, outcomesMarkup, pendingOutcomeOptionsMarkup, activeTaskMarkup, knowledgeMarkup, domainProgressMarkup, patrolEditorMarkup, alertMeterMarkup, metricsMarkup, detectedMarkup, tokenLabels, stateMarkup, visibilityMarkup, membersMarkup, planMarkup, riskMarkup, memoryMarkup, patrolMarkup } from './panel.mjs';
+import { escape, panelMarkup, experienceMarkup, relationMarkup, outcomesMarkup, pendingOutcomeOptionsMarkup, activeTaskMarkup, patternJournalMarkup, knowledgeMarkup, domainProgressMarkup, patrolEditorMarkup, alertMeterMarkup, metricsMarkup, detectedMarkup, tokenLabels, stateMarkup, visibilityMarkup, membersMarkup, planMarkup, riskMarkup, memoryMarkup, patrolMarkup } from './panel.mjs';
 
 // Identyfikator modułu jest również przestrzenią nazw dla flag i ustawień Foundry.
 const ID = 'cpr-horde-controller';
@@ -203,7 +204,7 @@ function aresKnowledge(state=visionState(),view=memoryViewFor(state),behavior=be
     visible:valid?state.visible.map(t=>({id:t.id,name:t.name})):[],
     memory:view,expected:game.settings.get(ID,'expectedTargets'),
     profile,behavior,local,network,override,effective:valid&&enabled?mergedAlertLevel(view,override,network):0,
-    relation:relationAssessment(),outcomes:game.settings.get(ID,'outcomeJournal')
+    relation:relationAssessment(),outcomes:game.settings.get(ID,'outcomeJournal'),patterns:game.settings.get(ID,'patternJournal')
   });
 }
 function exportDecisionReport(){
@@ -507,6 +508,14 @@ function outcomeKey(kind,journal){
     return context.key;
   }
   return typeof kind==='string'&&/^pending:[0-9]+$/.test(kind)?Number(kind.slice(8)):null;
+}
+// Osobna pamięć fabularna, nie jest automatycznym źródłem oceny relacji.
+async function recordPattern(kind,scope,subject,incident,note=''){
+  gm();
+  const next=appendPattern(game.settings.get(ID,'patternJournal'),{kind,scope,subject,incident,note});
+  await game.settings.set(ID,'patternJournal',next);
+  refresh();
+  return next.entries.at(-1);
 }
 async function recordOutcome(kind,result,note=''){
   gm();
@@ -991,6 +1000,7 @@ function refresh() {
   root.find('[data-active-task]').html(activeTaskMarkup(outcomeState));
   if(panelView()==='development'){
     root.find('[data-development-journal]').html(experienceMarkup(game.settings.get(ID,'developmentJournal')));
+    root.find('[data-pattern-journal]').html(patternJournalMarkup(game.settings.get(ID,'patternJournal')));
     root.find('[data-outcome-history]').html(outcomesMarkup(game.settings.get(ID,'outcomeJournal')));
     const journal=game.settings.get(ID,'outcomeJournal'),pending=pendingOutcomes(journal);
     root.find('[data-outcome-context]').text('Do oceny: '+pending.length+' / '+pendingOutcomeLimit+'. Wybierz zakończone zadanie lub starszy plan. Bez automatycznych wyników.');
@@ -1152,6 +1162,12 @@ function open() {
           'retreat-tile':()=>markZone('exit'),'retreat-room':()=>markZone('room'),'risk-room':()=>markZone('area'),'clear-zone':()=>markZone(null),
           'task-finish':async()=>{await finishTask();info('Zadanie zamknięte. Oceń je w zakładce Rozwój, kiedy będziesz gotowy.');},
           'outcome-skip':async()=>{await skipOutcome(html.find('[data-outcome-kind]').val());info('Pominięto ocenę planu. Dziennik wyników pozostaje bez zmian.');},
+          'pattern-record':async()=>{
+            await recordPattern(html.find('[data-pattern-kind]').val(),html.find('[data-pattern-scope]').val(),
+              html.find('[data-pattern-subject]').val(),html.find('[data-pattern-incident]').val(),html.find('[data-pattern-note]').val());
+            html.find('[data-pattern-note]').val('');
+            info('Zapisano obserwację RPG. Nie zmieniono alarmu ani oceny relacji.');
+          },
           'outcome-save':async()=>{
             await recordOutcome(html.find('[data-outcome-kind]').val(),html.find('[data-outcome-result]').val(),html.find('[data-outcome-note]').val());
             html.find('[data-outcome-note]').val('');
@@ -1199,6 +1215,7 @@ function open() {
 // 5. Hooki Foundry. Publiczne API służy wyłącznie MG (brak przycisków dla graczy).
 Hooks.once('init', () => {
   game.settings.register(ID,'outcomeJournal',{name:'Wyniki decyzji Aresa',scope:'world',config:false,type:Object,default:emptyOutcomes(),onChange:()=>{if(canvas?.ready)refresh();}});
+  game.settings.register(ID,'patternJournal',{name:'Wzorce obserwacji Aresa',scope:'world',config:false,type:Object,default:emptyPatterns(),onChange:()=>{if(canvas?.ready)refresh();}});
   game.settings.register(ID,'relationJournal',{name:'Obserwacje relacji Aresa',scope:'world',config:false,type:Object,default:emptyRelations(),onChange:()=>{if(canvas?.ready)refresh();}});
   game.settings.register(ID,'developmentJournal',{name:'Dziennik doświadczeń Aresa',scope:'world',config:false,type:Object,default:{entries:[]},onChange:()=>{if(canvas?.ready)refresh();}});
   game.settings.register(ID,'developmentStats',{name:'Dziedziny rozwoju Aresa',scope:'world',config:false,type:Object,default:defaultDomains(),onChange:()=>{draft=null;lastPlan=null;visionCache=null;if(canvas?.ready)refresh();}});
@@ -1222,7 +1239,7 @@ Hooks.once('init', () => {
   });
 });
 Hooks.once('ready', () => {
-  if (game.user.isGM) game.modules.get(ID).api = { open, openPatrolEditor, autoAssignPatrols, includePatrol, reportAggression, reportNoise, clearNoise, setAlertOverride, setDevelopmentStat, addExperience, recordRelation, relationAssessment, resolveRelation, recordOutcome, skipOutcome, finishTask, decisionReport, aresKnowledge, setAlertGroup, resetAlertNetwork, broadcastAlertNetwork, mark, plan, apply, undo, initiative, autoTargets, visionState, markZone, setThreat, observe, stepObservation, stepAres, configureCamera, resetMemory, clearLastPositions, markPatrolPoints, createPatrolPointAt, setPatrolWeight, setProfile, setPanelView, assignPatrol, clearPatrol };
+  if (game.user.isGM) game.modules.get(ID).api = { open, openPatrolEditor, autoAssignPatrols, includePatrol, reportAggression, reportNoise, clearNoise, setAlertOverride, setDevelopmentStat, addExperience, recordRelation, recordPattern, relationAssessment, resolveRelation, recordOutcome, skipOutcome, finishTask, decisionReport, aresKnowledge, setAlertGroup, resetAlertNetwork, broadcastAlertNetwork, mark, plan, apply, undo, initiative, autoTargets, visionState, markZone, setThreat, observe, stepObservation, stepAres, configureCamera, resetMemory, clearLastPositions, markPatrolPoints, createPatrolPointAt, setPatrolWeight, setProfile, setPanelView, assignPatrol, clearPatrol };
 });
 Hooks.on('getSceneControlButtons', controls => {
   if (!game.user.isGM) return;

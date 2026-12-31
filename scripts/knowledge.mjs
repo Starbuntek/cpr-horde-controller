@@ -4,7 +4,8 @@
  * Nie podejmuje decyzji, tylko rozdziela źródła istniejących danych.
  */
 import {outcomeSummary,outcomeReview,taskReviewJournal} from './outcomes.mjs';
-export function knowledgeSnapshot({shared=false,observers=0,errors=0,memoryEnabled=false,visible=[],memory={},expected=0,profile='auto',behavior={},local=1,network=1,override=null,effective=0,relation={},outcomes={}}={}){
+import {patternReview} from './patterns.mjs';
+export function knowledgeSnapshot({shared=false,observers=0,errors=0,memoryEnabled=false,visible=[],memory={},expected=0,profile='auto',behavior={},local=1,network=1,override=null,effective=0,relation={},outcomes={},patterns={}}={}){
   const valid=Boolean(shared&&observers>0&&!errors);
   const seen=valid?visible:[];
   const knownIds=new Set(seen.map(t=>t.id));
@@ -27,7 +28,7 @@ export function knowledgeSnapshot({shared=false,observers=0,errors=0,memoryEnabl
       signal:Boolean(memoryEnabled&&shared&&memory.noise),signalRemaining:memoryEnabled&&shared&&memory.noise?Math.max(0,Number(memory.noise.until)-Number(memory.tick)):null
     },
     inference:{expected:expectedCount,known:knownIds.size,unconfirmed:valid&&expectedCount!==null?Math.max(0,expectedCount-knownIds.size):null},
-    experiences:outcomeReview(taskReview),legacyOutcomes:taskReview.legacy,
+    experiences:outcomeReview(taskReview),legacyOutcomes:taskReview.legacy,patterns:patternReview(patterns),
     judgment:{hostile:!!memory.hostile,score:Number(relation.score)||0,entries:Number(relation.entries)||0,recommendation:relation.recommendation??'unknown',dismissed:!!relation.dismissed,outcomes:counts},
     decision:{profile,mode:profile==='auto'?(behavior.mode??null):profile,reason:profile==='auto'?String(behavior.message??'Brak uzasadnienia.'):'Profil ręczny wybrany przez MG.',
       source:profile!=='auto'?'manual':!valid||!memoryEnabled?'unavailable':override!==null?'override':network>local?'network':'local',local,network,override,effective}
