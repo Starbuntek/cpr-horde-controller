@@ -78,3 +78,12 @@ test('map inventory shows generated map regions separately from actual recorded 
  const disabled=knowledgeSnapshot({shared:false,memoryEnabled:true,mapRegions,memory});
  assert.ok(disabled.regions.every(r=>r.status==='unavailable'));
 });
+
+test('historical GM region confirmations remain separate from current memory and other maps',()=>{
+ const mapRegions=[{id:'one',name:'Room 1',generated:true},{id:'two',name:'Room 2',generated:true}];
+ const entry={kind:'search',result:'success',source:{execution:'task'},regionCheck:{sceneId:'mapA',regionId:'one',name:'Old name'}};
+ const s=knowledgeSnapshot({mapRegions,sceneId:'mapA',outcomes:{entries:[entry,{...entry,regionCheck:{...entry.regionCheck,sceneId:'mapB'}}]}});
+ assert.deepEqual(s.regions,[{name:'Room 1',source:'generated',status:'unavailable',historicalChecks:1},{name:'Room 2',source:'generated',status:'unavailable'}]);
+ assert.match(knowledgeMarkup(s),/historyczne sprawdzenia MG: 1/);
+ assert.doesNotMatch(JSON.stringify(s.regions),/mapA|Old name/);
+});

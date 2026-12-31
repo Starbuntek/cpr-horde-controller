@@ -324,3 +324,6 @@ Proponowane pomieszczenia są domyślnie odznaczone, jeśli ich obrys nie styka 
 
 ### 0.3.45 – Spis regionów w Analizie
 Automatycznie pokazuje regiony wygenerowane edytorem i ręcznie oznaczone obszary/regiony MG z aktualnej sceny, bez odczytywania ukrytych tokenów. Status odnotowanego sprawdzenia pochodzi z bieżącej pamięci jawnych zdarzeń gry (inspected/visited), a nie z istnienia regionu. Przy braku wpisu sprawdzenie pozostaje niepotwierdzone. Nie zmienia regionów, alarmu, statystyk ani planera NPC. Edycja Regionów nadal w Region Controls.
+
+### 0.3.46 - Potwierdzone sprawdzenie regionu RPG
+W ocenie zamknietego zadania MG moze opcjonalnie wskazac faktycznie sprawdzony region aktualnej sceny (wynik powodzenie lub czesciowe powodzenie). Analiza pokazuje liczbe historycznych potwierdzen oddzielnie od biezacej pamieci. Samo wejscie do regionu, geometria lub ocena bez wskazanego regionu niczego nie potwierdza. Identyfikatory sceny/regionu zapobiegaja mieszaniu map; nie zapisuje pozycji postaci. Nie zmienia NPC, alarmu ani rozwoju.

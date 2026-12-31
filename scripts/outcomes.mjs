@@ -53,17 +53,21 @@ export function removePendingOutcome(journal,key){
   const pending=pendingOutcomes(journal);
   return pending.some(p=>p.key===key)?{...journal,pending:pending.filter(p=>p.key!==key)}:journal;
 }
-export function resolvePendingOutcome(journal,key,result,note,stats,now=new Date()){
+export function resolvePendingOutcome(journal,key,result,note,stats,now=new Date(),regionCheck=null){
   const context=pendingOutcomes(journal).find(p=>p.key===key);
   if(!context)throw new Error('Nie znaleziono decyzji do oceny. Odśwież listę.');
-  return removePendingOutcome(appendOutcome(journal,{kind:context.kind,result,note,context},stats,now),key);
+  return removePendingOutcome(appendOutcome(journal,{kind:context.kind,result,note,context,regionCheck},stats,now),key);
 }
 export function planOutcomeContext({mode,auto,output,stats},now=new Date()){
   if(!Object.hasOwn(outcomeKinds,mode))return null;
   if(!Array.isArray(output)||!output.length)return null;
   return {kind:mode,auto:Boolean(auto),participants:output.length,at:now.toISOString(),stats:normalizeDomains(stats)};
 }
-export function appendOutcome(journal,{kind,result,note,context=null},stats,now=new Date()){
+// MG sam potwierdza historyczne sprawdzenie regionu w zamknietym zadaniu RPG.
+export function appendOutcome(journal,{kind,result,note,context=null,regionCheck=null},stats,now=new Date()){
+  if(regionCheck&&(context?.execution!=='task'||!['success','partial'].includes(result)))throw new Error('Sprawdzenie regionu wymaga zamkniętego zadania z powodzeniem lub częściowym powodzeniem.');
+  if(regionCheck&&(!regionCheck.sceneId||!regionCheck.regionId))throw new Error('Brak identyfikatora sceny lub regionu.');
+  const checkedRegion=regionCheck?{sceneId:String(regionCheck.sceneId),regionId:String(regionCheck.regionId),name:String(regionCheck.name??'Region')}:null;
   if(!Object.hasOwn(outcomeKinds,kind))throw new Error('Wybierz rodzaj decyzji.');
   if(!Object.hasOwn(outcomeResults,result))throw new Error('Wybierz wynik decyzji.');
   const text=String(note??'').trim();
@@ -74,7 +78,7 @@ export function appendOutcome(journal,{kind,result,note,context=null},stats,now=
   if(entries.length>=1000)throw new Error('Dziennik ma 1000 wpisów. Zachowaj historię przed rozszerzeniem.');
   // Jawna allowlista pól eliminuje prywatne identyfikatory oraz pozycje.
   const source=context?{auto:Boolean(context.auto),participants:Math.max(0,Math.trunc(Number(context.participants)||0)),at:String(context.at??now.toISOString()),...(Object.hasOwn(executionLabels,context.execution)?{execution:context.execution}:{}),...taskCounts(context)}:null;
-  return {...journal,entries:[...entries,{kind,result,note:text,at:now.toISOString(),stats:normalizeDomains(context?.stats??stats),source}]};
+  return {...journal,entries:[...entries,{kind,result,note:text,at:now.toISOString(),stats:normalizeDomains(context?.stats??stats),source,...(checkedRegion?{regionCheck:checkedRegion}:{})}]};
 }
 export function outcomeSummary(journal){
   const summary={};

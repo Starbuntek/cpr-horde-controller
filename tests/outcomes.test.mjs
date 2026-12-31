@@ -130,3 +130,17 @@ test('full pending queue leaves active RPG task unclosed, no implicit grade',()=
  assert.equal(pendingOutcomes(journal).length,pendingOutcomeLimit);
  assert.deepEqual(outcomeSummary(journal),{});
 });
+
+test('explicit region confirmation is only attached to a graded whole RPG task',()=>{
+ const context=planOutcomeContext({mode:'search',output:[{}],stats:{}});
+ const queued=finishOutcomeTask(addTaskStep(emptyOutcomes(),context,'completed').journal);
+ const key=pendingOutcomes(queued)[0].key;
+ const region={sceneId:'map',regionId:'room',name:'<Room>',x:100};
+ assert.throws(()=>resolvePendingOutcome(queued,key,'unknown','',{},new Date(),region),/Sprawdzenie regionu/);
+ assert.throws(()=>appendOutcome(emptyOutcomes(),{kind:'search',result:'success',note:'manual',regionCheck:region},{}),/Sprawdzenie regionu/);
+ const rated=resolvePendingOutcome(queued,key,'partial','',{},new Date(),region);
+ assert.deepEqual(rated.entries[0].regionCheck,{sceneId:'map',regionId:'room',name:'<Room>'});
+ assert.equal(pendingOutcomes(rated).length,0);
+ assert.match(outcomesMarkup(rated),/&lt;Room&gt;/);
+ assert.equal(resolvePendingOutcome(queued,key,'success','',{}).entries[0].regionCheck,undefined);
+});

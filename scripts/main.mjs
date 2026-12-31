@@ -13,7 +13,7 @@ import { appendPattern, emptyPatterns, emptyInterpretations, reviewHypothesis, v
 import { limitBehavior, defaultDomains, normalizeDomains, domainCapabilities, appendExperience } from './development.mjs';
 import { emptyMemory, observeMemory, memoryView, forgetLastPositions, setHostility, checkMemory, updateRoomMemory, updateInspectionMemory, cameraSweep, nextCamera, aresBehavior, alertLevel, setNoise, mergedAlertLevel, localBroadcastLevel, networkBehavior } from './memory.mjs';
 import { collectRoutes, routeName, patrolWeight, regularRoutes, planPatrol, planAdaptivePatrol, advancePatrolHistory, autoAssignRoutes, planGuards, protectedPatrolIds } from './patrol.mjs';
-import { escape, panelMarkup, experienceMarkup, relationMarkup, outcomesMarkup, pendingOutcomeOptionsMarkup, activeTaskMarkup, patternJournalMarkup, proposalMarkup, knowledgeMarkup, domainProgressMarkup, patrolEditorMarkup, alertMeterMarkup, metricsMarkup, detectedMarkup, tokenLabels, stateMarkup, visibilityMarkup, membersMarkup, planMarkup, riskMarkup, memoryMarkup, patrolMarkup } from './panel.mjs';
+import { escape, panelMarkup, experienceMarkup, relationMarkup, outcomesMarkup, pendingOutcomeOptionsMarkup, regionReviewOptions, activeTaskMarkup, patternJournalMarkup, proposalMarkup, knowledgeMarkup, domainProgressMarkup, patrolEditorMarkup, alertMeterMarkup, metricsMarkup, detectedMarkup, tokenLabels, stateMarkup, visibilityMarkup, membersMarkup, planMarkup, riskMarkup, memoryMarkup, patrolMarkup } from './panel.mjs';
 
 // Identyfikator modułu jest również przestrzenią nazw dla flag i ustawień Foundry.
 const ID = 'cpr-horde-controller';
@@ -196,6 +196,10 @@ function decisionReport(){
   });
 }
 // Widok MG bez kroków obserwacji, zapisu pamięci i wglądu w ukryte tokeny.
+function reviewRegions(){
+  return Array.from(canvas.scene?.regions?.contents??canvas.scene?.regions??[]).filter(r=>r.getFlag?.(ID,'generatedRegion')===true||['area','room'].includes(r.getFlag?.(ID,'retreatZone')))
+    .map(r=>({id:r.id,name:r.name,generated:r.getFlag(ID,'generatedRegion')===true}));
+}
 function aresKnowledge(state=visionState(),view=memoryViewFor(state),behavior=behaviorFor(state)){
   gm();
   const shared=visionEnabled(),enabled=memoryEnabled(),profile=cfg(),network=sharedLevel(),override=profile==='auto'?alertOverride():null;
@@ -206,8 +210,7 @@ function aresKnowledge(state=visionState(),view=memoryViewFor(state),behavior=be
     visible:valid?state.visible.map(t=>({id:t.id,name:t.name})):[],
     memory:view,expected:game.settings.get(ID,'expectedTargets'),
     // Rejestr wyłącznie geometrii zaakceptowanej przez MG, nie pozycji postaci.
-    mapRegions:Array.from(canvas.scene.regions?.contents??canvas.scene.regions??[]).filter(r=>r.getFlag?.(ID,'generatedRegion')===true||['area','room'].includes(r.getFlag?.(ID,'retreatZone')))
-      .map(r=>({id:r.id,name:r.name,generated:r.getFlag(ID,'generatedRegion')===true})),
+    mapRegions:reviewRegions(),sceneId:canvas.scene.id,
     profile,behavior,local,network,override,effective:valid&&enabled?mergedAlertLevel(view,override,network):0,
     relation:relationAssessment(),outcomes:game.settings.get(ID,'outcomeJournal'),patterns:game.settings.get(ID,'patternJournal'),interpretations:game.settings.get(ID,'patternInterpretations')
   });
@@ -561,11 +564,18 @@ async function recordPattern(kind,scope,subject,incident,note=''){
   const next=await writePatterns(old=>appendPattern(old,{kind,scope,subject,incident,note}));
   return next.entries.at(-1);
 }
-async function recordOutcome(kind,result,note=''){
+async function recordOutcome(kind,result,note='',regionKey=''){
   gm();
+  let regionCheck=null;
+  if(regionKey){
+    const sceneId=canvas.scene?.id;
+    const region=reviewRegions().find(r=>sceneId+':'+r.id===regionKey);
+    if(!region)throw new Error('Region nie jest na bieżącej scenie. Wybierz ponownie.');
+    regionCheck={sceneId,regionId:region.id,name:region.name};
+  }
   const next=await updateOutcomes(old=>{
     const key=outcomeKey(kind,old);
-    return key===null?appendOutcome(old,{kind,result,note},developmentStats()):resolvePendingOutcome(old,key,result,note,developmentStats());
+    return key===null?appendOutcome(old,{kind,result,note,regionCheck},developmentStats()):resolvePendingOutcome(old,key,result,note,developmentStats(),new Date(),regionCheck);
   });
   refresh();return next.entries.at(-1);
 }
@@ -1055,6 +1065,9 @@ function refresh() {
     if(options.data('renderedQueue')!==markup){options.html(markup);options.data('renderedQueue',markup);}
     if(selected&&kindField.find('option').toArray().some(o=>o.value===selected))kindField.val(selected);
     else kindField.val(pending.length?'pending:'+pending.at(-1).key:'other');
+    const regionField=root.find('[data-outcome-region]'),regionMarkup=regionReviewOptions(canvas.scene.id,reviewRegions()),oldRegion=regionField.val();
+    if(regionField.data('renderedRegions')!==regionMarkup){regionField.html(regionMarkup);regionField.data('renderedRegions',regionMarkup);if(oldRegion&&regionField.find('option').toArray().some(o=>o.value===oldRegion))regionField.val(oldRegion);}
+    if(kindField.val()!==selected)regionField.val('');
     for(const key of Object.keys(stats))root.find('[data-domain-progress="'+key+'"]').html(domainProgressMarkup(key,stats));
   }
   root.find('[data-development-status]').text('Rozwój · S '+stats.strategy+' | T '+stats.technology+' | A '+stats.adaptation+' | B '+stats.behaviorism);
@@ -1193,6 +1206,7 @@ function open() {
       html.on('change','[data-target-mode]', ev => { targetMode=ev.currentTarget.value;priorityId=null;draft=null;refresh(); });
       html.on('change','[data-distribution]', ev => { distribution=ev.currentTarget.value;draft=null;refresh(); });
       html.on('change','[data-priority]', ev => { priorityId=ev.currentTarget.value||null;draft=null;refresh(); });
+      html.on('change','[data-outcome-kind]',()=>html.find('[data-outcome-region]').val(''));
       html.on('change','[data-domain]',ev=>run(()=>setDevelopmentStat(ev.currentTarget.dataset.domain,Number(ev.currentTarget.value))));
       html.on('click','[data-action]', ev => {
         const name=ev.currentTarget.dataset.action;
@@ -1237,7 +1251,8 @@ function open() {
             info('Zapisano obserwację RPG. Nie zmieniono alarmu ani oceny relacji.');
           },
           'outcome-save':async()=>{
-            await recordOutcome(html.find('[data-outcome-kind]').val(),html.find('[data-outcome-result]').val(),html.find('[data-outcome-note]').val());
+            await recordOutcome(html.find('[data-outcome-kind]').val(),html.find('[data-outcome-result]').val(),html.find('[data-outcome-note]').val(),html.find('[data-outcome-region]').val()??'');
+            html.find('[data-outcome-region]').val('');
             html.find('[data-outcome-note]').val('');
             info('Zapisano wynik decyzji w pamięci długoterminowej.');
           },

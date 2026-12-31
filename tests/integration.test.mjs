@@ -897,3 +897,26 @@ test('generated RPG Region list appears automatically in read-only analysis and 
   assert.equal(doc.getFlag(ns,'retreatZone'),undefined);
  }finally{scene.regions=original;}
 });
+
+test('GM can record an explicitly checked RPG region with a closed task without changing the map',async()=>{
+ const ns='cpr-horde-controller';
+ const {emptyOutcomes,planOutcomeContext,addTaskStep,finishOutcomeTask,pendingOutcomes}=await import('../scripts/outcomes.mjs');
+ const original=scene.regions,old=game.settings.get(ns,'outcomeJournal');
+ const doc={id:'review-region',name:'Review Room',getFlag:(_ns,k)=>k==='generatedRegion'?true:undefined};
+ scene.regions={contents:[doc]};
+ const queue=finishOutcomeTask(addTaskStep(emptyOutcomes(),planOutcomeContext({mode:'search',output:[{}],stats:{}}),'completed').journal);
+ await game.settings.set(ns,'outcomeJournal',queue);
+ const kind='pending:'+pendingOutcomes(queue)[0].key;
+ const before=JSON.stringify(scene.getFlag(ns,'memory')),coords=tokens.map(t=>[t.id,t.document.x,t.document.y]);
+ try{
+  await assert.rejects(api.recordOutcome(kind,'success','','wrong-scene:review-region'),/Region nie jest/);
+  game.user.isGM=false;try{await assert.rejects(api.recordOutcome(kind,'success','',scene.id+':review-region'),/Tylko MG/);}finally{game.user.isGM=true;}
+  await api.recordOutcome(kind,'success','',scene.id+':review-region');
+  const snapshot=api.aresKnowledge();
+  assert.equal(snapshot.regions[0].historicalChecks,1);
+  assert.notEqual(snapshot.regions[0].status,'checked');
+  assert.equal(JSON.stringify(scene.getFlag(ns,'memory')),before);
+  assert.deepEqual(tokens.map(t=>[t.id,t.document.x,t.document.y]),coords);
+  assert.equal(scene.regions.contents[0],doc);
+ }finally{scene.regions=original;await game.settings.set(ns,'outcomeJournal',old);}
+});
