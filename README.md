@@ -333,3 +333,8 @@ Po wykonanym kroku zapamietuje tylko nowe sprawdzenia wpisane przez istniejaca p
 
 ### 0.3.48 - Poprawka przycisku propozycji
 Przycisk wyboru jednej propozycji jest nieaktywny, gdy nie ma dokładnie jednej dostępnej propozycji lub panel przetwarza czynność. Przy wielu propozycjach wybór z listy jest nadal możliwy.
+
+### 0.3.49 – dziennik RPG
+- MG może wybrać kilka rzeczywiście sprawdzonych regionów bieżącej sceny przy ocenie jednego zamkniętego zadania (Ctrl + klik); przycisk zaznacza propozycje, nie zapisuje oceny.
+- Analiza wyników według scen używa identyfikatorów scen zapisanych przy wykonanych krokach. Nie przypisuje starych ocen wstecz ani nie zlicza zadań wieloscenowych wielokrotnie. Dotychczasowe pojedyncze potwierdzenia zachowują zgodność.
+- Bez zmian w logice ruchu, alarmu i rozwoju Aresa.

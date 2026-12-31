@@ -3,16 +3,16 @@
  * Nie używa puli ukrytych kandydatów, aktualnych pozycji ani kart postaci.
  * Nie podejmuje decyzji, tylko rozdziela źródła istniejących danych.
  */
-import {outcomeSummary,outcomeReview,taskReviewJournal} from './outcomes.mjs';
+import {outcomeSummary,outcomeReview,taskReviewJournal,confirmedRegionChecks,sceneOutcomeReview} from './outcomes.mjs';
 import {patternReview,patternHypotheses} from './patterns.mjs';
 // Wyłącznie spis geometrii gry i jawnych wpisów w bieżącej pamięci.
 // Odnotowane sprawdzenie nie oznacza, że region jest pusty ani bezpieczny.
 export function regionInventory(regions=[],records=[],memoryAvailable=false,sceneId=null,outcomes={}){
   const historical=new Map();
   if(sceneId)for(const e of outcomes.entries??[]){
-    const r=e?.regionCheck;
-    if(r?.sceneId===sceneId&&e.source?.execution==='task'&&['success','partial'].includes(e.result))
-      historical.set(r.regionId,(historical.get(r.regionId)??0)+1);
+    if(e?.source?.execution==='task'&&['success','partial'].includes(e.result))
+      for(const r of confirmedRegionChecks(e))if(r.sceneId===sceneId)
+        historical.set(r.regionId,(historical.get(r.regionId)??0)+1);
   }
   const confirmed=new Set(memoryAvailable?records.flatMap(r=>[...(r.inspected??[]),...(r.roomSearch?.visited??[])]):[]);
   return regions.map(r=>({name:String(r.name??'Region'),source:r.generated?'generated':'manual',
@@ -42,7 +42,7 @@ export function knowledgeSnapshot({shared=false,observers=0,errors=0,memoryEnabl
     },
     inference:{expected:expectedCount,known:knownIds.size,unconfirmed:valid&&expectedCount!==null?Math.max(0,expectedCount-knownIds.size):null},
     regions:regionInventory(mapRegions,history,memoryEnabled&&shared,sceneId,outcomes),
-    experiences:outcomeReview(taskReview),legacyOutcomes:taskReview.legacy,patterns:patternReview(patterns),hypotheses:patternHypotheses(patterns,interpretations),
+    experiences:outcomeReview(taskReview),sceneExperiences:sceneOutcomeReview(outcomes),legacyOutcomes:taskReview.legacy,patterns:patternReview(patterns),hypotheses:patternHypotheses(patterns,interpretations),
     judgment:{hostile:!!memory.hostile,score:Number(relation.score)||0,entries:Number(relation.entries)||0,recommendation:relation.recommendation??'unknown',dismissed:!!relation.dismissed,outcomes:counts},
     decision:{profile,mode:profile==='auto'?(behavior.mode??null):profile,reason:profile==='auto'?String(behavior.message??'Brak uzasadnienia.'):'Profil ręczny wybrany przez MG.',
       source:profile!=='auto'?'manual':!valid||!memoryEnabled?'unavailable':override!==null?'override':network>local?'network':'local',local,network,override,effective}

@@ -500,7 +500,7 @@ function updateOutcomes(change){
   return job;
 }
 async function retainOutcome(current,stats,execution,run,regionProposals=[]){
-  const context=planOutcomeContext({mode:current.mode,auto:current.auto,output:current.output,stats});
+  const context=planOutcomeContext({mode:current.mode,auto:current.auto,output:current.output,stats,scene:current.sceneId?{id:current.sceneId,name:canvas.scene?.id===current.sceneId?canvas.scene.name:game.scenes?.get?.(current.sceneId)?.name}:null});
   if(!context)return;
   if(regionProposals.length)context.regionProposals=regionProposals;
   try{
@@ -569,12 +569,13 @@ async function recordPattern(kind,scope,subject,incident,note=''){
 }
 async function recordOutcome(kind,result,note='',regionKey=''){
   gm();
-  let regionCheck=null;
-  if(regionKey){
-    const sceneId=canvas.scene?.id;
-    const region=reviewRegions().find(r=>sceneId+':'+r.id===regionKey);
+  const regionCheck=[];
+  const selected=Array.isArray(regionKey)?regionKey:regionKey?[regionKey]:[];
+  const sceneId=canvas.scene?.id,regions=reviewRegions();
+  for(const value of new Set(selected.filter(Boolean))){
+    const region=regions.find(r=>sceneId+':'+r.id===value);
     if(!region)throw new Error('Region nie jest na bieżącej scenie. Wybierz ponownie.');
-    regionCheck={sceneId,regionId:region.id,name:region.name};
+    regionCheck.push({sceneId,regionId:region.id,name:region.name});
   }
   const next=await updateOutcomes(old=>{
     const key=outcomeKey(kind,old);
@@ -1026,15 +1027,15 @@ function refreshRegionReview(root,journal,reset=false){
   const markup=regionReviewOptions(sceneId,regions,proposals);
   if(field.data('renderedRegions')!==markup){
     field.html(markup);field.data('renderedRegions',markup);
-    if(!reset&&old&&field.find('option').toArray().some(o=>o.value===old))field.val(old);
+    if(!reset)field.val((Array.isArray(old)?old:old?[old]:[]).filter(v=>field.find('option').toArray().some(o=>o.value===v)));
   }
-  if(reset)field.val('');
+  if(reset)field.val([]);
   const matching=proposals.filter(p=>p.sceneId===sceneId&&regions.some(r=>r.id===p.regionId));
   root.find('[data-region-suggestions]').text(matching.length?
-    'Propozycje Aresa ('+matching.length+'): '+matching.map(p=>regions.find(r=>r.id===p.regionId).name).join(', ')+'. Wybierz region, aby potwierdzić.':
+    'Propozycje Aresa ('+matching.length+'): '+matching.map(p=>regions.find(r=>r.id===p.regionId).name).join(', ')+'. Wybierz regiony, aby potwierdzić.':
     proposals.length?'Propozycje dotyczą innych scen lub niedostępnych regionów.':'Brak nowych zapisanych sprawdzeń dla tej oceny.');
-  root.find('[data-region-suggestions]').data('proposedRegion',matching.length===1?sceneId+':'+matching[0].regionId:'');
-  root.find('[data-action="region-proposal-use"]').prop('disabled',busy||matching.length!==1);
+  root.find('[data-region-suggestions]').data('proposedRegions',matching.map(r=>sceneId+':'+r.regionId));
+  root.find('[data-action="region-proposal-use"]').prop('disabled',busy||matching.length===0);
 }
 function refresh() {
   refreshPatrolEditor();
@@ -1233,8 +1234,10 @@ function open() {
         const name=ev.currentTarget.dataset.action;
         if(name==='region-proposal-use'){
           if(busy)return;
-          const key=html.find('[data-region-suggestions]').data('proposedRegion');
-          if(key&&html.find('[data-outcome-region] option').toArray().some(o=>o.value===key))html.find('[data-outcome-region]').val(key);
+          const field=html.find('[data-outcome-region]');
+          const keys=html.find('[data-region-suggestions]').data('proposedRegions')??[];
+          const valid=new Set(field.find('option').toArray().map(o=>o.value));
+          field.val([...new Set([...(field.val()??[]),...keys].filter(k=>k&&valid.has(k)))]);
           return;
         }
         if(['proposal-accept','proposal-reject'].includes(name)){
@@ -1279,7 +1282,7 @@ function open() {
           },
           'outcome-save':async()=>{
             await recordOutcome(html.find('[data-outcome-kind]').val(),html.find('[data-outcome-result]').val(),html.find('[data-outcome-note]').val(),html.find('[data-outcome-region]').val()??'');
-            html.find('[data-outcome-region]').val('');
+            html.find('[data-outcome-region]').val([]);
             html.find('[data-outcome-note]').val('');
             info('Zapisano wynik decyzji w pamięci długoterminowej.');
           },

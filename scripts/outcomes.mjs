@@ -39,12 +39,27 @@ export function mergeRegionProposals(...lists){
   }
   return [...unique.values()];
 }
+// Stable scene references from executed RPG task steps, never from hidden tokens.
+export function mergeTaskScenes(...lists){
+  const unique=new Map();
+  for(const list of lists)for(const s of Array.isArray(list)?list:[]){
+    if(typeof s?.id!=='string'||!s.id)continue;
+    unique.set(s.id,{id:s.id,name:String(s.name??'Scena')});
+  }
+  return [...unique.values()];
+}
+export function confirmedRegionChecks(entry){
+  return mergeRegionProposals(entry?.regionChecks,entry?.regionCheck?[entry.regionCheck]:[]);
+}
 export function addTaskStep(journal,context,execution){
   if(!context||!Object.hasOwn(outcomeKinds,context.kind)||!['completed','contact','interrupted'].includes(execution))return {journal,revision:null};
   const before=activeOutcomeTask(journal);
   const revision=Math.max(Number(journal?.taskRevision)||0,Number(before?.revision)||0)+1;
   const task=before?{...before,revision,steps:before.steps+1,interruptions:before.interruptions+(execution==='completed'?0:1),lastKind:context.kind,lastExecution:execution}:
     {revision,kind:context.kind,auto:Boolean(context.auto),participants:Math.max(0,Math.trunc(Number(context.participants)||0)),at:String(context.at),stats:normalizeDomains(context.stats),steps:1,interruptions:execution==='completed'?0:1,lastKind:context.kind,lastExecution:execution};
+  const scenes=mergeTaskScenes(before?.scenes,context.scenes);
+  if(scenes.length)task.scenes=scenes;
+  if((before&&(!before.scenes?.length||before.sceneIncomplete))||!context.scenes?.length)task.sceneIncomplete=true;
   const regionProposals=mergeRegionProposals(before?.regionProposals,execution==='completed'?context.regionProposals:[]);
   if(regionProposals.length)task.regionProposals=regionProposals;
   return {journal:{...journal,activeTask:task,taskRevision:revision},revision,before};
@@ -67,7 +82,7 @@ export function enqueueOutcome(journal,context,execution='completed'){
   const pending=pendingOutcomes(journal);
   if(pending.length>=pendingOutcomeLimit)return {journal,key:null,full:true};
   const next= Math.max(Number(journal?.nextPending)||0,...pending.map(p=>Number(p.key)||0))+1;
-  const item={key:next,kind:context.kind,auto:Boolean(context.auto),participants:Math.max(0,Math.trunc(Number(context.participants)||0)),at:String(context.at),stats:normalizeDomains(context.stats),execution,...taskCounts(context),...(execution==='task'&&context.regionProposals?.length?{regionProposals:mergeRegionProposals(context.regionProposals)}:{})};
+  const item={key:next,kind:context.kind,auto:Boolean(context.auto),participants:Math.max(0,Math.trunc(Number(context.participants)||0)),at:String(context.at),stats:normalizeDomains(context.stats),execution,...taskCounts(context),...(context.scenes?.length?{scenes:mergeTaskScenes(context.scenes)}:{}),...(context.sceneIncomplete?{sceneIncomplete:true}:{}),...(execution==='task'&&context.regionProposals?.length?{regionProposals:mergeRegionProposals(context.regionProposals)}:{})};
   return {journal:{...journal,pending:[...pending,item],nextPending:next},key:next};
 }
 export function removePendingOutcome(journal,key){
@@ -79,16 +94,19 @@ export function resolvePendingOutcome(journal,key,result,note,stats,now=new Date
   if(!context)throw new Error('Nie znaleziono decyzji do oceny. Odśwież listę.');
   return removePendingOutcome(appendOutcome(journal,{kind:context.kind,result,note,context,regionCheck},stats,now),key);
 }
-export function planOutcomeContext({mode,auto,output,stats},now=new Date()){
+export function planOutcomeContext({mode,auto,output,stats,scene=null},now=new Date()){
   if(!Object.hasOwn(outcomeKinds,mode))return null;
   if(!Array.isArray(output)||!output.length)return null;
-  return {kind:mode,auto:Boolean(auto),participants:output.length,at:now.toISOString(),stats:normalizeDomains(stats)};
+  return {kind:mode,auto:Boolean(auto),participants:output.length,at:now.toISOString(),stats:normalizeDomains(stats),...(scene?.id?{scenes:mergeTaskScenes([scene])}:{})};
 }
 // MG sam potwierdza historyczne sprawdzenie regionu w zamknietym zadaniu RPG.
 export function appendOutcome(journal,{kind,result,note,context=null,regionCheck=null},stats,now=new Date()){
-  if(regionCheck&&(context?.execution!=='task'||!['success','partial'].includes(result)))throw new Error('Sprawdzenie regionu wymaga zamkniętego zadania z powodzeniem lub częściowym powodzeniem.');
-  if(regionCheck&&(!regionCheck.sceneId||!regionCheck.regionId))throw new Error('Brak identyfikatora sceny lub regionu.');
-  const checkedRegion=regionCheck?{sceneId:String(regionCheck.sceneId),regionId:String(regionCheck.regionId),name:String(regionCheck.name??'Region')}:null;
+  const selected=Array.isArray(regionCheck)?regionCheck:regionCheck?[regionCheck]:[];
+  if(selected.length&&(context?.execution!=='task'||!['success','partial'].includes(result)))throw new Error('Sprawdzenie regionu wymaga zamkniętego zadania z powodzeniem lub częściowym powodzeniem.');
+  if(selected.some(r=>!r?.sceneId||!r?.regionId))throw new Error('Brak identyfikatora sceny lub regionu.');
+  const checkedRegions=mergeRegionProposals(selected);
+  if(checkedRegions.length&&context.scenes?.length&&!context.sceneIncomplete&&checkedRegions.some(r=>!context.scenes.some(s=>s.id===r.sceneId)))throw new Error('Region nie należy do scen zadania.');
+
   if(!Object.hasOwn(outcomeKinds,kind))throw new Error('Wybierz rodzaj decyzji.');
   if(!Object.hasOwn(outcomeResults,result))throw new Error('Wybierz wynik decyzji.');
   const text=String(note??'').trim();
@@ -98,8 +116,8 @@ export function appendOutcome(journal,{kind,result,note,context=null,regionCheck
   const entries=Array.isArray(journal?.entries)?journal.entries:[];
   if(entries.length>=1000)throw new Error('Dziennik ma 1000 wpisów. Zachowaj historię przed rozszerzeniem.');
   // Jawna allowlista pól eliminuje prywatne identyfikatory oraz pozycje.
-  const source=context?{auto:Boolean(context.auto),participants:Math.max(0,Math.trunc(Number(context.participants)||0)),at:String(context.at??now.toISOString()),...(Object.hasOwn(executionLabels,context.execution)?{execution:context.execution}:{}),...taskCounts(context)}:null;
-  return {...journal,entries:[...entries,{kind,result,note:text,at:now.toISOString(),stats:normalizeDomains(context?.stats??stats),source,...(checkedRegion?{regionCheck:checkedRegion}:{})}]};
+  const source=context?{auto:Boolean(context.auto),participants:Math.max(0,Math.trunc(Number(context.participants)||0)),at:String(context.at??now.toISOString()),...(Object.hasOwn(executionLabels,context.execution)?{execution:context.execution}:{}),...taskCounts(context),...(context.scenes?.length?{scenes:mergeTaskScenes(context.scenes)}:{}),...(context.sceneIncomplete?{sceneIncomplete:true}:{})}:null;
+  return {...journal,entries:[...entries,{kind,result,note:text,at:now.toISOString(),stats:normalizeDomains(context?.stats??stats),source,...(checkedRegions.length===1?{regionCheck:checkedRegions[0]}:checkedRegions.length?{regionChecks:checkedRegions}:{})}]};
 }
 export function outcomeSummary(journal){
   const summary={};
@@ -128,4 +146,20 @@ export function outcomeReview(journal){
     const majority=['success','partial','failure'].find(result=>counts[result]*2>resolved);
     return {kind,...counts,resolved,rate,observation:resolved===0?'unresolved':resolved<3?'insufficient':majority??'mixed'};
   });
+}
+
+/* One reviewed task is counted once. Multi-scene and legacy tasks are separate
+ * categories; region confirmations never fabricate scene provenance. */
+export function sceneOutcomeReview(journal){
+  const groups=new Map();
+  for(const entry of taskReviewJournal(journal).entries){
+    if(!Object.hasOwn(outcomeKinds,entry?.kind)||!Object.hasOwn(outcomeResults,entry?.result))continue;
+    const scenes=mergeTaskScenes(entry.source?.scenes);
+    const known=!entry.source?.sceneIncomplete&&scenes.length>0;
+    const key=known&&scenes.length===1?'scene:'+scenes[0].id:known?'multiple':'unknown';
+    const name=known&&scenes.length===1?scenes[0].name:known?'Wiele scen':'Bez pełnego przypisania sceny';
+    const group=groups.get(key)??{name,entries:[]};
+    group.name=name;group.entries.push(entry);groups.set(key,group);
+  }
+  return [...groups.values()].map(g=>({name:g.name,total:g.entries.length,review:outcomeReview(g)}));
 }

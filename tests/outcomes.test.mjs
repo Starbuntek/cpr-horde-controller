@@ -171,3 +171,44 @@ test('only newly recorded RPG region checks become persistent ungraded task sugg
  const rated=resolvePendingOutcome(closed,pending.key,'success','',{});
  assert.equal(rated.entries[0].regionCheck,undefined);assert.equal(rated.entries[0].regionProposals,undefined);
 });
+
+test('Several distinct RPG regions count as one reviewed task and old records remain readable',async()=>{
+ const {confirmedRegionChecks,sceneOutcomeReview}=await import('../scripts/outcomes.mjs');
+ const {regionInventory}=await import('../scripts/knowledge.mjs');
+ const first={sceneId:'a',regionId:'one',name:'<one>'},second={sceneId:'a',regionId:'two',name:'Two'};
+ const ctx=planOutcomeContext({mode:'patrol',output:[{}],scene:{id:'a',name:'<Scene A>'},stats:{}});
+ const firstStep=addTaskStep(emptyOutcomes(),ctx,'completed');
+ const closed=finishOutcomeTask(addTaskStep(firstStep.journal,ctx,'completed').journal);
+ const key=pendingOutcomes(closed)[0].key;
+ assert.throws(()=>resolvePendingOutcome(closed,key,'failure','',{},new Date(),[first]),/Sprawdzenie regionu/);
+ assert.throws(()=>resolvePendingOutcome(closed,key,'success','',{},new Date(),[{...second,sceneId:'b'}]),/Region nie należy/);
+ const rated=resolvePendingOutcome(closed,key,'success','',{},new Date(),[first,second,first]);
+ assert.deepEqual(confirmedRegionChecks(rated.entries[0]),[first,second]);
+ assert.equal(outcomeSummary(rated).patrol.total,1);
+ assert.equal(sceneOutcomeReview(rated)[0].total,1);
+ assert.deepEqual(regionInventory([{id:'one'},{id:'two'}],[],false,'a',rated).map(r=>r.historicalChecks),[1,1]);
+ assert.deepEqual(confirmedRegionChecks({regionCheck:first}),[first]);
+ assert.match(outcomesMarkup(rated),/&lt;one&gt;, Two/);
+ assert.match(panelMarkup(),/select multiple size="5" data-outcome-region/);
+});
+test('Scene review keeps multi-scene, unknown and legacy task outcomes separate without duplicating',async()=>{
+ const {sceneOutcomeReview}=await import('../scripts/outcomes.mjs');
+ const context=(scene)=>planOutcomeContext({mode:'patrol',output:[{}],scene,stats:{}});
+ const a=context({id:'a',name:'Same name'}),b=context({id:'b',name:'Same name'}),unknown=context(null);
+ const complete=(steps,j=emptyOutcomes())=>{
+  for(const s of steps)j=addTaskStep(j,s,'completed').journal;
+  j=finishOutcomeTask(j);
+  return resolvePendingOutcome(j,pendingOutcomes(j).at(-1).key,'success','',{});
+ };
+ let j=complete([a,a]);
+ j=complete([b],j);j=complete([a,b],j);j=complete([unknown,a],j);
+ j=appendOutcome(j,{kind:'dialogue',result:'partial',note:'manual'}, {});
+ const report=sceneOutcomeReview(j);
+ assert.equal(report.length,4);
+ assert.deepEqual(report.map(r=>r.total),[1,1,1,2]);
+ assert.equal(report.reduce((sum,r)=>sum+r.total,0),5);
+ assert.equal(report[0].review[0].resolved,1);
+ const first=addTaskStep(emptyOutcomes(),a,'completed');
+ const second=addTaskStep(first.journal,b,'completed');
+ assert.deepEqual(activeOutcomeTask(undoTaskStep(second.journal,second.revision,second.before)).scenes,a.scenes);
+});
