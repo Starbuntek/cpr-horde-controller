@@ -338,3 +338,7 @@ Przycisk wyboru jednej propozycji jest nieaktywny, gdy nie ma dokładnie jednej 
 - MG może wybrać kilka rzeczywiście sprawdzonych regionów bieżącej sceny przy ocenie jednego zamkniętego zadania (Ctrl + klik); przycisk zaznacza propozycje, nie zapisuje oceny.
 - Analiza wyników według scen używa identyfikatorów scen zapisanych przy wykonanych krokach. Nie przypisuje starych ocen wstecz ani nie zlicza zadań wieloscenowych wielokrotnie. Dotychczasowe pojedyncze potwierdzenia zachowują zgodność.
 - Bez zmian w logice ruchu, alarmu i rozwoju Aresa.
+
+### 0.3.50 – testowe oceny i opisowe wnioski
+- Na górze panelu można przełączyć niezależny dziennik testowy. Zadania, oceny i wnioski są oddzielone od dziennika kampanii. Zmiana trybu nie usuwa wpisów i nie przywraca mapy ani pamięci sceny.
+- Analiza sugeruje opis wyniku po minimum 3 rozstrzygniętych zadaniach tego samego rodzaju na tej samej scenie. MG może zatwierdzić lub odrzucić; zapisywane są konkretne oceny źródłowe, a nie hipotezy o przyczynie. Bez automatycznej zmiany zachowania.

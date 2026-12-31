@@ -934,3 +934,33 @@ test('GM can record an explicitly checked RPG region with a closed task without 
   assert.equal(scene.regions.contents[0],doc);
  }finally{scene.regions=original;await game.settings.set(ns,'outcomeJournal',old);}
 });
+
+test('test journal isolates task reviews and approved descriptive lessons from campaign journal',async()=>{
+ const ns='cpr-horde-controller';
+ const {emptyOutcomes,planOutcomeContext,addTaskStep}=await import('../scripts/outcomes.mjs');
+ const oldCampaign=game.settings.get(ns,'outcomeJournal'),oldTest=game.settings.get(ns,'testOutcomeJournal');
+ const before=JSON.stringify(oldCampaign);
+ try{
+  await game.settings.set(ns,'testOutcomeJournal',emptyOutcomes());
+  await api.setOutcomeTestMode(true);
+  for(const result of ['success','success','partial']){
+    const j=game.settings.get(ns,'testOutcomeJournal');
+    const ctx=planOutcomeContext({mode:'patrol',output:[{}],stats:{},scene:{id:scene.id,name:'Test only'}});
+    await game.settings.set(ns,'testOutcomeJournal',addTaskStep(j,ctx,'completed').journal);
+    const task=await api.finishTask();
+    await api.recordOutcome('pending:'+task.key,result);
+  }
+  let view=api.aresKnowledge();
+  assert.equal(view.outcomeTest,true);assert.equal(view.lessons.length,1);
+  assert.equal(view.lessons[0].report.success,2);
+  const p=view.lessons[0];
+  game.user.isGM=false;
+  try{await assert.rejects(api.resolveOutcomeLesson(p.id,'accepted'),/Tylko MG/);}finally{game.user.isGM=true;}
+  await api.resolveOutcomeLesson(p.id,'accepted');
+  assert.equal(JSON.stringify(game.settings.get(ns,'outcomeJournal')),before);
+  await api.setOutcomeTestMode(false);
+  assert.equal(api.aresKnowledge().outcomeTest,false);
+  await api.setOutcomeTestMode(true);
+  view=api.aresKnowledge();assert.equal(view.lessons[0].status,'accepted');assert.equal(view.lessonHistory.length,1);
+ }finally{await api.setOutcomeTestMode(false);await game.settings.set(ns,'testOutcomeJournal',oldTest);await game.settings.set(ns,'outcomeJournal',oldCampaign);}
+});

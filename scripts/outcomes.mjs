@@ -163,3 +163,31 @@ export function sceneOutcomeReview(journal){
   }
   return [...groups.values()].map(g=>({name:g.name,total:g.entries.length,review:outcomeReview(g)}));
 }
+
+/* Descriptive suggestions for fictional RPG task results. These are never
+ * consumed by the gameplay planner; each requires explicit GM review. */
+export function outcomeLessons(journal){
+  const groups=new Map();
+  for(const [index,e] of (journal?.entries??[]).entries()){
+    const scenes=mergeTaskScenes(e?.source?.scenes);
+    if(e?.source?.execution!=='task'||e.source.sceneIncomplete||scenes.length!==1||
+       !Object.hasOwn(outcomeKinds,e.kind)||!['success','partial','failure'].includes(e.result))continue;
+    const scene=scenes[0],key=JSON.stringify([scene.id,e.kind]);
+    const g=groups.get(key)??{scene,kind:e.kind,entries:[],evidence:[]};
+    g.scene=scene;g.entries.push(e);g.evidence.push({number:index+1,at:String(e.at??''),result:e.result});groups.set(key,g);
+  }
+  const decisions=Array.isArray(journal?.lessons)?journal.lessons:[];
+  return [...groups.values()].filter(g=>g.entries.length>=3).map(g=>{
+    const report=outcomeReview(g)[0];
+    const id=JSON.stringify([g.scene.id,g.kind,g.evidence.map(e=>[e.number,e.at,e.result])]);
+    return {id,scene:g.scene.name,kind:g.kind,evidence:g.evidence,report,status:decisions.find(d=>d.id===id)?.status??'pending'};
+  });
+}
+export function reviewOutcomeLesson(journal,id,status,now=new Date()){
+  if(!['accepted','rejected'].includes(status))throw new Error('Nieznana ocena wniosku.');
+  const proposal=outcomeLessons(journal).find(p=>p.id===id&&p.status==='pending');
+  if(!proposal)throw new Error('Wniosek nieaktualny lub już oceniony.');
+  const lessons=Array.isArray(journal?.lessons)?journal.lessons:[];
+  if(lessons.length>=1000)throw new Error('Dziennik wniosków jest pełny.');
+  return {...journal,lessons:[...lessons,{...proposal,status,reviewedAt:now.toISOString()}]};
+}

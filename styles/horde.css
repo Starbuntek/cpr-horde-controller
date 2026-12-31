@@ -263,3 +263,7 @@
 
 .cpr-horde select[data-outcome-region][multiple] { height:auto; min-height:112px; }
 .cpr-horde select[data-outcome-region] option:checked { background:#29576a linear-gradient(#29576a,#29576a); color:#fff; }
+
+.cpr-horde .hc-outcome-mode {display:flex;align-items:center;gap:8px;padding:5px 8px;justify-content:space-between;font-size:12px;}
+.cpr-horde .hc-outcome-mode button {width:auto;min-width:0;}
+.cpr-horde .hc-test-active {color:#ffd27f;}

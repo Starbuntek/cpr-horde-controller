@@ -7,7 +7,7 @@ import { collectZones } from './zones.mjs';
 import { assessRisk, threatValue } from './risk.mjs';
 import { decisionReport as buildDecisionReport } from './diagnostics.mjs';
 import { knowledgeSnapshot, contactInterruptionMessage } from './knowledge.mjs';
-import { appendOutcome, emptyOutcomes, planOutcomeContext, activeOutcomeTask, addTaskStep, undoTaskStep, finishOutcomeTask, pendingOutcomes, pendingOutcomeLimit, removePendingOutcome, resolvePendingOutcome, newRegionProposals } from './outcomes.mjs';
+import { appendOutcome, emptyOutcomes, planOutcomeContext, activeOutcomeTask, addTaskStep, undoTaskStep, finishOutcomeTask, pendingOutcomes, pendingOutcomeLimit, removePendingOutcome, resolvePendingOutcome, newRegionProposals, reviewOutcomeLesson } from './outcomes.mjs';
 import { appendRelation, assessRelations, emptyRelations } from './relations.mjs';
 import { appendPattern, emptyPatterns, emptyInterpretations, reviewHypothesis, visibilityProposals, enqueueProposals, resolveProposal } from './patterns.mjs';
 import { limitBehavior, defaultDomains, normalizeDomains, domainCapabilities, appendExperience } from './development.mjs';
@@ -212,7 +212,7 @@ function aresKnowledge(state=visionState(),view=memoryViewFor(state),behavior=be
     // Rejestr wyłącznie geometrii zaakceptowanej przez MG, nie pozycji postaci.
     mapRegions:reviewRegions(),sceneId:canvas.scene.id,
     profile,behavior,local,network,override,effective:valid&&enabled?mergedAlertLevel(view,override,network):0,
-    relation:relationAssessment(),outcomes:game.settings.get(ID,'outcomeJournal'),patterns:game.settings.get(ID,'patternJournal'),interpretations:game.settings.get(ID,'patternInterpretations')
+    relation:relationAssessment(),outcomes:activeOutcomes(),outcomeTest:outcomeTestMode(),patterns:game.settings.get(ID,'patternJournal'),interpretations:game.settings.get(ID,'patternInterpretations')
   });
 }
 function exportDecisionReport(){
@@ -489,11 +489,33 @@ async function resolveRelation(approve,key){
   return relationAssessment();
 }
 // Oceny i kolejka zapisują się razem, bez automatycznego rozstrzygania wyniku.
-function updateOutcomes(change){
+const outcomeTestMode=()=>game.settings.get(ID,'outcomeTestMode')===true;
+const outcomeJournalKey=()=>outcomeTestMode()?'testOutcomeJournal':'outcomeJournal';
+const activeOutcomes=()=>game.settings.get(ID,outcomeJournalKey());
+async function setOutcomeTestMode(enabled){
+  gm();
+  if(typeof enabled!=='boolean')throw new Error('Nieznany tryb dziennika.');
+  await outcomeWrites;
+  await game.settings.set(ID,'outcomeTestMode',enabled);
+  visibilityBaseline=null;
+  if(panel?.rendered){
+    panel.element.find('[data-outcome-kind]').val('other');
+    panel.element.find('[data-outcome-region]').val([]);
+    panel.element.find('[data-outcome-note]').val('');
+    panel.element.find('[data-outcome-result]').val('unknown');
+  }
+  refresh();
+}
+async function resolveOutcomeLesson(id,status){
+  gm();
+  const next=await updateOutcomes(j=>reviewOutcomeLesson(j,id,status));
+  refresh();return next.lessons.at(-1);
+}
+function updateOutcomes(change,key=outcomeJournalKey()){
   const job=outcomeWrites.then(async()=>{
-    const old=game.settings.get(ID,'outcomeJournal');
+    const old=game.settings.get(ID,key);
     const next=change(old);
-    if(next!==old)await game.settings.set(ID,'outcomeJournal',next);
+    if(next!==old)await game.settings.set(ID,key,next);
     return next;
   });
   outcomeWrites=job.catch(()=>{});
@@ -505,8 +527,9 @@ async function retainOutcome(current,stats,execution,run,regionProposals=[]){
   if(regionProposals.length)context.regionProposals=regionProposals;
   try{
     let step=null;
-    await updateOutcomes(old=>{step=addTaskStep(old,context,execution);return step.journal;});
-    if(step&&step.revision!==null)run.taskStep={revision:step.revision,before:step.before};
+    const journalKey=run.outcomeJournalKey??outcomeJournalKey();
+    await updateOutcomes(old=>{step=addTaskStep(old,context,execution);return step.journal;},journalKey);
+    if(step&&step.revision!==null)run.taskStep={revision:step.revision,before:step.before,journalKey};
   }catch(error){warn('Nie udało się zachować kontekstu decyzji do oceny.');console.error(ID,error);}
 }
 async function finishTask(){
@@ -541,7 +564,7 @@ function writePatterns(transform){
   });
   patternWrites=job;return job;
 }
-const autoProposalsEnabled=()=>game.settings.get(ID,'autoProposals')===true;
+const autoProposalsEnabled=()=>!outcomeTestMode()&&game.settings.get(ID,'autoProposals')===true;
 async function setAutoProposals(enabled){
   gm();visibilityBaseline=null;
   await game.settings.set(ID,'autoProposals',Boolean(enabled));
@@ -915,7 +938,7 @@ async function apply() {
   lastPlan = null;
   const outcomeStats=developmentStats();
   const entries = [];
-  last = { sceneId:canvas.scene.id, entries, ...(current.adapting?{historyBefore:patrolHistory()}:{} ) };
+  last = { sceneId:canvas.scene.id, entries,outcomeJournalKey:outcomeJournalKey(), ...(current.adapting?{historyBefore:patrolHistory()}:{} ) };
   const outcomeRun=last;
   try {
     // Otwarcie drzwi pozostaje działaniem osobnym; pozostałe kroki są grupowane.
@@ -994,7 +1017,7 @@ async function undo() {
   last = null; draft = null; lastPlan = null;
   if(undoneStep)try{
     let changed=false;
-    await updateOutcomes(old=>{const next=undoTaskStep(old,undoneStep.revision,undoneStep.before);changed=next!==old;return next;});
+    await updateOutcomes(old=>{const next=undoTaskStep(old,undoneStep.revision,undoneStep.before);changed=next!==old;return next;},undoneStep.journalKey??'outcomeJournal');
     if(!changed)warn('Cofnięto ruch. Zadanie było już zamknięte lub zmienione; jego ocenę pozostawiono do decyzji MG.');
   }catch(error){warn('Cofnięto ruch, ale nie udało się cofnąć kroku w aktywnym zadaniu.');console.error(ID,error);}
   refresh(); info('Cofnięto ostatni ruch.');
@@ -1074,15 +1097,18 @@ function refresh() {
 
   const stats=developmentStats();
   for(const [key,value] of Object.entries(stats))root.find('[data-domain="'+key+'"]').val(value);
-  const outcomeState=game.settings.get(ID,'outcomeJournal');
+  const outcomeState=activeOutcomes();
+  root.find('[data-outcome-mode-status]').text(outcomeTestMode()?'TRYB TESTOWY OCEN • osobny dziennik':'Dziennik kampanii');
+  root.find('[data-action="outcome-mode-toggle"]').text(outcomeTestMode()?'Wróć do ocen kampanii':'Włącz testowe oceny').attr('aria-pressed',String(outcomeTestMode()));
+  root.find('[data-outcome-mode-status]').toggleClass('hc-test-active',outcomeTestMode());
   root.find('[data-active-task]').html(activeTaskMarkup(outcomeState));
   if(panelView()==='development'){
     root.find('[data-development-journal]').html(experienceMarkup(game.settings.get(ID,'developmentJournal')));
     root.find('[data-pattern-journal]').html(patternJournalMarkup(game.settings.get(ID,'patternJournal')));
     root.find('[data-observation-proposals]').html(proposalMarkup(game.settings.get(ID,'patternJournal')));
     root.find('[data-auto-proposals]').prop('checked',autoProposalsEnabled());
-    root.find('[data-outcome-history]').html(outcomesMarkup(game.settings.get(ID,'outcomeJournal')));
-    const journal=game.settings.get(ID,'outcomeJournal'),pending=pendingOutcomes(journal);
+    root.find('[data-outcome-history]').html(outcomesMarkup(activeOutcomes()));
+    const journal=activeOutcomes(),pending=pendingOutcomes(journal);
     root.find('[data-outcome-context]').text('Do oceny: '+pending.length+' / '+pendingOutcomeLimit+'. Wybierz zakończone zadanie lub starszy plan. Bez automatycznych wyników.');
     const kindField=root.find('[data-outcome-kind]'),selected=kindField.val();
     const options=root.find('[data-pending-options]'),markup=pendingOutcomeOptionsMarkup(journal);
@@ -1228,10 +1254,18 @@ function open() {
       html.on('change','[data-target-mode]', ev => { targetMode=ev.currentTarget.value;priorityId=null;draft=null;refresh(); });
       html.on('change','[data-distribution]', ev => { distribution=ev.currentTarget.value;draft=null;refresh(); });
       html.on('change','[data-priority]', ev => { priorityId=ev.currentTarget.value||null;draft=null;refresh(); });
-      html.on('change','[data-outcome-kind]',()=>refreshRegionReview(html,game.settings.get(ID,'outcomeJournal'),true));
+      html.on('change','[data-outcome-kind]',()=>refreshRegionReview(html,activeOutcomes(),true));
       html.on('change','[data-domain]',ev=>run(()=>setDevelopmentStat(ev.currentTarget.dataset.domain,Number(ev.currentTarget.value))));
       html.on('click','[data-action]', ev => {
         const name=ev.currentTarget.dataset.action;
+        if(name==='outcome-mode-toggle'||name==='lesson-accept'||name==='lesson-reject'){
+          if(busy)return;
+          busy=true;
+          const job=name==='outcome-mode-toggle'?setOutcomeTestMode(!outcomeTestMode()):
+            resolveOutcomeLesson(ev.currentTarget.dataset.lessonId,name==='lesson-accept'?'accepted':'rejected');
+          job.catch(error=>warn(error.message??String(error))).finally(()=>{busy=false;refresh();});
+          return;
+        }
         if(name==='region-proposal-use'){
           if(busy)return;
           const field=html.find('[data-outcome-region]');
@@ -1327,6 +1361,8 @@ function open() {
 
 // 5. Hooki Foundry. Publiczne API służy wyłącznie MG (brak przycisków dla graczy).
 Hooks.once('init', () => {
+  game.settings.register(ID,'outcomeTestMode',{name:'Testowy dziennik ocen',scope:'client',config:false,type:Boolean,default:false});
+  game.settings.register(ID,'testOutcomeJournal',{name:'Testowe wyniki RPG',scope:'world',config:false,type:Object,default:emptyOutcomes(),onChange:()=>{if(canvas?.ready)refresh();}});
   game.settings.register(ID,'outcomeJournal',{name:'Wyniki decyzji Aresa',scope:'world',config:false,type:Object,default:emptyOutcomes(),onChange:()=>{if(canvas?.ready)refresh();}});
   game.settings.register(ID,'patternInterpretations',{name:'Oceny hipotez fabularnych Aresa',scope:'world',config:false,type:Object,default:emptyInterpretations(),onChange:()=>{if(canvas?.ready)refresh();}});
   game.settings.register(ID,'autoProposals',{name:'Propozycje obserwacji RPG',scope:'client',config:false,type:Boolean,default:false,onChange:()=>{visibilityBaseline=null;}});
@@ -1354,7 +1390,7 @@ Hooks.once('init', () => {
   });
 });
 Hooks.once('ready', () => {
-  if (game.user.isGM) game.modules.get(ID).api = { open, openPatrolEditor, openRegionEditor, previewMapRegions, createMapRegions, autoAssignPatrols, includePatrol, reportAggression, reportNoise, clearNoise, setAlertOverride, setDevelopmentStat, addExperience, recordRelation, recordPattern, resolveHypothesis, setAutoProposals, resolveObservationProposal, relationAssessment, resolveRelation, recordOutcome, skipOutcome, finishTask, decisionReport, aresKnowledge, setAlertGroup, resetAlertNetwork, broadcastAlertNetwork, mark, plan, apply, undo, initiative, autoTargets, visionState, markZone, setThreat, observe, stepObservation, stepAres, configureCamera, resetMemory, clearLastPositions, markPatrolPoints, createPatrolPointAt, setPatrolWeight, setProfile, setPanelView, assignPatrol, clearPatrol };
+  if (game.user.isGM) game.modules.get(ID).api = { open, openPatrolEditor, openRegionEditor, previewMapRegions, createMapRegions, autoAssignPatrols, includePatrol, reportAggression, reportNoise, clearNoise, setAlertOverride, setDevelopmentStat, addExperience, recordRelation, recordPattern, resolveHypothesis, setAutoProposals, resolveObservationProposal, relationAssessment, resolveRelation, recordOutcome, skipOutcome, finishTask, setOutcomeTestMode, resolveOutcomeLesson, decisionReport, aresKnowledge, setAlertGroup, resetAlertNetwork, broadcastAlertNetwork, mark, plan, apply, undo, initiative, autoTargets, visionState, markZone, setThreat, observe, stepObservation, stepAres, configureCamera, resetMemory, clearLastPositions, markPatrolPoints, createPatrolPointAt, setPatrolWeight, setProfile, setPanelView, assignPatrol, clearPatrol };
 });
 Hooks.on('getSceneControlButtons', controls => {
   if (!game.user.isGM) return;

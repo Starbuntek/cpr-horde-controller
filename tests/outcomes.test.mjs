@@ -212,3 +212,21 @@ test('Scene review keeps multi-scene, unknown and legacy task outcomes separate 
  const second=addTaskStep(first.journal,b,'completed');
  assert.deepEqual(activeOutcomeTask(undoTaskStep(second.journal,second.revision,second.before)).scenes,a.scenes);
 });
+
+test('RPG lesson suggestions need three resolved same-scene tasks and explicit review',async()=>{
+ const {outcomeLessons,reviewOutcomeLesson}=await import('../scripts/outcomes.mjs');
+ const make=(scene,result)=>({kind:'patrol',result,at:'2027-01-01T00:00:00Z',source:{execution:'task',scenes:[{id:scene,name:scene}]}});
+ const j={entries:[make('a','success'),make('a','unknown'),make('b','success'),make('b','success'),make('a','partial'),{kind:'patrol',result:'success'}]};
+ assert.deepEqual(outcomeLessons(j),[]);
+ j.entries.push(make('a','success'));
+ const p=outcomeLessons(j)[0];assert.equal(p.status,'pending');assert.equal(p.report.observation,'success');
+ assert.deepEqual(p.evidence.map(e=>e.number),[1,5,7]);
+ const accepted=reviewOutcomeLesson(j,p.id,'accepted');
+ assert.equal(outcomeLessons(accepted)[0].status,'accepted');
+ assert.equal(j.lessons,undefined);
+ assert.throws(()=>reviewOutcomeLesson(accepted,p.id,'accepted'),/nieaktualny/);
+ const revised={...accepted,entries:[...accepted.entries,make('a','failure')]};
+ const next=outcomeLessons(revised)[0];assert.notEqual(next.id,p.id);assert.equal(next.status,'pending');
+ assert.equal(revised.lessons[0].status,'accepted');
+ assert.equal(reviewOutcomeLesson(revised,next.id,'rejected').lessons.length,2);
+});
