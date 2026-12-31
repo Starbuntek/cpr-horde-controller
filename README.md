@@ -313,3 +313,5 @@ W **Rozwój → Propozycje obserwacji RPG** MG może włączyć opcjonalną kole
 
 ### Poligon RPG 2D (narzędzie deweloperskie)
 Niezależna demonstracja z fikcyjną siatką 14×9, ścianami, obserwatorem i pionkiem. `node dev/build-ares-lab.mjs` tworzy samodzielny plik `dev/ARES-Poligon-2D.html`, który można otworzyć offline w przeglądarce. Używa produkcyjnych funkcji pamięci i propozycji, ale uproszczonego pomiaru widoczności; nie zastępuje testu Foundry. Zmiany w poligonie pozostają w pamięci strony, nie wpływają na kampanię. Testy: `node --test tests/lab.test.mjs`.
+
+Poligon 2D proponuje podział na regiony z połączonych wolnych kratek. Drzwi (zamknięte albo otwarte) pozostają granicą regionu; otwarte przepuszczają widoczność. Trzecie kliknięcie usuwa drzwi i pozwala regionom się połączyć, a ręczna edycja ściany zmienia podział. To geometria fikcyjnej planszy, nie analiza zachowania postaci ani automatyczna edycja Foundry.
