@@ -32,17 +32,19 @@ function mergeCells(cells,cols,bounds,step){
 }
 // Próbkowanie geometrii mapy, niezależne od widoczności i stanu drzwi.
 // Sąsiedztwo czterokierunkowe zapobiega zlewaniu obszarów przez narożnik.
-export function partitionMap({bounds,step,segments=[],existing=[]}){
+export function partitionMap({bounds,step,segments=[],doorSegments=[],existing=[]}){
   if(!bounds||![bounds.x,bounds.y,bounds.width,bounds.height,step].every(Number.isFinite)||step<1||bounds.width<=0||bounds.height<=0)throw Error('Niepoprawne wymiary mapy.');
   if(!segments.length)throw Error('Brak ścian lub drzwi wyznaczających obszary.');
   const cols=Math.ceil(bounds.width/step),rows=Math.ceil(bounds.height/step),size=cols*rows;
   if(size>limit)throw Error('Mapa jest za duża dla tej dokładności. Wybierz większą kratkę próbki.');
   if(segments.length>4000)throw Error('Za dużo odcinków ścian do jednego podziału.');
   const point=id=>{const x=id%cols,y=Math.floor(id/cols);return {x:bounds.x+x*step+Math.min(step,bounds.width-x*step)/2,y:bounds.y+y*step+Math.min(step,bounds.height-y*step)/2};};
-  const blocked=new Uint8Array(size),east=new Uint8Array(size),south=new Uint8Array(size);
+  const blocked=new Uint8Array(size),east=new Uint8Array(size),south=new Uint8Array(size),byDoor=new Uint8Array(size);
+  const doorKeys=new Set(doorSegments.map(c=>c.join(',')));
   let cost=0;
   for(const c of segments){
     if(c.length!==4||!c.every(Number.isFinite))continue;
+    const isDoor=doorKeys.has(c.join(','));
     const minX=Math.max(0,Math.floor((Math.min(c[0],c[2])-bounds.x)/step)-1), maxX=Math.min(cols-1,Math.floor((Math.max(c[0],c[2])-bounds.x)/step)+1);
     const minY=Math.max(0,Math.floor((Math.min(c[1],c[3])-bounds.y)/step)-1), maxY=Math.min(rows-1,Math.floor((Math.max(c[1],c[3])-bounds.y)/step)+1);
     cost+=Math.max(0,maxX-minX+1)*Math.max(0,maxY-minY+1);
@@ -50,24 +52,25 @@ export function partitionMap({bounds,step,segments=[],existing=[]}){
     for(let y=minY;y<=maxY;y++)for(let x=minX;x<=maxX;x++){
       const id=y*cols+x,p=point(id);
       if(distanceToLine(p,c)<step*.08)blocked[id]=1;
-      if(x+1<cols&&crossesSegment(p,point(id+1),c))east[id]=1;
-      if(y+1<rows&&crossesSegment(p,point(id+cols),c))south[id]=1;
+      if(x+1<cols&&crossesSegment(p,point(id+1),c)){east[id]=1;if(isDoor){byDoor[id]=1;byDoor[id+1]=1;}}
+      if(y+1<rows&&crossesSegment(p,point(id+cols),c)){south[id]=1;if(isDoor){byDoor[id]=1;byDoor[id+cols]=1;}}
     }
   }
   const visited=new Uint8Array(size),regions=[];
   for(let id=0;id<size;id++){
     if(visited[id]||blocked[id])continue;
-    const cells=[id];visited[id]=1;let touchesEdge=false,overlap=false;
+    const cells=[id];visited[id]=1;let touchesEdge=false,overlap=false,hasDoor=false;
     for(let i=0;i<cells.length;i++){
       const cur=cells[i],x=cur%cols,y=Math.floor(cur/cols),p=point(cur);
       if(x===0||x===cols-1||y===0||y===rows-1)touchesEdge=true;
+      if(byDoor[cur])hasDoor=true;
       if(!overlap)overlap=existing.some(contains=>contains(p));
       const neighbors=[x>0&&!east[cur-1]?cur-1:-1,x+1<cols&&!east[cur]?cur+1:-1,y>0&&!south[cur-cols]?cur-cols:-1,y+1<rows&&!south[cur]?cur+cols:-1];
       for(const next of neighbors)if(next>=0&&!visited[next]&&!blocked[next]){visited[next]=1;cells.push(next);}
     }
     const index=regions.length+1,shapes=mergeCells(cells,cols,bounds,step);
     regions.push({id:index,color:palette[(index-1)%palette.length],samples:cells.length,area:shapes.reduce((sum,r)=>sum+r.width*r.height,0),
-      edge:touchesEdge,overlap,shapes,anchor:point(id)});
+      edge:touchesEdge,overlap,hasDoor,shapes,anchor:point(id)});
     if(regions.length>200)throw Error('Zbyt wiele drobnych obszarów. Sprawdź ściany lub zmniejsz dokładność.');
   }
   return {bounds,step,segments,regions};
@@ -85,4 +88,11 @@ export function proposedRegionDocuments(partition,ids,existingNames=[],namespace
   if(docs.length!==selection.size)throw Error('Nieaktualny wybór regionów.');
   if(docs.length>60)throw Error('Wybierz maksymalnie 60 regionów jednocześnie.');
   return docs;
+}
+
+/* Tylko domyślny wybór w edytorze mapy. MG może zaznaczyć obszar bez drzwi.
+ * Zamknięty obrys wyposażenia nie jest automatycznie uznawany za pomieszczenie.
+ */
+export function regionRecommended(region,gridSize,{minimum=4,requireDoor=true}={}){
+  return !region.overlap&&!region.edge&&(!requireDoor||region.hasDoor)&&region.area/(gridSize*gridSize)>=minimum;
 }

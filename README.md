@@ -318,3 +318,6 @@ Poligon 2D proponuje podział na regiony z połączonych wolnych kratek. Drzwi (
 
 ### 0.3.43 – Automatyczne Regiony RPG
 Na warstwie Region Controls znajduje się narzędzie **Automatyczne Regiony RPG**. Próbkuje ściany i drzwi, pokazuje kolorowy podgląd połączonych obszarów; dokładność ½ lub 1 kratki. Drzwi pozostają granicą przy każdym stanie otwarcia. Przybliżone prostokąty są dopiero po zatwierdzeniu tworzone jako standardowe RegionDocument, bez zachowań i flag sterowania NPC. Istniejące Regiony są chronione przed znanymi nałożeniami, obszary przy krawędzi mapy i bardzo małe domyślnie odznaczone. Narzędzie nie odczytuje tokenów, nie edytuje ścian i nie zmienia istniejących Regionów. Dokumentacja API: https://foundryvtt.com/api/v12/classes/foundry.data.RectangleShapeData.html
+
+### 0.3.44 – Filtr wyposażenia
+Proponowane pomieszczenia są domyślnie odznaczone, jeśli ich obrys nie styka się z oznaczonymi drzwiami albo powierzchnia jest mniejsza niż minimum w pełnych kratkach. MG może zmienić próg, wyłączyć wymaganie drzwi lub ręcznie zaznaczyć propozycję (np. specjalny zamknięty obszar). Nie usuwa ani nie modyfikuje utworzonych wcześniej Regionów.

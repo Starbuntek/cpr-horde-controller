@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {mapBoundaries,partitionMap,proposedRegionDocuments} from '../scripts/map-regions.mjs';
+import {mapBoundaries,partitionMap,proposedRegionDocuments,regionRecommended} from '../scripts/map-regions.mjs';
 const bounds={x:100,y:200,width:600,height:400};
 const walls=[{move:20,c:[400,200,400,320]}, {door:1,ds:1,c:[400,320,400,440]}, {move:20,c:[400,440,400,600]}];
 test('native grid map geometry splits along walls and open doors; offset and area are preserved',()=>{
@@ -54,4 +54,21 @@ test('GM editor adapter previews read-only, writes only approved native Regions,
  await assert.rejects(createMapRegions(p,[inside.id]),/zmieniły/);assert.equal(writes.length,1);
  game.user.isGM=false;assert.throws(()=>previewMapRegions(2),/Tylko MG/);
  await assert.rejects(createMapRegions(p,[inside.id]),/Tylko MG/);
+});
+
+test('closed furniture outline is not recommended even above minimum area; marked doorway preserves room classification across sampling resolutions',()=>{
+ const bounds={x:0,y:0,width:900,height:600};
+ const door=[100,200,100,300];
+ const room=[[100,100,400,100],[400,100,400,400],[400,400,100,400],[100,400,100,300],door,[100,200,100,100]];
+ const table=[[550,150,850,150],[850,150,850,450],[850,450,550,450],[550,450,550,150]];
+ for(const step of [50,100]){
+  const p=partitionMap({bounds,step,segments:[...room,...table],doorSegments:[door]});
+  const interior=p.regions.filter(r=>!r.edge);
+  assert.equal(interior.length,2);
+  assert.equal(interior.filter(r=>regionRecommended(r,100)).length,1);
+  const fixture=interior.find(r=>!r.hasDoor);
+  assert.ok(fixture.area/(100**2)>=4);
+  assert.equal(regionRecommended(fixture,100),false);
+  assert.equal(regionRecommended(fixture,100,{minimum:4,requireDoor:false}),true);
+ }
 });
