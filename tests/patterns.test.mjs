@@ -77,3 +77,33 @@ test('new contradictory fictional narrative evidence reopens an earlier accepted
  assert.notEqual(changed.id,proposal.id);
  assert.match(changed.caveat,/odmienne zachowania/);
 });
+
+import {visibilityProposals,enqueueProposals,resolveProposal,pendingProposals,proposalLimit} from '../scripts/patterns.mjs';
+import {proposalMarkup} from '../scripts/panel.mjs';
+test('valid RPG visibility transitions create neutral proposals; no first sample, scene transition, removed or hidden miniature',()=>{
+ const frame=(visible,scene='test',candidateIds=['a','b'])=>({scene,mode:'auto',visible,candidateIds});
+ const a={id:'a',name:'Fictional A'},b={id:'b',name:'Fictional B'};
+ assert.deepEqual(visibilityProposals(null,frame([a])),[]);
+ assert.deepEqual(visibilityProposals(frame([a]),frame([a])),[]);
+ assert.deepEqual(visibilityProposals(frame([a]),frame([b])),[{kind:'contactSeen',subject:'Fictional B'},{kind:'contactLost',subject:'Fictional A'}]);
+ assert.deepEqual(visibilityProposals(frame([a]),frame([],'other')),[]);
+ assert.deepEqual(visibilityProposals(frame([a]),frame([],'test',['b'])),[]);
+});
+test('proposals remain separate until GM confirms; manual observations preserve queue; cap does not overwrite',()=>{
+ let j=enqueueProposals(emptyPatterns(),[{kind:'contactSeen',subject:'<Fictional A>'},{kind:'contactLost',subject:'Fictional B'}],date);
+ assert.equal(j.entries.length,0);
+ assert.match(proposalMarkup(j),/&lt;Fictional A&gt;/);
+ assert.doesNotMatch(JSON.stringify(j),/candidateIds|coordinates|witnesses/);
+ j=add(j,{incident:'manual'});
+ assert.equal(pendingProposals(j).length,2);
+ j=resolveProposal(j,1,'accepted',date);
+ assert.equal(j.entries.at(-1).kind,'contactSeen');
+ assert.equal(j.entries.at(-1).incident,'AUTO-RPG-1');
+ j=resolveProposal(j,2,'rejected',date);
+ assert.equal(j.entries.length,2);
+ assert.throws(()=>resolveProposal(j,1,'accepted',date),/rozpatrzona/);
+ const filled=enqueueProposals(j,Array.from({length:proposalLimit+1},()=>({kind:'contactLost',subject:'Fictional C'})),date);
+ assert.equal(pendingProposals(filled).length,proposalLimit);
+ assert.equal(filled.proposalOverflow,1);
+ assert.equal(filled.entries.length,2);
+});

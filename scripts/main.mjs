@@ -8,11 +8,11 @@ import { decisionReport as buildDecisionReport } from './diagnostics.mjs';
 import { knowledgeSnapshot, contactInterruptionMessage } from './knowledge.mjs';
 import { appendOutcome, emptyOutcomes, planOutcomeContext, activeOutcomeTask, addTaskStep, undoTaskStep, finishOutcomeTask, pendingOutcomes, pendingOutcomeLimit, removePendingOutcome, resolvePendingOutcome } from './outcomes.mjs';
 import { appendRelation, assessRelations, emptyRelations } from './relations.mjs';
-import { appendPattern, emptyPatterns, emptyInterpretations, reviewHypothesis } from './patterns.mjs';
+import { appendPattern, emptyPatterns, emptyInterpretations, reviewHypothesis, visibilityProposals, enqueueProposals, resolveProposal } from './patterns.mjs';
 import { limitBehavior, defaultDomains, normalizeDomains, domainCapabilities, appendExperience } from './development.mjs';
 import { emptyMemory, observeMemory, memoryView, forgetLastPositions, setHostility, checkMemory, updateRoomMemory, updateInspectionMemory, cameraSweep, nextCamera, aresBehavior, alertLevel, setNoise, mergedAlertLevel, localBroadcastLevel, networkBehavior } from './memory.mjs';
 import { collectRoutes, routeName, patrolWeight, regularRoutes, planPatrol, planAdaptivePatrol, advancePatrolHistory, autoAssignRoutes, planGuards, protectedPatrolIds } from './patrol.mjs';
-import { escape, panelMarkup, experienceMarkup, relationMarkup, outcomesMarkup, pendingOutcomeOptionsMarkup, activeTaskMarkup, patternJournalMarkup, knowledgeMarkup, domainProgressMarkup, patrolEditorMarkup, alertMeterMarkup, metricsMarkup, detectedMarkup, tokenLabels, stateMarkup, visibilityMarkup, membersMarkup, planMarkup, riskMarkup, memoryMarkup, patrolMarkup } from './panel.mjs';
+import { escape, panelMarkup, experienceMarkup, relationMarkup, outcomesMarkup, pendingOutcomeOptionsMarkup, activeTaskMarkup, patternJournalMarkup, proposalMarkup, knowledgeMarkup, domainProgressMarkup, patrolEditorMarkup, alertMeterMarkup, metricsMarkup, detectedMarkup, tokenLabels, stateMarkup, visibilityMarkup, membersMarkup, planMarkup, riskMarkup, memoryMarkup, patrolMarkup } from './panel.mjs';
 
 // Identyfikator modułu jest również przestrzenią nazw dla flag i ustawień Foundry.
 const ID = 'cpr-horde-controller';
@@ -22,6 +22,7 @@ let patrolEditor=null;
 let draft = null; // plan czekający na akceptację MG
 let last = null; // pozycje pozwalające cofnąć ostatni ruch
 let lastPlan = null;
+let patternWrites=Promise.resolve(),visibilityBaseline=null;
 let outcomeWrites=Promise.resolve(); // serializuje zapisy kolejki i ocen w tym kliencie
 let busy = false;
 let priorityId = null; // priorytet MG dla danej sceny
@@ -217,7 +218,7 @@ function exportDecisionReport(){
 function observe({advance=false,checked=[],roomStart=[],roomVisited=[],roomDone=[],inspectionVisited=[],hostility=null,noiseEvent=undefined,noiseChecked=false,noiseResponder=null}={}){
   const scene=canvas.scene;
   const job=memoryQueue.catch(()=>{}).then(async()=>{
-    if(!game.user.isGM||!canvas.ready||canvas.scene.id!==scene.id||!memoryEnabled()||!visionEnabled())return;
+    if(!game.user.isGM||!canvas.ready||canvas.scene.id!==scene.id||!memoryEnabled()||!visionEnabled()){visibilityBaseline=null;return;}
     const state=visionState(),old=currentMemory();
     const visible=state.visible.map(t=>({...rect(t),elevation:t.document.elevation??0}));
     let next=observeMemory(hostility===null?old:setHostility(old,hostility),visible,{ttl:memoryTTL(),advance,alarmTrigger:alarmTrigger()});
@@ -230,12 +231,14 @@ function observe({advance=false,checked=[],roomStart=[],roomVisited=[],roomDone=
     if(noiseChecked)next=setNoise(next,null);
     if(JSON.stringify(old)!==JSON.stringify(next))await scene.setFlag(ID,'memory',next);
     await shareLocalAlert(scene,memoryView(next,state.visible.map(t=>t.id),memoryTTL()));
+    // Kolejka propozycji nie jest wejściem sterownika NPC. Błąd zapisu nie zatrzymuje rozgrywki.
+    try{await proposeVisibleEvents(scene,state);}catch(error){console.error(ID,error);warn('Nie udało się zapisać propozycji obserwacji RPG.');}
     refresh();
   });
   memoryQueue=job;return job;
 }
 function queueObservation(){
-  if(!game.user.isGM||!canvas?.ready||!memoryEnabled()||!visionEnabled())return;
+  if(!game.user.isGM||!canvas?.ready||!memoryEnabled()||!visionEnabled()){visibilityBaseline=null;return;}
   clearTimeout(observationTimer);
   observationTimer=setTimeout(()=>{if(!busy)observe().catch(error=>console.error(ID,error));},75);
 }
@@ -259,7 +262,7 @@ async function configureCamera(span,step,enabled=true){
   draft=null;refresh();info(`Zmieniono obrót ${selected.length} kamer.`);
 }
 async function resetMemory(){
-  gm();await memoryQueue.catch(()=>{});await canvas.scene.unsetFlag(ID,'memory');draft=null;lastPlan=null;refresh();
+  gm();await memoryQueue.catch(()=>{});visibilityBaseline=null;await canvas.scene.unsetFlag(ID,'memory');draft=null;lastPlan=null;refresh();
 }
 async function clearLastPositions(){
   gm();
@@ -268,6 +271,7 @@ async function clearLastPositions(){
     if(!canvas.ready||canvas.scene.id!==scene.id)throw new Error('Zmieniono scenę. Wyczyść pozycje na właściwej mapie.');
     const state=visionState(),old=currentMemory();
     const visible=visionEnabled()&&state.enabled&&!state.errors.length?state.visible.map(t=>t.id):[];
+    visibilityBaseline=null;
     const next=forgetLastPositions(old,visible);
     if(JSON.stringify(old)!==JSON.stringify(next))await scene.setFlag(ID,'memory',next);
     draft=null;lastPlan=null;refresh();
@@ -518,11 +522,39 @@ async function resolveHypothesis(id,decision){
   refresh();
   return next.entries.at(-1);
 }
+// Wszystkie zapisy dziennika i kolejki serializujemy w kliencie MG.
+function writePatterns(transform){
+  const job=patternWrites.catch(()=>{}).then(async()=>{
+    gm();const old=game.settings.get(ID,'patternJournal'),next=transform(old);
+    if(next!==old)await game.settings.set(ID,'patternJournal',next);
+    refresh();return next;
+  });
+  patternWrites=job;return job;
+}
+const autoProposalsEnabled=()=>game.settings.get(ID,'autoProposals')===true;
+async function setAutoProposals(enabled){
+  gm();visibilityBaseline=null;
+  await game.settings.set(ID,'autoProposals',Boolean(enabled));
+  if(enabled&&memoryEnabled()&&visionEnabled())await observe();
+  refresh();
+}
+async function proposeVisibleEvents(scene,state){
+  if(!autoProposalsEnabled()||!game.user.isGM||!canvas.ready||canvas.scene.id!==scene.id||
+      !memoryEnabled()||!visionEnabled()||!state.enabled||state.errors.length||state.boundary?.length){
+    visibilityBaseline=null;return;
+  }
+  const sample={scene:scene.id,mode:targetMode,visible:state.visible.map(t=>({id:t.id,name:t.name})),candidateIds:state.candidates.map(t=>t.id)};
+  const changes=visibilityProposals(visibilityBaseline,sample);
+  // Tylko nazwy ostatnio jawnych tokenów są potrzebne do następnego porównania.
+  visibilityBaseline={scene:sample.scene,mode:sample.mode,visible:sample.visible};
+  if(changes.length)await writePatterns(old=>enqueueProposals(old,changes));
+}
+async function resolveObservationProposal(id,decision){
+  gm();return writePatterns(old=>resolveProposal(old,Number(id),decision));
+}
 async function recordPattern(kind,scope,subject,incident,note=''){
   gm();
-  const next=appendPattern(game.settings.get(ID,'patternJournal'),{kind,scope,subject,incident,note});
-  await game.settings.set(ID,'patternJournal',next);
-  refresh();
+  const next=await writePatterns(old=>appendPattern(old,{kind,scope,subject,incident,note}));
   return next.entries.at(-1);
 }
 async function recordOutcome(kind,result,note=''){
@@ -1009,6 +1041,8 @@ function refresh() {
   if(panelView()==='development'){
     root.find('[data-development-journal]').html(experienceMarkup(game.settings.get(ID,'developmentJournal')));
     root.find('[data-pattern-journal]').html(patternJournalMarkup(game.settings.get(ID,'patternJournal')));
+    root.find('[data-observation-proposals]').html(proposalMarkup(game.settings.get(ID,'patternJournal')));
+    root.find('[data-auto-proposals]').prop('checked',autoProposalsEnabled());
     root.find('[data-outcome-history]').html(outcomesMarkup(game.settings.get(ID,'outcomeJournal')));
     const journal=game.settings.get(ID,'outcomeJournal'),pending=pendingOutcomes(journal);
     root.find('[data-outcome-context]').text('Do oceny: '+pending.length+' / '+pendingOutcomeLimit+'. Wybierz zakończone zadanie lub starszy plan. Bez automatycznych wyników.');
@@ -1138,7 +1172,8 @@ function open() {
         await game.settings.set(ID,expected?'expectedTargets':'riskRadius',value);draft=null;lastPlan=null;
         });
       });
-      html.on('change','[data-memory-enabled]',ev=>{const enabled=ev.currentTarget.checked;run(async()=>{await game.settings.set(ID,'memoryEnabled',enabled);draft=null;if(enabled)await observe();});});
+      html.on('change','[data-auto-proposals]',ev=>setAutoProposals(ev.currentTarget.checked).catch(error=>warn(error.message)));
+      html.on('change','[data-memory-enabled]',ev=>{const enabled=ev.currentTarget.checked;visibilityBaseline=null;run(async()=>{await game.settings.set(ID,'memoryEnabled',enabled);draft=null;if(enabled)await observe();});});
       html.on('change','[data-memory-ttl]',ev=>{const n=Math.max(1,Math.min(20,Math.trunc(Number(ev.currentTarget.value)||3)));run(async()=>{await game.settings.set(ID,'memoryTTL',n);draft=null;await observe();});});
       html.on('change','[data-alarm-response], [data-door-policy], [data-alarm-trigger]',ev=>{
         const el=ev.currentTarget,value=el.value,key=el.hasAttribute('data-alarm-response')?'alarmResponse':el.hasAttribute('data-alarm-trigger')?'alarmTrigger':'doorPolicy';
@@ -1157,6 +1192,16 @@ function open() {
       html.on('change','[data-domain]',ev=>run(()=>setDevelopmentStat(ev.currentTarget.dataset.domain,Number(ev.currentTarget.value))));
       html.on('click','[data-action]', ev => {
         const name=ev.currentTarget.dataset.action;
+        if(['proposal-accept','proposal-reject'].includes(name)){
+          if(!busy){
+            busy=true;
+            resolveObservationProposal(ev.currentTarget.dataset.proposalId,name==='proposal-accept'?'accepted':'rejected')
+              .then(()=>info('Rozpatrzono propozycję obserwacji RPG.'))
+              .catch(error=>warn(error.message??String(error)))
+              .finally(()=>{busy=false;refresh();});
+          }
+          return;
+        }
         if(['hypothesis-accept','hypothesis-reject'].includes(name)){
           if(!busy){
             const id=ev.currentTarget.dataset.hypothesisId;
@@ -1235,6 +1280,7 @@ function open() {
 Hooks.once('init', () => {
   game.settings.register(ID,'outcomeJournal',{name:'Wyniki decyzji Aresa',scope:'world',config:false,type:Object,default:emptyOutcomes(),onChange:()=>{if(canvas?.ready)refresh();}});
   game.settings.register(ID,'patternInterpretations',{name:'Oceny hipotez fabularnych Aresa',scope:'world',config:false,type:Object,default:emptyInterpretations(),onChange:()=>{if(canvas?.ready)refresh();}});
+  game.settings.register(ID,'autoProposals',{name:'Propozycje obserwacji RPG',scope:'client',config:false,type:Boolean,default:false,onChange:()=>{visibilityBaseline=null;}});
   game.settings.register(ID,'patternJournal',{name:'Wzorce obserwacji Aresa',scope:'world',config:false,type:Object,default:emptyPatterns(),onChange:()=>{if(canvas?.ready)refresh();}});
   game.settings.register(ID,'relationJournal',{name:'Obserwacje relacji Aresa',scope:'world',config:false,type:Object,default:emptyRelations(),onChange:()=>{if(canvas?.ready)refresh();}});
   game.settings.register(ID,'developmentJournal',{name:'Dziennik doświadczeń Aresa',scope:'world',config:false,type:Object,default:{entries:[]},onChange:()=>{if(canvas?.ready)refresh();}});
@@ -1247,19 +1293,19 @@ Hooks.once('init', () => {
   game.settings.register(ID,'pointTolerance',{name:'Tolerancja punktów (pola)',scope:'world',config:false,type:Number,default:1});
   game.settings.register(ID,'patrolAutoAssign',{name:'Automatyczny przydział patroli',scope:'world',config:false,type:Boolean,default:true});
   game.settings.register(ID,'patrolStrategy',{name:'Strategia patroli',scope:'world',config:false,type:String,default:'ordered',choices:{ordered:'Po kolei',adaptive:'Priorytety'}});
-  game.settings.register(ID,'memoryEnabled',{name:'Zbieranie obserwacji Aresa',scope:'world',config:false,type:Boolean,default:false});
+  game.settings.register(ID,'memoryEnabled',{onChange:()=>{visibilityBaseline=null;},name:'Zbieranie obserwacji Aresa',scope:'world',config:false,type:Boolean,default:false});
   game.settings.register(ID,'memoryTTL',{name:'Trwałość pamięci w krokach obserwacji',scope:'world',config:false,type:Number,default:3});
   game.settings.register(ID,'expectedTargets',{name:'Oczekiwana liczba celów',scope:'world',config:false,type:Number,default:0});
   game.settings.register(ID,'riskRadius',{name:'Promień przypuszczalnej obecności',scope:'world',config:false,type:Number,default:12});
   game.settings.register(ID,'threatRatings',{name:'Oceny zagrożenia postaci',scope:'world',config:false,type:Object,default:{}});
-  game.settings.register(ID,'sharedVision',{name:'Wspólny wzrok hordy',scope:'world',config:false,type:Boolean,default:true});
+  game.settings.register(ID,'sharedVision',{onChange:()=>{visibilityBaseline=null;},name:'Wspólny wzrok hordy',scope:'world',config:false,type:Boolean,default:true});
   game.settings.register(ID,'mode',{
     name:'Profil działania grupy', scope:'world', config:false, type:String, default:'rush',
     choices:{ rush:'Wręcz', cover:'Wręcz + osłony', retreat:'Wycofanie (bieg)', charge:'Szarża (reguła kampanii)',search:'Poszukiwanie ostatniej pozycji',patrol:'Patrol po trasie',auto:'Ares — automatyczna reakcja' }
   });
 });
 Hooks.once('ready', () => {
-  if (game.user.isGM) game.modules.get(ID).api = { open, openPatrolEditor, autoAssignPatrols, includePatrol, reportAggression, reportNoise, clearNoise, setAlertOverride, setDevelopmentStat, addExperience, recordRelation, recordPattern, resolveHypothesis, relationAssessment, resolveRelation, recordOutcome, skipOutcome, finishTask, decisionReport, aresKnowledge, setAlertGroup, resetAlertNetwork, broadcastAlertNetwork, mark, plan, apply, undo, initiative, autoTargets, visionState, markZone, setThreat, observe, stepObservation, stepAres, configureCamera, resetMemory, clearLastPositions, markPatrolPoints, createPatrolPointAt, setPatrolWeight, setProfile, setPanelView, assignPatrol, clearPatrol };
+  if (game.user.isGM) game.modules.get(ID).api = { open, openPatrolEditor, autoAssignPatrols, includePatrol, reportAggression, reportNoise, clearNoise, setAlertOverride, setDevelopmentStat, addExperience, recordRelation, recordPattern, resolveHypothesis, setAutoProposals, resolveObservationProposal, relationAssessment, resolveRelation, recordOutcome, skipOutcome, finishTask, decisionReport, aresKnowledge, setAlertGroup, resetAlertNetwork, broadcastAlertNetwork, mark, plan, apply, undo, initiative, autoTargets, visionState, markZone, setThreat, observe, stepObservation, stepAres, configureCamera, resetMemory, clearLastPositions, markPatrolPoints, createPatrolPointAt, setPatrolWeight, setProfile, setPanelView, assignPatrol, clearPatrol };
 });
 Hooks.on('getSceneControlButtons', controls => {
   if (!game.user.isGM) return;
@@ -1268,7 +1314,7 @@ Hooks.on('getSceneControlButtons', controls => {
   const tiles=controls.find(c=>c.name==='tiles'||c.name==='tile'||c.layer==='tiles');
   if(tiles)tiles.tools.push({name:'cpr-patrol-editor',title:'Patrole Aresa',icon:'fas fa-route',button:true,onClick:openPatrolEditor});
 });
-Hooks.on('canvasReady', () => { cancelPatrolPlacement();draft=null; last=null; lastPlan=null; priorityId=null; targetMode='auto'; visionCache=null; refresh();queueObservation(); });
+Hooks.on('canvasReady', () => { visibilityBaseline=null; cancelPatrolPlacement();draft=null; last=null; lastPlan=null; priorityId=null; targetMode='auto'; visionCache=null; refresh();queueObservation(); });
 Hooks.on('updateToken', () => { if (!busy) { draft=null; refresh();queueObservation(); } });
 Hooks.on('createToken', () => { draft=null; refresh();queueObservation(); });
 Hooks.on('deleteToken', () => { draft=null; refresh();queueObservation(); });

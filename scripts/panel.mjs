@@ -2,7 +2,7 @@
 import { domainNames, normalizeDomains, defaultDomains, domainProgress } from './development.mjs';
 import { outcomeKinds, outcomeResults, outcomeSummary, pendingOutcomes, executionLabels, activeOutcomeTask } from './outcomes.mjs';
 import { relationEvents } from './relations.mjs';
-import { patternKinds, patternScopes, patternReview } from './patterns.mjs';
+import { patternKinds, patternScopes, patternReview, pendingProposals, proposalLimit } from './patterns.mjs';
 export const escape = text => String(text ?? '').replace(/[&<>"']/g,
   c => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[c]));
 const button=(action,label,icon,cls='')=>`<button type="button" class="${cls}" data-action="${action}"><i class="fas fa-${icon}" aria-hidden="true"></i> ${label}</button>`;
@@ -22,7 +22,7 @@ function domainCardMarkup(key){
 export function panelMarkup({hasMembers=false,debug=false}={}) {
   const view=debug?'debug':'session';
   return `<section class="cpr-horde" data-view="${view}">
-    <header class="hc-header"><div><span class="hc-eyebrow">NARZĘDZIA MISTRZA GRY</span><h2>Sterowanie grupą NPC</h2><p>Planowanie ruchu na aktualnej scenie</p></div><span class="hc-version">v0.3.41 · CPR</span></header>
+    <header class="hc-header"><div><span class="hc-eyebrow">NARZĘDZIA MISTRZA GRY</span><h2>Sterowanie grupą NPC</h2><p>Planowanie ruchu na aktualnej scenie</p></div><span class="hc-version">v0.3.42 · CPR</span></header>
     <nav class="hc-view-switch" aria-label="Widok panelu">
       <button type="button" data-action="view-session" aria-pressed="${!debug}"><i class="fas fa-dice" aria-hidden="true"></i> Sesja</button>
       <button type="button" data-action="view-debug" aria-pressed="${debug}"><i class="fas fa-bug" aria-hidden="true"></i> Debug / konfiguracja</button>
@@ -59,6 +59,10 @@ export function panelMarkup({hasMembers=false,debug=false}={}) {
           <label>Opis (opcjonalny)<textarea data-pattern-note rows="2" maxlength="500" placeholder="Co faktycznie Ares zaobserwował?"></textarea></label>
           ${button('pattern-record','Potwierdź obserwację','eye','hc-primary')}
           <div data-pattern-journal aria-live="polite"></div>
+          <h4>Propozycje obserwacji RPG</h4>
+          <label><input type="checkbox" data-auto-proposals> Zbieraj propozycje zmian widoczności</label>
+          <p class="hc-help">Wymaga wspólnego wzroku i zbierania obserwacji. Zatwierdzaj tylko rzeczywiste zdarzenia fabularne, nie ruchy testowe.</p>
+          <div data-observation-proposals aria-live="polite"></div>
         </div>
         <div class="hc-experience">
           <h4>Pamięć długoterminowa: wyniki decyzji</h4>
@@ -168,7 +172,7 @@ export function panelMarkup({hasMembers=false,debug=false}={}) {
 
 export function patrolEditorMarkup(){
   return `<section class="cpr-horde hc-patrol-editor">
-    <header class="hc-header"><div><span class="hc-eyebrow">TILE CONTROLS</span><h2>Edytor patroli Aresa</h2><p>Waga 0: punkt poszukiwania. Wagi 1–5: patrol.</p></div><span class="hc-version">v0.3.41 · CPR</span></header>
+    <header class="hc-header"><div><span class="hc-eyebrow">TILE CONTROLS</span><h2>Edytor patroli Aresa</h2><p>Waga 0: punkt poszukiwania. Wagi 1–5: patrol.</p></div><span class="hc-version">v0.3.42 · CPR</span></header>
     <div class="hc-section"><h3>Punkty patrolowe</h3><div class="hc-section-body">
       <div class="hc-fields"><label>Trasa<input data-patrol-name list="hc-patrol-route-options" type="text" maxlength="40" value="Patrol A"><datalist id="hc-patrol-route-options" data-patrol-options></datalist></label><label>Waga (0–5; 0 = szukanie)<input type="number" data-patrol-weight min="0" max="5" value="3"></label><label>Nr istniejącego Tile (0 = następny)<input type="number" data-patrol-order min="0" max="9999" value="0"></label><label>Losowe pole wokół punktu (0–2)<input type="number" data-point-tolerance min="0" max="2" value="1"></label><label>Strategia<select data-patrol-strategy><option value="ordered">Stała kolejność</option><option value="adaptive">Zmienne priorytety</option></select></label></div>
       <div class="hc-action-grid">${button('patrol-create','Umieść punkty patrolu','map-marker-alt','hc-primary')}${button('search-create','Umieść punkty poszukiwań','search','hc-primary')}${button('patrol-point','Oznacz istniejący Tile','map-pin')}${button('patrol-weight','Zmień wagę','sliders-h')}${button('patrol-unpoint','Usuń oznaczenie Tile','eraser')}</div>
@@ -333,4 +337,11 @@ export function knowledgeMarkup(value){
     (legacyOutcomes?help('Starsze oceny pojedynczych planów: '+legacyOutcomes+'. Pozostają w dzienniku, ale nie są liczone jako wyniki zadań.'):'' )+
     (experiences.length?experiences.map(r=>`<article class="hc-experience-entry"><strong>${escape(outcomeKinds[r.kind])}</strong><small>Oceny rozstrzygnięte: ${r.resolved} z ${r.total} • sukcesy: ${r.success} • częściowe: ${r.partial} • porażki: ${r.failure} • nierozstrzygnięte: ${r.unknown}</small><p>${escape(descriptions[r.observation])}${r.resolved>=3?' • pełne powodzenie: '+r.rate+'% rozstrzygniętych ocen.':'.'}</p></article>`).join(''):help('Brak doświadczeń. Dodaj rzeczywiste oceny MG w zakładce Rozwój.'));
   return `<div class="hc-knowledge-grid">${card('decision','Bieżąca decyzja',decision)}${card('fact','Potwierdzone obserwacje',live)}${card('memory','Ostatnio zapamiętane',saved)}${card('inference','Założenia i brakujące informacje',inference)}${card('judgment','Ocena Mistrza Gry',judgment)}${card('memory','Analiza doświadczeń',review)}${card('fact','Wzorce obserwacji RPG',patternReviewMarkup(patterns))}${card('inference','Hipotezy fabularne Aresa',hypothesisMarkup(hypotheses))}</div>`;
+}
+
+export function proposalMarkup(journal){
+  const rows=pendingProposals(journal);
+  return help('Do potwierdzenia: '+rows.length+' / '+proposalLimit+'. Same zmiany widoczności, nie zamiary postaci.')+
+    (journal?.proposalOverflow?help('Kolejka była pełna. Niezapisane propozycje: '+Number(journal.proposalOverflow)+'.'): '')+
+    (rows.length?rows.map(p=>`<article class="hc-experience-entry"><strong>${escape(patternKinds[p.kind])} · ${escape(p.subject)}</strong><small>Propozycja #${escape(p.id)} · ${escape(p.at)}</small><button type="button" class="hc-primary" data-action="proposal-accept" data-proposal-id="${escape(p.id)}">Potwierdź</button> <button type="button" data-action="proposal-reject" data-proposal-id="${escape(p.id)}">Odrzuć</button></article>`).join(''):help('Brak propozycji do oceny.'));
 }

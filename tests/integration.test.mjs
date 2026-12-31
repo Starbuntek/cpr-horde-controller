@@ -844,3 +844,40 @@ test('GM narrative hypothesis review is persistent and never alters game or camp
  assert.equal(JSON.stringify(scene.getFlag(ns,'memory')),memory);
  assert.deepEqual(tokens.map(t=>[t.id,t.document.x,t.document.y]),coords);
 });
+
+test('opt-in automatic RPG proposals accept only reviewed observations and never change other game data',async()=>{
+ const ns='cpr-horde-controller';
+ const stealth=tokens.find(t=>t.id==='stealth');
+ for(const t of tokens.filter(t=>t!==a&&t!==b))t.document.hidden=true;
+ a.document.x=100;a.document.y=100;b.document.x=100;b.document.y=600;
+ for(const t of [a,b]){t.document.hidden=false;t.document.sight.enabled=true;t.document.sight.range=null;}
+ scene.walls.splice(0);game.users=[{isGM:false,character:{id:'stealth'}}];game.user.targets.clear();
+ stealth.document.hidden=false;stealth.document.x=800;stealth.document.y=100;
+ CONFIG.Canvas.polygonBackends.sight.create=()=>({contains:x=>x<500});
+ await game.settings.set(ns,'memoryEnabled',true);await game.settings.set(ns,'sharedVision',true);
+ await api.resetMemory();await api.setProfile('auto');
+ const original=game.settings.get(ns,'patternJournal');const before=original.entries.length;
+ await api.setAutoProposals(true);
+ assert.equal((game.settings.get(ns,'patternJournal').proposals??[]).length,0);
+ stealth.document.x=300;await api.observe();
+ assert.deepEqual(game.settings.get(ns,'patternJournal').proposals.map(p=>p.kind),['contactSeen']);
+ await api.observe();
+ assert.equal(game.settings.get(ns,'patternJournal').proposals.length,1);
+ stealth.document.x=800;await api.observe();
+ const journal=game.settings.get(ns,'patternJournal');assert.equal(journal.entries.length,before);
+ assert.deepEqual(journal.proposals.map(p=>p.kind),['contactSeen','contactLost']);
+ const mem=JSON.stringify(scene.getFlag(ns,'memory')),coords=tokens.map(t=>[t.id,t.document.x,t.document.y]);
+ const keys=['developmentStats','relationJournal','outcomeJournal','patternInterpretations'];
+ const values=keys.map(k=>JSON.stringify(game.settings.get(ns,k)));
+ game.user.isGM=false;try{await assert.rejects(api.resolveObservationProposal(journal.proposals[0].id,'accepted'),/Tylko MG/);}finally{game.user.isGM=true;}
+ await api.resolveObservationProposal(journal.proposals[0].id,'accepted');
+ await api.resolveObservationProposal(journal.proposals[1].id,'rejected');
+ assert.equal(game.settings.get(ns,'patternJournal').entries.length,before+1);
+ assert.equal(game.settings.get(ns,'patternJournal').proposals.length,0);
+ assert.equal(JSON.stringify(scene.getFlag(ns,'memory')),mem);
+ assert.deepEqual(tokens.map(t=>[t.id,t.document.x,t.document.y]),coords);
+ assert.deepEqual(keys.map(k=>JSON.stringify(game.settings.get(ns,k))),values);
+ await api.setAutoProposals(false);
+ stealth.document.x=300;await api.observe();
+ assert.equal(game.settings.get(ns,'patternJournal').proposals.length,0);
+});

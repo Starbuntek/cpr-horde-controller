@@ -307,3 +307,6 @@ Rozwój → Obserwacje zachowań w kampanii RPG. MG oznacza odrębne zdarzenie (
 ## Hipotezy fabularne Aresa (0.3.41)
 
 W zakładce Analiza wyświetlane są propozycje interpretacji wybranych powtarzających się obserwacji fabularnych (co najmniej trzy odrębne zdarzenia dotyczące tego samego fikcyjnego podmiotu). Obserwacja nie wyjaśnia intencji; odmienne zachowania są sygnalizowane. MG może przyjąć lub odrzucić propozycję niezależnie od alarmu i mechaniki. Oceny zapisują się osobno w świecie; nowe zdarzenie umożliwia ponowną ocenę. Brak automatycznej zmiany statystyk, relacji, ruchu lub działań NPC.
+
+### 0.3.42 — Propozycje obserwacji RPG
+W **Rozwój → Propozycje obserwacji RPG** MG może włączyć opcjonalną kolejkę zmian widoczności. Wspólny wzrok i zbieranie obserwacji muszą być aktywne. Pierwsza poprawna próbka ustanawia punkt odniesienia; kolejne mogą proponować nawiązanie lub utratę kontaktu z fikcyjnym tokenem. Nie odczytuje czatu, rzutów ani kart postaci i nie ocenia intencji. Zmiana sceny, wyłączenie obserwacji lub nieprawidłowy pomiar unieważniają punkt odniesienia. Kolejka mieści 50 propozycji; nie nadpisuje starszych. Potwierdzenie dopiero dodaje obserwację do dziennika, odrzucenie usuwa wyłącznie propozycję; żadne nie zmienia alarmu, statystyk, relacji ani poleceń ruchu. Podczas testów można pozostawić funkcję wyłączoną.
