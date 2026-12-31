@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="pl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ARES / Poligon 2D RPG</title>
+<style>
+:root{color-scheme:dark;--bg:#08141c;--panel:#10242e;--line:#31505e;--cyan:#6de2e2;--text:#e5f3f5;--muted:#a0b7bc;--amber:#eab66c}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 10% 0%,#153547,var(--bg) 62%);color:var(--text);font:15px/1.45 system-ui,sans-serif}
+main{max-width:1260px;margin:auto;padding:28px 24px}header{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;border-bottom:1px solid var(--line);padding-bottom:18px;margin-bottom:24px}
+h1{font-size:clamp(25px,4vw,36px);margin:0;font-weight:650;letter-spacing:-.04em}h2{font-size:17px;margin:0 0 12px;color:var(--cyan)}h3{font-size:15px;margin:0 0 7px}.kicker{color:var(--cyan);font:700 11px/1.4 monospace;letter-spacing:.18em}.sub{color:var(--muted);margin:4px 0 0}.badge{border:1px solid var(--line);border-radius:8px;padding:8px 12px;color:var(--muted);font:600 12px monospace;white-space:nowrap}
+.layout{display:grid;grid-template-columns:minmax(0,1.8fr) minmax(270px,1fr);gap:18px}.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:17px;min-width:0}
+.bar{display:flex;gap:7px;flex-wrap:wrap;margin-bottom:10px}button{font:inherit;color:var(--text);background:#193644;border:1px solid #42606a;border-radius:6px;padding:7px 10px;cursor:pointer}button:hover,button:focus-visible{outline:2px solid var(--cyan);outline-offset:1px}button[aria-pressed=true]{color:#082024;background:var(--cyan);border-color:var(--cyan);font-weight:700}
+.board{width:100%;display:grid;grid-template-columns:repeat(14,minmax(0,1fr));gap:2px;border:1px solid #31505e;background:#071119;padding:3px;border-radius:8px}
+.cell{display:grid;place-items:center;aspect-ratio:1;border:1px solid #274552;background:#142b36;padding:0;min-width:0;border-radius:2px;font:700 clamp(10px,2.1vw,20px) monospace}
+.cell.lit{background:#204b52;border-color:#376c70}.cell.wall{background:repeating-linear-gradient(135deg,#45535c,#45535c 4px,#394854 4px,#394854 8px);border-color:#677783}.cell.obs{background:#6de2e2;color:#04181c}.cell.contact{background:#e8bc78;color:#1c150d}.cell.contact.lit{outline:2px solid #f6e1bb;outline-offset:-2px}.cell.memory{border:2px dashed var(--amber)}.cell:focus-visible{outline:2px solid #fff;z-index:1}
+.legend{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin:12px 0}.dot{display:inline-block;width:11px;height:11px;margin-right:5px;border-radius:2px}.dot.lit{background:#376c70}.dot.wall{background:#677783}.dot.obs{background:var(--cyan)}.dot.contact{background:var(--amber)}
+.actions{border-top:1px solid var(--line);padding-top:12px}.summary{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:14px}.metric{border:1px solid var(--line);padding:10px;border-radius:8px;background:#0c1e27}.metric small{display:block;color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.08em}.metric b{font-size:19px;color:var(--text)}.metric b.good{color:var(--cyan)}.metric b.warn{color:var(--amber)}.section{border-top:1px solid var(--line);margin-top:14px;padding-top:14px}.entry{border:1px solid var(--line);background:#0b1c25;padding:10px;margin:8px 0;border-radius:7px}.entry button{font-size:13px;padding:5px 8px}.entry p{margin:0 0 6px}.quiet{color:var(--muted);font-size:13px}.note{font-size:12px;color:var(--muted);margin:16px 0 0}
+@media(max-width:800px){main{padding:16px 10px}.layout{grid-template-columns:1fr}header{align-items:flex-start}.badge{display:none}.panel{padding:12px}}
+</style></head>
+<body><main><header><div><div class="kicker">ARES / SANDBOX RPG</div><h1>Poligon widoczności 2D</h1><p class="sub">Przestaw pionki i ściany. Zobacz, co rozpoznaje model obserwacji.</p></div><div class="badge">TRYB TESTOWY · OFFLINE</div></header>
+<div class="layout"><section class="panel"><h2>Plansza testowa</h2><div class="bar" id="modes"><button data-mode="observer" aria-pressed="false">Przesuń Aresa (A)</button><button data-mode="contact" aria-pressed="true">Przesuń pionek (B)</button><button data-mode="wall" aria-pressed="false">Dodaj / usuń ścianę</button></div><p class="quiet" id="hint">Kliknij pustą kratkę, aby przesunąć pionek B.</p>
+<div class="board" id="board" role="group" aria-label="Fikcyjna plansza RPG 14 na 9"></div>
+<div class="legend"><span><i class="dot obs"></i>Ares</span><span><i class="dot contact"></i>Pionek B</span><span><i class="dot lit"></i>Widziane pola</span><span><i class="dot wall"></i>Ściana</span><span>Przerywana ramka: ostatnio widziane pole</span></div>
+<div class="bar actions"><button id="step">Krok obserwacji +1</button><button id="forget">Wyczyść ostatnią pozycję</button><button id="reset">Reset fikcyjnego testu</button></div>
+<p class="note">To uproszczona plansza z widocznością kratkową, nie silnik graficzny Foundry. Nie zawiera danych, kart postaci ani map kampanii. Nic nie jest zapisywane poza tą stroną.</p></section>
+<aside class="panel"><h2>Stan Aresa</h2><div class="summary"><div class="metric"><small>Kontakt</small><b id="seen">—</b></div><div class="metric"><small>Krok obserwacji</small><b id="tick">0</b></div><div class="metric"><small>Stan fabularny</small><b id="alert">Spokój</b></div><div class="metric"><small>Wrogość</small><b>Nie</b></div></div><p class="quiet" id="memory">Brak ostatniej pozycji.</p>
+<div class="section"><h3>Propozycje do oceny MG <span id="count"></span></h3><div id="queue"></div></div><div class="section"><h3>Potwierdzony dziennik testu</h3><div id="history"></div></div></aside></div>
+<p class="note">Ares nie przesuwa pionków ani nie zmienia wrogości. Zmiany widoczności to tylko propozycje fikcyjnych zdarzeń do potwierdzenia.</p>
+</main><script>
+/*__ARES_LAB_SCRIPT__*/
+</script></body></html>

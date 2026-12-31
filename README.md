@@ -310,3 +310,6 @@ W zakładce Analiza wyświetlane są propozycje interpretacji wybranych powtarza
 
 ### 0.3.42 — Propozycje obserwacji RPG
 W **Rozwój → Propozycje obserwacji RPG** MG może włączyć opcjonalną kolejkę zmian widoczności. Wspólny wzrok i zbieranie obserwacji muszą być aktywne. Pierwsza poprawna próbka ustanawia punkt odniesienia; kolejne mogą proponować nawiązanie lub utratę kontaktu z fikcyjnym tokenem. Nie odczytuje czatu, rzutów ani kart postaci i nie ocenia intencji. Zmiana sceny, wyłączenie obserwacji lub nieprawidłowy pomiar unieważniają punkt odniesienia. Kolejka mieści 50 propozycji; nie nadpisuje starszych. Potwierdzenie dopiero dodaje obserwację do dziennika, odrzucenie usuwa wyłącznie propozycję; żadne nie zmienia alarmu, statystyk, relacji ani poleceń ruchu. Podczas testów można pozostawić funkcję wyłączoną.
+
+### Poligon RPG 2D (narzędzie deweloperskie)
+Niezależna demonstracja z fikcyjną siatką 14×9, ścianami, obserwatorem i pionkiem. `node dev/build-ares-lab.mjs` tworzy samodzielny plik `dev/ARES-Poligon-2D.html`, który można otworzyć offline w przeglądarce. Używa produkcyjnych funkcji pamięci i propozycji, ale uproszczonego pomiaru widoczności; nie zastępuje testu Foundry. Zmiany w poligonie pozostają w pamięci strony, nie wpływają na kampanię. Testy: `node --test tests/lab.test.mjs`.
