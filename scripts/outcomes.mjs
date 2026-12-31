@@ -11,6 +11,27 @@ export const outcomeKinds=Object.freeze({
 });
 export const outcomeResults=Object.freeze({success:'Powodzenie',partial:'Częściowe powodzenie',failure:'Niepowodzenie',unknown:'Brak rozstrzygnięcia'});
 export const emptyOutcomes=()=>({entries:[]});
+export const pendingOutcomeLimit=50;
+export const pendingOutcomes=journal=>Array.isArray(journal?.pending)?journal.pending:[];
+export const executionLabels=Object.freeze({completed:'Wykonany',contact:'Przerwany: wykryty kontakt',interrupted:'Przerwany: wykonanie nieukończone'});
+// Kolejka ocen RPG: tylko ogólny kontekst, nie pozycje, identyfikatory postaci ani gotowe wyniki.
+export function enqueueOutcome(journal,context,execution='completed'){
+  if(!context||!Object.hasOwn(outcomeKinds,context.kind)||!Object.hasOwn(executionLabels,execution))return {journal,key:null};
+  const pending=pendingOutcomes(journal);
+  if(pending.length>=pendingOutcomeLimit)return {journal,key:null,full:true};
+  const next= Math.max(Number(journal?.nextPending)||0,...pending.map(p=>Number(p.key)||0))+1;
+  const item={key:next,kind:context.kind,auto:Boolean(context.auto),participants:Math.max(0,Math.trunc(Number(context.participants)||0)),at:String(context.at),stats:normalizeDomains(context.stats),execution};
+  return {journal:{...journal,pending:[...pending,item],nextPending:next},key:next};
+}
+export function removePendingOutcome(journal,key){
+  const pending=pendingOutcomes(journal);
+  return pending.some(p=>p.key===key)?{...journal,pending:pending.filter(p=>p.key!==key)}:journal;
+}
+export function resolvePendingOutcome(journal,key,result,note,stats,now=new Date()){
+  const context=pendingOutcomes(journal).find(p=>p.key===key);
+  if(!context)throw new Error('Nie znaleziono decyzji do oceny. Odśwież listę.');
+  return removePendingOutcome(appendOutcome(journal,{kind:context.kind,result,note,context},stats,now),key);
+}
 export function planOutcomeContext({mode,auto,output,stats},now=new Date()){
   if(!Object.hasOwn(outcomeKinds,mode))return null;
   if(!Array.isArray(output)||!output.length)return null;
@@ -26,8 +47,8 @@ export function appendOutcome(journal,{kind,result,note,context=null},stats,now=
   const entries=Array.isArray(journal?.entries)?journal.entries:[];
   if(entries.length>=1000)throw new Error('Dziennik ma 1000 wpisów. Zachowaj historię przed rozszerzeniem.');
   // Jawna allowlista pól eliminuje prywatne identyfikatory oraz pozycje.
-  const source=context?{auto:Boolean(context.auto),participants:Math.max(0,Math.trunc(Number(context.participants)||0)),at:String(context.at??now.toISOString())}:null;
-  return {entries:[...entries,{kind,result,note:text,at:now.toISOString(),stats:normalizeDomains(context?.stats??stats),source}]};
+  const source=context?{auto:Boolean(context.auto),participants:Math.max(0,Math.trunc(Number(context.participants)||0)),at:String(context.at??now.toISOString()),...(Object.hasOwn(executionLabels,context.execution)?{execution:context.execution}:{})}:null;
+  return {...journal,entries:[...entries,{kind,result,note:text,at:now.toISOString(),stats:normalizeDomains(context?.stats??stats),source}]};
 }
 export function outcomeSummary(journal){
   const summary={};

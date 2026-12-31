@@ -289,3 +289,7 @@ Komunikat o przerwanym ruchu pokazuje imiona i liczbę kontaktów, których NPC 
 ## 0.3.37 - analiza doświadczeń
 
 W zakładce Analiza znajduje się osobny odczyt ocen MG z dziennika wyników sesji RPG. Dla każdej zapisanej kategorii pokazuje liczebność, wyniki pełne, częściowe i niepowodzenia, a także nierozstrzygnięte. Odsetek pełnych powodzeń dotyczy tylko rozstrzygniętych ocen. Przy mniej niż trzech rozstrzygnięciach nie wyświetla procentu ani opisu większości; to prosta granica prezentacji, nie miara istotności statystycznej. Przy większej próbce opisuje wyłącznie większość historycznych wpisów lub brak większości. Nie zakłada porównywalności różnych sytuacji, nie prognozuje wyników, nie zmienia rozwoju, alarmu ani zachowania NPC. Nie odczytuje kart, map, tożsamości ani treści notatek.
+
+## 0.3.38 - kolejka decyzji RPG do oceny
+
+Rozwój → Pamięć długoterminowa: wyniki decyzji. Zamiast jednego chwilowego planu jest kolejka maksymalnie 50 ogólnych kontekstów, wspólna dla scen świata i zachowana po odświeżeniu. Obejmuje ukończone wykonanie, przerwanie wskutek kontaktu oraz nieukończone wykonanie po faktycznym ruchu. Nie zawiera pozycji, nazw NPC ani ukrytych informacji. Wynik nadal wybiera MG; przerwanie nie oznacza porażki. Można wybrać starszy plan i ocenić go bądź pominąć bez wpisu do dziennika. Pełna kolejka ostrzega, nie usuwa starszych pozycji. Cofnięcie ostatniego ruchu usuwa tylko odpowiadający mu nieoceniony kontekst; wcześniej zatwierdzone oceny pozostają. Bez zmian mechaniki gry i alarmu. Wcześniejsze wpisy dziennika są zachowane.

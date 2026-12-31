@@ -6,12 +6,12 @@ import { collectZones } from './zones.mjs';
 import { assessRisk, threatValue } from './risk.mjs';
 import { decisionReport as buildDecisionReport } from './diagnostics.mjs';
 import { knowledgeSnapshot, contactInterruptionMessage } from './knowledge.mjs';
-import { appendOutcome, emptyOutcomes, planOutcomeContext } from './outcomes.mjs';
+import { appendOutcome, emptyOutcomes, planOutcomeContext, enqueueOutcome, pendingOutcomes, pendingOutcomeLimit, removePendingOutcome, resolvePendingOutcome } from './outcomes.mjs';
 import { appendRelation, assessRelations, emptyRelations } from './relations.mjs';
 import { limitBehavior, defaultDomains, normalizeDomains, domainCapabilities, appendExperience } from './development.mjs';
 import { emptyMemory, observeMemory, memoryView, forgetLastPositions, setHostility, checkMemory, updateRoomMemory, updateInspectionMemory, cameraSweep, nextCamera, aresBehavior, alertLevel, setNoise, mergedAlertLevel, localBroadcastLevel, networkBehavior } from './memory.mjs';
 import { collectRoutes, routeName, patrolWeight, regularRoutes, planPatrol, planAdaptivePatrol, advancePatrolHistory, autoAssignRoutes, planGuards, protectedPatrolIds } from './patrol.mjs';
-import { escape, panelMarkup, experienceMarkup, relationMarkup, outcomesMarkup, knowledgeMarkup, domainProgressMarkup, patrolEditorMarkup, alertMeterMarkup, metricsMarkup, detectedMarkup, tokenLabels, stateMarkup, visibilityMarkup, membersMarkup, planMarkup, riskMarkup, memoryMarkup, patrolMarkup } from './panel.mjs';
+import { escape, panelMarkup, experienceMarkup, relationMarkup, outcomesMarkup, pendingOutcomeOptionsMarkup, knowledgeMarkup, domainProgressMarkup, patrolEditorMarkup, alertMeterMarkup, metricsMarkup, detectedMarkup, tokenLabels, stateMarkup, visibilityMarkup, membersMarkup, planMarkup, riskMarkup, memoryMarkup, patrolMarkup } from './panel.mjs';
 
 // Identyfikator modułu jest również przestrzenią nazw dla flag i ustawień Foundry.
 const ID = 'cpr-horde-controller';
@@ -21,7 +21,7 @@ let patrolEditor=null;
 let draft = null; // plan czekający na akceptację MG
 let last = null; // pozycje pozwalające cofnąć ostatni ruch
 let lastPlan = null;
-let pendingOutcome = null; // wykonany plan, którego wyniku MG jeszcze nie ocenił
+let outcomeWrites=Promise.resolve(); // serializuje zapisy kolejki i ocen w tym kliencie
 let busy = false;
 let priorityId = null; // priorytet MG dla danej sceny
 let targetMode = 'auto';
@@ -474,17 +474,53 @@ async function resolveRelation(approve,key){
   refresh();
   return relationAssessment();
 }
-// Ocena w dzienniku jest zapisem MG, nie regułą zmieniającą zachowanie.
+// Oceny i kolejka zapisują się razem, bez automatycznego rozstrzygania wyniku.
+function updateOutcomes(change){
+  const job=outcomeWrites.then(async()=>{
+    const old=game.settings.get(ID,'outcomeJournal');
+    const next=change(old);
+    if(next!==old)await game.settings.set(ID,'outcomeJournal',next);
+    return next;
+  });
+  outcomeWrites=job.catch(()=>{});
+  return job;
+}
+async function retainOutcome(current,stats,execution,run){
+  const context=planOutcomeContext({mode:current.mode,auto:current.auto,output:current.output,stats});
+  if(!context)return;
+  try{
+    let key=null,full=false;
+    await updateOutcomes(old=>{const added=enqueueOutcome(old,context,execution);key=added.key;full=added.full;return added.journal;});
+    if(key!==null)run.outcomeKey=key;
+    if(full)warn('Kolejka '+pendingOutcomeLimit+' decyzji jest pełna. Oceń lub pomiń wcześniejsze pozycje; nowy kontekst nie został zapisany.');
+  }catch(error){warn('Nie udało się zachować kontekstu decyzji do oceny.');console.error(ID,error);}
+}
+function outcomeKey(kind,journal){
+  if(kind==='last'){
+    const context=pendingOutcomes(journal).at(-1);
+    if(!context)throw new Error('Brak ostatniego wykonanego planu do oceny.');
+    return context.key;
+  }
+  return typeof kind==='string'&&/^pending:[0-9]+$/.test(kind)?Number(kind.slice(8)):null;
+}
 async function recordOutcome(kind,result,note=''){
   gm();
-  const context=kind==='last'?pendingOutcome:null;
-  if(kind==='last'&&!context)throw new Error('Brak ostatniego wykonanego planu do oceny.');
-  const next=appendOutcome(game.settings.get(ID,'outcomeJournal'),{kind:context?.kind??kind,result,note,context},developmentStats());
-  await game.settings.set(ID,'outcomeJournal',next);
-  if(context&&pendingOutcome===context)pendingOutcome=null;
-  refresh();
-  return next.entries.at(-1);
+  const next=await updateOutcomes(old=>{
+    const key=outcomeKey(kind,old);
+    return key===null?appendOutcome(old,{kind,result,note},developmentStats()):resolvePendingOutcome(old,key,result,note,developmentStats());
+  });
+  refresh();return next.entries.at(-1);
 }
+async function skipOutcome(kind){
+  gm();
+  await updateOutcomes(old=>{
+    const key=outcomeKey(kind,old);
+    if(key===null||!pendingOutcomes(old).some(p=>p.key===key))throw new Error('Wybierz oczekujący plan do pominięcia.');
+    return removePendingOutcome(old,key);
+  });
+  refresh();
+}
+function contactStop(message){const error=new Error(message);error.outcomeContact=true;return error;}
 async function setAlertGroup(name=''){
   gm();const raw=name===false?false:String(name??'').trim();
   if(raw!==false&&raw.length>40)throw new Error('Nazwa grupy: maksymalnie 40 znaków.');
@@ -786,7 +822,7 @@ async function applyParallel(current,entries){
       ((p.investigate||p.mode==='guard')&&visible.some(t=>!current.visibleAtPlan.includes(t.id))));
     if(interrupted){
       if(memoryEnabled())await observe();
-      throw new Error(escape(contactInterruptionMessage(interrupted.mode,visible,current.visibleAtPlan)));
+      throw contactStop(escape(contactInterruptionMessage(interrupted.mode,visible,current.visibleAtPlan)));
     }
     for(const {id} of batch){
       const p=plans.find(q=>q.id===id);
@@ -805,10 +841,10 @@ async function apply() {
   const current = draft;
   draft = null;
   lastPlan = null;
-  pendingOutcome = null;
   const outcomeStats=developmentStats();
   const entries = [];
   last = { sceneId:canvas.scene.id, entries, ...(current.adapting?{historyBefore:patrolHistory()}:{} ) };
+  const outcomeRun=last;
   try {
     // Otwarcie drzwi pozostaje działaniem osobnym; pozostałe kroki są grupowane.
     if(!current.output.some(p=>p.doorId))await applyParallel(current,entries);
@@ -829,7 +865,7 @@ async function apply() {
         const visible=visionState().visible;
         if((p.mode==='patrol'||(p.mode==='search'&&!p.investigate&&(current.auto||p.room)))&&visible.length||(p.investigate||p.mode==='guard')&&visible.some(t=>!current.visibleAtPlan.includes(t.id))){
           if(memoryEnabled())await observe();
-          throw new Error(escape(contactInterruptionMessage(p.mode,visible,current.visibleAtPlan)));
+          throw contactStop(escape(contactInterruptionMessage(p.mode,visible,current.visibleAtPlan)));
         }
       }
       if(p.doorId){
@@ -839,7 +875,7 @@ async function apply() {
         visionCache=null;
         if(memoryEnabled())await observe();
         const visible=visionState().visible;
-        if(visible.some(t=>!p.investigate||!current.visibleAtPlan.includes(t.id)))throw new Error(escape(contactInterruptionMessage('door',visible,current.visibleAtPlan)));
+        if(visible.some(t=>!p.investigate||!current.visibleAtPlan.includes(t.id)))throw contactStop(escape(contactInterruptionMessage('door',visible,current.visibleAtPlan)));
       }
       if(p.mode==='patrol')await token.document.setFlag(ID,'patrolCursor',p.patrolCursor);
     }
@@ -853,9 +889,13 @@ async function apply() {
       const reached=current.output.filter(p=>p.mode==='search'&&p.arrived&&!p.room&&!p.investigate&&!p.noise).map(p=>p.goalId);
       await observe({checked:current.searchRooms?[]:reached,roomStart:current.searchRooms?reached:[],roomVisited:current.output.filter(p=>p.room&&p.arrived&&!p.investigate),inspectionVisited:current.output.filter(p=>p.room&&p.arrived&&p.investigate),roomDone:current.roomDone,noiseChecked:current.output.some(p=>p.noise&&p.arrived),noiseResponder:current.output.find(p=>p.noise)?.id??null});
     }
-    // Dopiero poprawnie zakończony plan jest dostępny do oceny.
-    pendingOutcome=planOutcomeContext({mode:current.mode,auto:current.auto,output:current.output,stats:outcomeStats});
+    // Ukończone wykonanie jest kontekstem, nie automatycznym wynikiem.
+    await retainOutcome(current,outcomeStats,'completed',outcomeRun);
     info(`Wykonano plan dla ${entries.length} tokenów. Rzuty i obrażenia rozlicz w CPR.`);
+  } catch(error){
+    if(error.outcomeContact||entries.some(e=>e.start.x!==e.end.x||e.start.y!==e.end.y))
+      await retainOutcome(current,outcomeStats,error.outcomeContact?'contact':'interrupted',outcomeRun);
+    throw error;
   } finally { refresh(); }
 }
 async function undo() {
@@ -877,7 +917,9 @@ async function undo() {
   await canvas.scene.updateEmbeddedDocuments('Token', last.entries.map(e => ({ _id:e.id,...e.start })), { animate:false });
   for(const entry of last.entries)if(Object.hasOwn(entry,'patrolBefore')){const t=byId(entry.id);if(entry.patrolBefore===null)await t.document.unsetFlag(ID,'patrolCursor');else await t.document.setFlag(ID,'patrolCursor',entry.patrolBefore);}
   if(last.historyAfter&&JSON.stringify(patrolHistory())===JSON.stringify(last.historyAfter))await canvas.scene.setFlag(ID,'patrolHistory',last.historyBefore);
-  last = null; draft = null; lastPlan = null; pendingOutcome=null;
+  const undoneKey=last.outcomeKey;
+  last = null; draft = null; lastPlan = null;
+  if(undoneKey!==undefined)try{await updateOutcomes(old=>removePendingOutcome(old,undoneKey));}catch(error){warn('Cofnięto ruch, ale nie udało się usunąć jego nieocenionego kontekstu.');console.error(ID,error);}
   refresh(); info('Cofnięto ostatni ruch.');
 }
 
@@ -939,10 +981,12 @@ function refresh() {
   if(panelView()==='development'){
     root.find('[data-development-journal]').html(experienceMarkup(game.settings.get(ID,'developmentJournal')));
     root.find('[data-outcome-history]').html(outcomesMarkup(game.settings.get(ID,'outcomeJournal')));
-    root.find('[data-outcome-context]').text(pendingOutcome?'Ostatni wykonany plan: '+profileName(pendingOutcome.kind)+' · '+pendingOutcome.participants+' NPC.':'Brak niewpisanego wykonanego planu. Możesz dodać ręczną obserwację.');
-    root.find('[data-outcome-kind] option[value="last"]').prop('disabled',!pendingOutcome);
-    const kindField=root.find('[data-outcome-kind]');
-    if(!pendingOutcome&&kindField.val()==='last')kindField.val('other');
+    const journal=game.settings.get(ID,'outcomeJournal'),pending=pendingOutcomes(journal);
+    root.find('[data-outcome-context]').text('Do oceny: '+pending.length+' / '+pendingOutcomeLimit+'. Wybierz plan, oceń lub pomiń. Bez automatycznych wyników.');
+    const kindField=root.find('[data-outcome-kind]'),selected=kindField.val();
+    root.find('[data-pending-options]').html(pendingOutcomeOptionsMarkup(journal));
+    if(selected&&kindField.find('option').toArray().some(o=>o.value===selected))kindField.val(selected);
+    else kindField.val(pending.length?'pending:'+pending.at(-1).key:'other');
     for(const key of Object.keys(stats))root.find('[data-domain-progress="'+key+'"]').html(domainProgressMarkup(key,stats));
   }
   root.find('[data-development-status]').text('Rozwój · S '+stats.strategy+' | T '+stats.technology+' | A '+stats.adaptation+' | B '+stats.behaviorism);
@@ -1093,6 +1137,7 @@ function open() {
         const actions = { horde:()=>mark('horde'), target:()=>mark('target'), 'auto-targets':autoTargets,
           cover:()=>mark('cover'), sensor:()=>mark('sensor'), clear:()=>mark(null), select:chooseAll,
           'retreat-tile':()=>markZone('exit'),'retreat-room':()=>markZone('room'),'risk-room':()=>markZone('area'),'clear-zone':()=>markZone(null),
+          'outcome-skip':async()=>{await skipOutcome(html.find('[data-outcome-kind]').val());info('Pominięto ocenę planu. Dziennik wyników pozostaje bez zmian.');},
           'outcome-save':async()=>{
             await recordOutcome(html.find('[data-outcome-kind]').val(),html.find('[data-outcome-result]').val(),html.find('[data-outcome-note]').val());
             html.find('[data-outcome-note]').val('');
@@ -1163,7 +1208,7 @@ Hooks.once('init', () => {
   });
 });
 Hooks.once('ready', () => {
-  if (game.user.isGM) game.modules.get(ID).api = { open, openPatrolEditor, autoAssignPatrols, includePatrol, reportAggression, reportNoise, clearNoise, setAlertOverride, setDevelopmentStat, addExperience, recordRelation, relationAssessment, resolveRelation, recordOutcome, decisionReport, aresKnowledge, setAlertGroup, resetAlertNetwork, broadcastAlertNetwork, mark, plan, apply, undo, initiative, autoTargets, visionState, markZone, setThreat, observe, stepObservation, stepAres, configureCamera, resetMemory, clearLastPositions, markPatrolPoints, createPatrolPointAt, setPatrolWeight, setProfile, setPanelView, assignPatrol, clearPatrol };
+  if (game.user.isGM) game.modules.get(ID).api = { open, openPatrolEditor, autoAssignPatrols, includePatrol, reportAggression, reportNoise, clearNoise, setAlertOverride, setDevelopmentStat, addExperience, recordRelation, relationAssessment, resolveRelation, recordOutcome, skipOutcome, decisionReport, aresKnowledge, setAlertGroup, resetAlertNetwork, broadcastAlertNetwork, mark, plan, apply, undo, initiative, autoTargets, visionState, markZone, setThreat, observe, stepObservation, stepAres, configureCamera, resetMemory, clearLastPositions, markPatrolPoints, createPatrolPointAt, setPatrolWeight, setProfile, setPanelView, assignPatrol, clearPatrol };
 });
 Hooks.on('getSceneControlButtons', controls => {
   if (!game.user.isGM) return;
@@ -1172,7 +1217,7 @@ Hooks.on('getSceneControlButtons', controls => {
   const tiles=controls.find(c=>c.name==='tiles'||c.name==='tile'||c.layer==='tiles');
   if(tiles)tiles.tools.push({name:'cpr-patrol-editor',title:'Patrole Aresa',icon:'fas fa-route',button:true,onClick:openPatrolEditor});
 });
-Hooks.on('canvasReady', () => { cancelPatrolPlacement();draft=null; last=null; lastPlan=null; pendingOutcome=null; priorityId=null; targetMode='auto'; visionCache=null; refresh();queueObservation(); });
+Hooks.on('canvasReady', () => { cancelPatrolPlacement();draft=null; last=null; lastPlan=null; priorityId=null; targetMode='auto'; visionCache=null; refresh();queueObservation(); });
 Hooks.on('updateToken', () => { if (!busy) { draft=null; refresh();queueObservation(); } });
 Hooks.on('createToken', () => { draft=null; refresh();queueObservation(); });
 Hooks.on('deleteToken', () => { draft=null; refresh();queueObservation(); });

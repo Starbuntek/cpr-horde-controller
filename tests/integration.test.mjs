@@ -163,7 +163,12 @@ test('patrol immediately stops after newly seeing a player during movement',asyn
  a.document.x=100;a.document.y=100;a.document.sight.range=null;await game.settings.set('cpr-horde-controller','mode','patrol');
  const planned=api.plan(2,true);assert.equal(planned[0].path.length,2);
  await assert.rejects(api.apply(),/Wykryto cel podczas patrolu.*Nowe kontakty względem planu: 1 \(stealth\)/);assert.equal(a.document.x,200);
+ const journal=game.settings.get('cpr-horde-controller','outcomeJournal');
+ const interrupted=journal.pending.at(-1);
+ assert.equal(interrupted.execution,'contact');assert.equal(interrupted.kind,'patrol');
+ assert.doesNotMatch(JSON.stringify(interrupted),/stealth|"x"|"y"/);
  await api.undo();assert.equal(a.document.x,100);assert.equal(a.document.getFlag('cpr-horde-controller','patrolCursor'),undefined);
+ assert.ok(!game.settings.get('cpr-horde-controller','outcomeJournal').pending.some(v=>v.key===interrupted.key));
  CONFIG.Canvas.polygonBackends.sight.create=()=>({contains:()=>true});a.document.rotation=90;assert.throws(()=>api.plan(2,true),/Wykryto cel/);
 });
 test('Ares cycle previews patrol, stops at visible contact, searches remembered point then returns to patrol',async()=>{
@@ -745,7 +750,8 @@ test('fictional relationship recommendation never changes hostility until explic
 
 test('GM records a fictional completed-plan outcome once without modifying game state',async()=>{
  const ns='cpr-horde-controller';
- runHook('canvasReady'); // Symuluje wejście na scenę i czyści chwilowy kontekst poprzednich testów.
+ await game.settings.set(ns,'outcomeJournal',{entries:[]}); // odrębna, pusta kampania testowa
+ runHook('canvasReady');
  await api.resetMemory();await api.setAlertOverride(null);await api.setProfile('auto');
  await assert.rejects(api.recordOutcome('last','success'),/Brak ostatniego/);
  const planned=await api.stepAres(2,true);assert.ok(planned.length);
@@ -759,6 +765,19 @@ test('GM records a fictional completed-plan outcome once without modifying game 
  assert.equal(JSON.stringify(game.settings.get(ns,'developmentStats')),stats);
  await assert.rejects(api.recordOutcome('last','success'),/Brak ostatniego/);
  const manual=await api.recordOutcome('dialogue','success','Narrative contact');assert.equal(manual.source,null);
+ // Dwie kolejne decyzje w grze pozostają niezależne, również po zmianie sceny.
+ await api.stepAres(2,true);await api.apply();
+ const first=game.settings.get(ns,'outcomeJournal').pending.at(-1);
+ await api.stepAres(2,true);await api.apply();
+ const second=game.settings.get(ns,'outcomeJournal').pending.at(-1);
+ assert.notEqual(first.key,second.key);assert.equal(game.settings.get(ns,'outcomeJournal').pending.length,2);
+ runHook('canvasReady');
+ assert.equal(game.settings.get(ns,'outcomeJournal').pending.length,2);
+ const older=await api.recordOutcome('pending:'+first.key,'partial');
+ assert.equal(older.source.execution,'completed');
+ await assert.rejects(api.recordOutcome('pending:'+first.key,'success'),/Nie znaleziono/);
+ await api.skipOutcome('pending:'+second.key);
+ assert.equal(game.settings.get(ns,'outcomeJournal').pending.length,0);
  const history=JSON.stringify(game.settings.get(ns,'outcomeJournal'));
  await api.clearLastPositions();assert.equal(JSON.stringify(game.settings.get(ns,'outcomeJournal')),history);
  game.user.isGM=false;try{await assert.rejects(api.recordOutcome('other','failure','Test'),/Tylko MG/);}finally{game.user.isGM=true;}

@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {emptyOutcomes,appendOutcome,outcomeSummary,planOutcomeContext,outcomeReview} from '../scripts/outcomes.mjs';
-import {panelMarkup,outcomesMarkup} from '../scripts/panel.mjs';
+import {emptyOutcomes,appendOutcome,outcomeSummary,planOutcomeContext,outcomeReview,enqueueOutcome,pendingOutcomes,pendingOutcomeLimit,removePendingOutcome,resolvePendingOutcome} from '../scripts/outcomes.mjs';
+import {panelMarkup,outcomesMarkup,pendingOutcomeOptionsMarkup} from '../scripts/panel.mjs';
 test('RPG outcome context captures only a generic completed-plan summary',()=>{
  const context=planOutcomeContext({mode:'patrol',auto:true,output:[{id:'secret',x:200,y:100}],stats:{strategy:1}});
  assert.equal(context.kind,'patrol');assert.equal(context.participants,1);assert.equal(context.stats.strategy,1);
@@ -52,4 +52,38 @@ test('historical majority requires three or more resolved entries and a strict m
  assert.equal(outcomeReview(make(['failure','failure','success']))[0].observation,'failure');
  assert.equal(outcomeReview(make(['success','success','failure']))[0].observation,'success');
  assert.equal(outcomeReview(make(['success','partial','failure']))[0].observation,'mixed');
+});
+
+test('interrupted and completed RPG plans queue independently with no automatic grades',()=>{
+ const context=planOutcomeContext({mode:'dialogue',auto:true,output:[{id:'secret',x:200,y:100}],stats:{behaviorism:2}});
+ const first=enqueueOutcome(emptyOutcomes(),{...context,name:'secret-name'},'contact');
+ const second=enqueueOutcome(first.journal,context,'completed');
+ assert.equal(first.key,1);assert.equal(second.key,2);
+ assert.equal(pendingOutcomes(second.journal).length,2);
+ assert.deepEqual(outcomeSummary(second.journal),{});
+ assert.doesNotMatch(JSON.stringify(second.journal),/secret|"x"|"y"/);
+ const restored=JSON.parse(JSON.stringify(second.journal));
+ const rated=resolvePendingOutcome(restored,first.key,'success','',{behaviorism:8});
+ assert.equal(rated.entries[0].source.execution,'contact');
+ assert.equal(rated.entries[0].stats.behaviorism,2);
+ assert.equal(pendingOutcomes(rated)[0].key,second.key);
+ assert.throws(()=>resolvePendingOutcome(rated,first.key,'failure','',{}),/Nie znaleziono/);
+ const manuallyRated=appendOutcome(rated,{kind:'other',result:'unknown',note:'Manual note'},{});
+ assert.equal(pendingOutcomes(manuallyRated).length,1);
+ const skipped=removePendingOutcome(manuallyRated,second.key);
+ assert.equal(pendingOutcomes(skipped).length,0);
+ assert.deepEqual(skipped.entries,manuallyRated.entries);
+ assert.equal(enqueueOutcome(skipped,context).key,3);
+ assert.match(pendingOutcomeOptionsMarkup(restored),/pending:1/);
+ assert.match(pendingOutcomeOptionsMarkup(restored),/Przerwany: wykryty kontakt/);
+ assert.match(outcomesMarkup(rated),/Przerwany: wykryty kontakt/);
+ assert.match(panelMarkup(),/data-action="outcome-skip"/);
+});
+test('full pending queue does not evict prior contexts',()=>{
+ const ctx=planOutcomeContext({mode:'other',output:[{}],stats:{}});
+ let journal=emptyOutcomes();
+ for(let i=0;i<pendingOutcomeLimit;i++)journal=enqueueOutcome(journal,ctx).journal;
+ const result=enqueueOutcome(journal,ctx);
+ assert.equal(result.full,true);assert.equal(result.key,null);assert.equal(result.journal,journal);
+ assert.equal(pendingOutcomes(journal)[0].key,1);
 });
