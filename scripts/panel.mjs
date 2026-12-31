@@ -1,6 +1,6 @@
 /* Warstwa prezentacji. Nie steruje tokenami ani nie zmienia mechaniki gry. */
 import { domainNames, normalizeDomains, defaultDomains, domainProgress } from './development.mjs';
-import { outcomeKinds, outcomeResults, outcomeSummary, pendingOutcomes, executionLabels } from './outcomes.mjs';
+import { outcomeKinds, outcomeResults, outcomeSummary, pendingOutcomes, executionLabels, activeOutcomeTask } from './outcomes.mjs';
 import { relationEvents } from './relations.mjs';
 export const escape = text => String(text ?? '').replace(/[&<>"']/g,
   c => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[c]));
@@ -21,7 +21,7 @@ function domainCardMarkup(key){
 export function panelMarkup({hasMembers=false,debug=false}={}) {
   const view=debug?'debug':'session';
   return `<section class="cpr-horde" data-view="${view}">
-    <header class="hc-header"><div><span class="hc-eyebrow">NARZĘDZIA MISTRZA GRY</span><h2>Sterowanie grupą NPC</h2><p>Planowanie ruchu na aktualnej scenie</p></div><span class="hc-version">v0.3.38 · CPR</span></header>
+    <header class="hc-header"><div><span class="hc-eyebrow">NARZĘDZIA MISTRZA GRY</span><h2>Sterowanie grupą NPC</h2><p>Planowanie ruchu na aktualnej scenie</p></div><span class="hc-version">v0.3.39 · CPR</span></header>
     <nav class="hc-view-switch" aria-label="Widok panelu">
       <button type="button" data-action="view-session" aria-pressed="${!debug}"><i class="fas fa-dice" aria-hidden="true"></i> Sesja</button>
       <button type="button" data-action="view-debug" aria-pressed="${debug}"><i class="fas fa-bug" aria-hidden="true"></i> Debug / konfiguracja</button>
@@ -50,11 +50,12 @@ export function panelMarkup({hasMembers=false,debug=false}={}) {
         </div>
         <div class="hc-experience">
           <h4>Pamięć długoterminowa: wyniki decyzji</h4>
+          <div data-active-task aria-live="polite"></div>${button('task-finish','Zakończ zadanie do oceny','flag-checkered')}
           <p class="hc-help" data-outcome-context></p>
-          <label>Decyzja<select data-outcome-kind><option value="" selected disabled>Wybierz decyzję</option><optgroup label="Plany do oceny" data-pending-options></optgroup><optgroup label="Wpis ręczny">${Object.entries(outcomeKinds).map(([k,label])=>`<option value="${k}">${escape(label)}</option>`).join('')}</optgroup></select></label>
+          <label>Decyzja<select data-outcome-kind><option value="" selected disabled>Wybierz decyzję</option><optgroup label="Zadania i plany do oceny" data-pending-options></optgroup><optgroup label="Wpis ręczny">${Object.entries(outcomeKinds).map(([k,label])=>`<option value="${k}">${escape(label)}</option>`).join('')}</optgroup></select></label>
           <label>Wynik<select data-outcome-result>${Object.entries(outcomeResults).map(([k,label])=>`<option value="${k}" ${k==='unknown'?'selected':''}>${escape(label)}</option>`).join('')}</select></label>
           <label>Wniosek MG<textarea rows="3" maxlength="1000" data-outcome-note placeholder="Jak się sprawdziła ta decyzja w sesji?"></textarea></label>
-          ${button('outcome-save','Zapisz wynik','clipboard-check','hc-primary')} ${button('outcome-skip','Pomiń ocenę planu','forward')}
+          ${button('outcome-save','Zapisz wynik','clipboard-check','hc-primary')} ${button('outcome-skip','Pomiń ocenę','forward')}
           ${help('Historia zapisuje się w świecie RPG. Ocena MG nie zmienia automatycznie rozwoju, alarmu ani ruchu.')}
           <div data-outcome-history aria-live="polite"></div>
         </div>
@@ -106,6 +107,7 @@ export function panelMarkup({hasMembers=false,debug=false}={}) {
       <div class="hc-section-body">
         <div class="hc-fields hc-session-fields"><label>Profil<select data-mode><option value="rush">Wręcz — koordynacja</option><option value="cover">Wręcz + osłony</option><option value="retreat">Wycofanie — bieg (2× MOVE)</option><option value="charge">Szarża — 2× MOVE + atak</option><option value="search">Poszukiwanie ostatniej pozycji</option><option value="patrol">Patrol po trasie</option><option value="auto">Ares — automatyczna reakcja</option></select></label><label>Reakcja Aresa na alarm <select data-alarm-response><option value="hold">Czekaj na MG</option><option value="rush">Wręcz</option><option value="cover">Wręcz + osłony</option><option value="retreat">Wycofanie</option><option value="charge">Szarża (reguła kampanii)</option></select></label></div>
         <div class="hc-command-buttons hc-main-commands">${button('step-ares','Krok','step-forward','hc-primary')}${button('apply','Wykonaj ruch','play','hc-execute')}${button('undo','Cofnij ruch','undo')}</div>
+        <div class="hc-experience"><div data-active-task aria-live="polite"></div>${button('task-finish','Zakończ zadanie do oceny','flag-checkered')}</div>
         <div class="hc-secondary-commands">${button('plan','Przelicz bez kroku','route','hc-subtle')}${button('clear-last-positions','Wyczyść ostatnie pozycje','eraser','hc-subtle')}<span data-debug-only>${button('select-auto','Tryb Aresa','brain','hc-subtle')}</span></div>
         <div class="hc-hostility"><span data-hostility class="hc-help"></span>${button('report-aggression','Agresja drużyny','exclamation-triangle','hc-aggression')}${button('clear-aggression','Zakończ wrogość','handshake','hc-subtle')}</div><div data-assignments class="hc-assignments"></div>
         <details class="hc-relation" open><summary>Ocena Aresa: relacja z drużyną</summary>
@@ -154,7 +156,7 @@ export function panelMarkup({hasMembers=false,debug=false}={}) {
 
 export function patrolEditorMarkup(){
   return `<section class="cpr-horde hc-patrol-editor">
-    <header class="hc-header"><div><span class="hc-eyebrow">TILE CONTROLS</span><h2>Edytor patroli Aresa</h2><p>Waga 0: punkt poszukiwania. Wagi 1–5: patrol.</p></div><span class="hc-version">v0.3.38 · CPR</span></header>
+    <header class="hc-header"><div><span class="hc-eyebrow">TILE CONTROLS</span><h2>Edytor patroli Aresa</h2><p>Waga 0: punkt poszukiwania. Wagi 1–5: patrol.</p></div><span class="hc-version">v0.3.39 · CPR</span></header>
     <div class="hc-section"><h3>Punkty patrolowe</h3><div class="hc-section-body">
       <div class="hc-fields"><label>Trasa<input data-patrol-name list="hc-patrol-route-options" type="text" maxlength="40" value="Patrol A"><datalist id="hc-patrol-route-options" data-patrol-options></datalist></label><label>Waga (0–5; 0 = szukanie)<input type="number" data-patrol-weight min="0" max="5" value="3"></label><label>Nr istniejącego Tile (0 = następny)<input type="number" data-patrol-order min="0" max="9999" value="0"></label><label>Losowe pole wokół punktu (0–2)<input type="number" data-point-tolerance min="0" max="2" value="1"></label><label>Strategia<select data-patrol-strategy><option value="ordered">Stała kolejność</option><option value="adaptive">Zmienne priorytety</option></select></label></div>
       <div class="hc-action-grid">${button('patrol-create','Umieść punkty patrolu','map-marker-alt','hc-primary')}${button('search-create','Umieść punkty poszukiwań','search','hc-primary')}${button('patrol-point','Oznacz istniejący Tile','map-pin')}${button('patrol-weight','Zmień wagę','sliders-h')}${button('patrol-unpoint','Usuń oznaczenie Tile','eraser')}</div>
@@ -259,8 +261,15 @@ export function relationMarkup(view,journal){
   return `<strong class="hc-relation-verdict">${titles[view.recommendation]}</strong>${help(reason)}${recent?`<ul class="hc-relation-history">${recent}</ul>`:''}${controls}`;
 }
 
+export function activeTaskMarkup(journal){
+  const t=activeOutcomeTask(journal);
+  if(!t)return help('Brak aktywnego zadania. Pierwsze wykonanie ruchu rozpocznie nowe.');
+  return `<strong>Aktywne zadanie: ${escape(outcomeKinds[t.kind])}</strong>`+
+    help('Wykonania: '+t.steps+' · przerwane: '+t.interruptions)+
+    help('Ostatni plan: '+escape(outcomeKinds[t.lastKind])+' · '+escape(executionLabels[t.lastExecution])+'. Zamknij zadanie, gdy cel gry został rozstrzygnięty, nie po każdym ruchu.');
+}
 export function pendingOutcomeOptionsMarkup(journal){
-  return pendingOutcomes(journal).slice().reverse().map(p=>`<option value="pending:${Number(p.key)}">${escape('#'+p.key+' · '+outcomeKinds[p.kind]+' · '+executionLabels[p.execution]+' · '+p.participants+' NPC · '+p.at.slice(0,16).replace('T',' ')+ ' UTC')}</option>`).join('');
+  return pendingOutcomes(journal).slice().reverse().map(p=>`<option value="pending:${Number(p.key)}">${escape('#'+p.key+' · '+outcomeKinds[p.kind]+' · '+executionLabels[p.execution]+' · '+(p.steps?p.steps+' kroków, '+p.interruptions+' przerwanych':p.participants+' NPC')+' · '+p.at.slice(0,16).replace('T',' ')+ ' UTC')}</option>`).join('');
 }
 export function outcomesMarkup(journal){
   const entries=Array.isArray(journal?.entries)?journal.entries:[];
@@ -269,13 +278,13 @@ export function outcomesMarkup(journal){
   const rows=Object.entries(summary).map(([kind,c])=>`<tr><th scope="row">${escape(outcomeKinds[kind])}</th><td>${c.success}</td><td>${c.partial}</td><td>${c.failure}</td><td>${c.unknown}</td></tr>`).join('');
   const history=entries.slice(-25).reverse().map(e=>{
     const stats=normalizeDomains(e.stats);
-    return `<article class="hc-experience-entry"><strong>${escape(outcomeKinds[e.kind])} · ${escape(outcomeResults[e.result])}</strong><small>${escape(String(e.at??'').slice(0,10))} · ${e.source?(e.source.auto?'Tryb automatyczny':'Plan ręczny')+' · '+Number(e.source.participants)+' NPC':'Wpis MG'} · S ${stats.strategy} T ${stats.technology} A ${stats.adaptation} B ${stats.behaviorism}</small>${e.source?.execution?`<small>${escape(executionLabels[e.source.execution])}</small>`:''}${e.note?`<p>${escape(e.note)}</p>`:''}</article>`;
+    return `<article class="hc-experience-entry"><strong>${escape(outcomeKinds[e.kind])} · ${escape(outcomeResults[e.result])}</strong><small>${escape(String(e.at??'').slice(0,10))} · ${e.source?(e.source.auto?'Tryb automatyczny':'Plan ręczny')+' · '+Number(e.source.participants)+' NPC':'Wpis MG'} · S ${stats.strategy} T ${stats.technology} A ${stats.adaptation} B ${stats.behaviorism}</small>${e.source?.execution?`<small>${escape(executionLabels[e.source.execution])}${e.source.steps?' · '+e.source.steps+' kroków · przerwane: '+e.source.interruptions:''}</small>`:''}${e.note?`<p>${escape(e.note)}</p>`:''}</article>`;
   }).join('');
-  return `<table class="hc-outcome-table"><thead><tr><th>Decyzja</th><th>Sukces</th><th>Część</th><th>Porażka</th><th>?</th></tr></thead><tbody>${rows}</tbody></table>${help('Historia: ostatnie '+Math.min(entries.length,25)+' z '+entries.length+' wpisów. Starsze pozostają zapisane.')}<div class="hc-experience-list">${history}</div>`;
+  return help('Wszystkie wpisy dziennika, także starsze pojedyncze plany.')+`<table class="hc-outcome-table"><thead><tr><th>Decyzja</th><th>Sukces</th><th>Część</th><th>Porażka</th><th>?</th></tr></thead><tbody>${rows}</tbody></table>${help('Historia: ostatnie '+Math.min(entries.length,25)+' z '+entries.length+' wpisów. Starsze pozostają zapisane.')}<div class="hc-experience-list">${history}</div>`;
 }
 
 export function knowledgeMarkup(value){
-  const {observation:o,memory:m,inference:i,judgment:j,decision:d,experiences=[]}=value;
+  const {observation:o,memory:m,inference:i,judgment:j,decision:d,experiences=[],legacyOutcomes=0}=value;
   const reasons={disabled:'Wspólny wzrok wyłączony. Lista celów MG nie jest wiedzą Aresa.',error:'Błąd obserwacji. Nie można potwierdzić bieżącego obrazu.',noObservers:'Brak aktywnych obserwatorów. Bieżące położenie graczy jest nieznane.'};
   const sourceNames={local:'Lokalna reakcja Aresa',network:'Stan wspólnej sieci',override:'Alarm wymuszony przez MG',manual:'Profil ręczny MG',unavailable:'Brak danych do automatycznej reakcji'};
   const alertNames=['Brak danych','Spokój','Podejrzenie','Poszukiwanie','Eliminacja'];
@@ -288,7 +297,8 @@ export function knowledgeMarkup(value){
   const judgment=help('Wrogość na scenie: '+(j.hostile?'zatwierdzona przez MG':'niezatwierdzona')+'.')+help('Ocena relacji: '+(j.entries?j.score+'/10 · '+(relations[j.recommendation]??'Brak oceny')+' · zdarzenia: '+j.entries:'brak danych')+(j.dismissed?' (odrzucona przez MG)':''))+help('Oceny MG: '+j.outcomes.total+' · sukcesy: '+j.outcomes.success+' · częściowe: '+j.outcomes.partial+' · porażki: '+j.outcomes.failure+' · nierozstrzygnięte: '+j.outcomes.unknown+'.');
   const decision=`<strong>${escape(modeName[d.mode]??(d.mode?'Inny profil':'Oczekiwanie'))}</strong>`+help(escape(sourceNames[d.source]??'Brak źródła'))+help(escape(d.reason))+help('Alarm: '+escape(alertNames[d.effective]??alertNames[0])+(d.effective?' · lokalny '+d.local+' · sieć '+d.network:'')+(d.override!==null?' · wymuszenie MG '+d.override:''));
   const descriptions={unresolved:'Brak rozstrzygniętych ocen',insufficient:'Za mało rozstrzygniętych ocen (minimum 3 do opisu większości)',success:'Większość wpisów: powodzenie',partial:'Większość wpisów: częściowe powodzenie',failure:'Większość wpisów: niepowodzenie',mixed:'Wyniki mieszane, bez większości'};
-  const review=help('Wyłącznie historyczne oceny MG z sesji RPG. Nie są prognozą; różne sytuacje nie muszą być porównywalne. Nie zmienia decyzji ani statystyk.')+
+  const review=help('Zamknięte zadania oraz ręczne oceny MG z sesji RPG. Nie są prognozą; różne sytuacje nie muszą być porównywalne. Nie zmienia decyzji ani statystyk.')+
+    (legacyOutcomes?help('Starsze oceny pojedynczych planów: '+legacyOutcomes+'. Pozostają w dzienniku, ale nie są liczone jako wyniki zadań.'):'' )+
     (experiences.length?experiences.map(r=>`<article class="hc-experience-entry"><strong>${escape(outcomeKinds[r.kind])}</strong><small>Oceny rozstrzygnięte: ${r.resolved} z ${r.total} • sukcesy: ${r.success} • częściowe: ${r.partial} • porażki: ${r.failure} • nierozstrzygnięte: ${r.unknown}</small><p>${escape(descriptions[r.observation])}${r.resolved>=3?' • pełne powodzenie: '+r.rate+'% rozstrzygniętych ocen.':'.'}</p></article>`).join(''):help('Brak doświadczeń. Dodaj rzeczywiste oceny MG w zakładce Rozwój.'));
   return `<div class="hc-knowledge-grid">${card('decision','Bieżąca decyzja',decision)}${card('fact','Potwierdzone obserwacje',live)}${card('memory','Ostatnio zapamiętane',saved)}${card('inference','Założenia i brakujące informacje',inference)}${card('judgment','Ocena Mistrza Gry',judgment)}${card('memory','Analiza doświadczeń',review)}</div>`;
 }

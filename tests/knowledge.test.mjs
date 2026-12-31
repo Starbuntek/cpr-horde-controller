@@ -51,3 +51,18 @@ test('knowledge view renders the historical RPG review without hidden notes or u
  assert.match(result,/67%/);
  assert.match(result,/Większość wpisów: powodzenie/);
 });
+
+test('task analysis excludes older single-plan grades without deleting history',()=>{
+ const outcomes={entries:[
+  {kind:'patrol',result:'failure',source:{execution:'completed'}},
+  {kind:'patrol',result:'success',source:{execution:'task',steps:4}},
+  {kind:'patrol',result:'partial',source:null}
+ ]};
+ const s=knowledgeSnapshot({outcomes});
+ assert.equal(s.experiences[0].total,2);
+ assert.equal(s.experiences[0].failure,0);
+ assert.equal(s.legacyOutcomes,1);
+ assert.equal(s.judgment.outcomes.total,3);
+ assert.match(knowledgeMarkup(s),/Starsze oceny pojedynczych planów: 1/);
+ assert.equal(outcomes.entries.length,3);
+});

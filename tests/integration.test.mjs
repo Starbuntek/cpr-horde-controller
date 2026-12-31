@@ -161,14 +161,16 @@ test('patrol immediately stops after newly seeing a player during movement',asyn
  const stealth=tokens.find(t=>t.id==='stealth');stealth.document.hidden=false;stealth.document.x=900;stealth.document.y=100;game.users=[{isGM:false,character:{id:'stealth'}}];
  CONFIG.Canvas.polygonBackends.sight.create=origin=>({contains:()=>origin.x===250&&origin.y===150});
  a.document.x=100;a.document.y=100;a.document.sight.range=null;await game.settings.set('cpr-horde-controller','mode','patrol');
+ const priorTask=game.settings.get('cpr-horde-controller','outcomeJournal').activeTask??null;
  const planned=api.plan(2,true);assert.equal(planned[0].path.length,2);
  await assert.rejects(api.apply(),/Wykryto cel podczas patrolu.*Nowe kontakty względem planu: 1 \(stealth\)/);assert.equal(a.document.x,200);
  const journal=game.settings.get('cpr-horde-controller','outcomeJournal');
- const interrupted=journal.pending.at(-1);
- assert.equal(interrupted.execution,'contact');assert.equal(interrupted.kind,'patrol');
+ const interrupted=journal.activeTask;
+ assert.equal(interrupted.lastExecution,'contact');assert.equal(interrupted.lastKind,'patrol');
+ assert.equal(interrupted.steps,(priorTask?.steps??0)+1);
  assert.doesNotMatch(JSON.stringify(interrupted),/stealth|"x"|"y"/);
  await api.undo();assert.equal(a.document.x,100);assert.equal(a.document.getFlag('cpr-horde-controller','patrolCursor'),undefined);
- assert.ok(!game.settings.get('cpr-horde-controller','outcomeJournal').pending.some(v=>v.key===interrupted.key));
+ assert.deepEqual(game.settings.get('cpr-horde-controller','outcomeJournal').activeTask,priorTask);
  CONFIG.Canvas.polygonBackends.sight.create=()=>({contains:()=>true});a.document.rotation=90;assert.throws(()=>api.plan(2,true),/Wykryto cel/);
 });
 test('Ares cycle previews patrol, stops at visible contact, searches remembered point then returns to patrol',async()=>{
@@ -759,22 +761,32 @@ test('GM records a fictional completed-plan outcome once without modifying game 
  await api.apply();
  const saved=JSON.stringify(scene.getFlag(ns,'memory')),coords=tokens.map(t=>[t.id,t.document.x,t.document.y]);
  const stats=JSON.stringify(game.settings.get(ns,'developmentStats'));
+ assert.equal(game.settings.get(ns,'outcomeJournal').activeTask.steps,1);
+ assert.equal(game.settings.get(ns,'outcomeJournal').pending?.length??0,0);
+ await api.finishTask();
  const result=await api.recordOutcome('last','partial','Outcome reviewed by GM');
+ assert.equal(result.source.execution,'task');assert.equal(result.source.steps,1);
  assert.equal(result.kind,'patrol');assert.equal(result.source.auto,true);assert.equal(result.stats.strategy,0);
  assert.equal(JSON.stringify(scene.getFlag(ns,'memory')),saved);assert.deepEqual(tokens.map(t=>[t.id,t.document.x,t.document.y]),coords);
  assert.equal(JSON.stringify(game.settings.get(ns,'developmentStats')),stats);
  await assert.rejects(api.recordOutcome('last','success'),/Brak ostatniego/);
  const manual=await api.recordOutcome('dialogue','success','Narrative contact');assert.equal(manual.source,null);
- // Dwie kolejne decyzje w grze pozostają niezależne, również po zmianie sceny.
+ // Dwie tury w otwartym zadaniu nie tworzą dwóch wyników.
  await api.stepAres(2,true);await api.apply();
- const first=game.settings.get(ns,'outcomeJournal').pending.at(-1);
+ runHook('canvasReady');
+ assert.equal(game.settings.get(ns,'outcomeJournal').activeTask.steps,1);
  await api.stepAres(2,true);await api.apply();
- const second=game.settings.get(ns,'outcomeJournal').pending.at(-1);
+ assert.equal(game.settings.get(ns,'outcomeJournal').activeTask.steps,2);
+ assert.equal(game.settings.get(ns,'outcomeJournal').pending.length,0);
+ const first=await api.finishTask();
+ assert.equal(first.steps,2);
+ await api.stepAres(2,true);await api.apply();
+ const second=await api.finishTask();
  assert.notEqual(first.key,second.key);assert.equal(game.settings.get(ns,'outcomeJournal').pending.length,2);
  runHook('canvasReady');
  assert.equal(game.settings.get(ns,'outcomeJournal').pending.length,2);
  const older=await api.recordOutcome('pending:'+first.key,'partial');
- assert.equal(older.source.execution,'completed');
+ assert.equal(older.source.execution,'task');assert.equal(older.source.steps,2);
  await assert.rejects(api.recordOutcome('pending:'+first.key,'success'),/Nie znaleziono/);
  await api.skipOutcome('pending:'+second.key);
  assert.equal(game.settings.get(ns,'outcomeJournal').pending.length,0);

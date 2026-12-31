@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {emptyOutcomes,appendOutcome,outcomeSummary,planOutcomeContext,outcomeReview,enqueueOutcome,pendingOutcomes,pendingOutcomeLimit,removePendingOutcome,resolvePendingOutcome} from '../scripts/outcomes.mjs';
-import {panelMarkup,outcomesMarkup,pendingOutcomeOptionsMarkup} from '../scripts/panel.mjs';
+import {emptyOutcomes,appendOutcome,outcomeSummary,planOutcomeContext,outcomeReview,enqueueOutcome,pendingOutcomes,pendingOutcomeLimit,removePendingOutcome,resolvePendingOutcome,activeOutcomeTask,addTaskStep,undoTaskStep,finishOutcomeTask} from '../scripts/outcomes.mjs';
+import {panelMarkup,outcomesMarkup,pendingOutcomeOptionsMarkup,activeTaskMarkup} from '../scripts/panel.mjs';
 test('RPG outcome context captures only a generic completed-plan summary',()=>{
  const context=planOutcomeContext({mode:'patrol',auto:true,output:[{id:'secret',x:200,y:100}],stats:{strategy:1}});
  assert.equal(context.kind,'patrol');assert.equal(context.participants,1);assert.equal(context.stats.strategy,1);
@@ -86,4 +86,47 @@ test('full pending queue does not evict prior contexts',()=>{
  const result=enqueueOutcome(journal,ctx);
  assert.equal(result.full,true);assert.equal(result.key,null);assert.equal(result.journal,journal);
  assert.equal(pendingOutcomes(journal)[0].key,1);
+});
+
+test('multiple fictional game executions stay one task until GM ends it',()=>{
+ const first=planOutcomeContext({mode:'patrol',auto:true,output:[{id:'secret',x:10}],stats:{strategy:1}});
+ const second=planOutcomeContext({mode:'noise',auto:false,output:[{id:'secret',y:20}],stats:{strategy:8}});
+ const old=enqueueOutcome(emptyOutcomes(),first,'completed').journal; // existing v0.3.38 entry
+ const a=addTaskStep(old,first,'completed');
+ const b=addTaskStep(a.journal,second,'contact');
+ assert.equal(activeOutcomeTask(b.journal).kind,'patrol');
+ assert.equal(activeOutcomeTask(b.journal).steps,2);
+ assert.equal(activeOutcomeTask(b.journal).interruptions,1);
+ assert.equal(activeOutcomeTask(b.journal).lastKind,'noise');
+ assert.equal(activeOutcomeTask(b.journal).stats.strategy,1);
+ assert.equal(pendingOutcomes(b.journal).length,1);
+ assert.deepEqual(outcomeSummary(b.journal),{});
+ assert.doesNotMatch(JSON.stringify(b.journal),/secret|"x"|"y"/);
+ assert.match(activeTaskMarkup(b.journal),/Wykonania: 2/);
+ const restored=JSON.parse(JSON.stringify(b.journal));
+ const finished=finishOutcomeTask(restored);
+ assert.equal(activeOutcomeTask(finished),null);
+ assert.equal(pendingOutcomes(finished).length,2);
+ const queued=pendingOutcomes(finished).at(-1);
+ assert.equal(queued.execution,'task');assert.equal(queued.steps,2);assert.equal(queued.interruptions,1);
+ assert.match(pendingOutcomeOptionsMarkup(finished),/2 kroków/);
+ const rated=resolvePendingOutcome(finished,queued.key,'partial','',{});
+ assert.equal(rated.entries.length,1);assert.equal(rated.entries[0].source.steps,2);
+ assert.equal(rated.entries[0].source.interruptions,1);
+ assert.equal(outcomeReview(rated)[0].total,1);
+ assert.equal(undoTaskStep(finished,b.revision,b.before),finished);
+ assert.deepEqual(activeOutcomeTask(undoTaskStep(b.journal,b.revision,b.before)),a.journal.activeTask);
+ assert.equal(undoTaskStep(b.journal,a.revision,a.before),b.journal);
+ assert.equal(activeOutcomeTask(undoTaskStep(a.journal,a.revision,a.before)),null);
+ assert.match(panelMarkup(),/data-action="task-finish"/);
+});
+test('full pending queue leaves active RPG task unclosed, no implicit grade',()=>{
+ const ctx=planOutcomeContext({mode:'patrol',output:[{}],stats:{}});
+ let journal=emptyOutcomes();
+ for(let i=0;i<pendingOutcomeLimit;i++)journal=enqueueOutcome(journal,ctx).journal;
+ journal=addTaskStep(journal,ctx,'completed').journal;
+ assert.throws(()=>finishOutcomeTask(journal),/pełna/);
+ assert.equal(activeOutcomeTask(journal).steps,1);
+ assert.equal(pendingOutcomes(journal).length,pendingOutcomeLimit);
+ assert.deepEqual(outcomeSummary(journal),{});
 });

@@ -13,14 +13,40 @@ export const outcomeResults=Object.freeze({success:'Powodzenie',partial:'Częśc
 export const emptyOutcomes=()=>({entries:[]});
 export const pendingOutcomeLimit=50;
 export const pendingOutcomes=journal=>Array.isArray(journal?.pending)?journal.pending:[];
-export const executionLabels=Object.freeze({completed:'Wykonany',contact:'Przerwany: wykryty kontakt',interrupted:'Przerwany: wykonanie nieukończone'});
+export const executionLabels=Object.freeze({completed:'Wykonany',contact:'Przerwany: wykryty kontakt',interrupted:'Przerwany: wykonanie nieukończone',task:'Zadanie zamknięte przez MG'});
+// Aktywne zadanie jest metadanymi sesji RPG. Nie zmienia logiki planera.
+export const activeOutcomeTask=journal=>journal?.activeTask??null;
+export function taskCounts(context){
+  if(!Number.isSafeInteger(context?.steps)||context.steps<1)return {};
+  return {steps:context.steps,interruptions:Math.min(context.steps,Math.max(0,Math.trunc(Number(context.interruptions)||0)))};
+}
+export function addTaskStep(journal,context,execution){
+  if(!context||!Object.hasOwn(outcomeKinds,context.kind)||!['completed','contact','interrupted'].includes(execution))return {journal,revision:null};
+  const before=activeOutcomeTask(journal);
+  const revision=Math.max(Number(journal?.taskRevision)||0,Number(before?.revision)||0)+1;
+  const task=before?{...before,revision,steps:before.steps+1,interruptions:before.interruptions+(execution==='completed'?0:1),lastKind:context.kind,lastExecution:execution}:
+    {revision,kind:context.kind,auto:Boolean(context.auto),participants:Math.max(0,Math.trunc(Number(context.participants)||0)),at:String(context.at),stats:normalizeDomains(context.stats),steps:1,interruptions:execution==='completed'?0:1,lastKind:context.kind,lastExecution:execution};
+  return {journal:{...journal,activeTask:task,taskRevision:revision},revision,before};
+}
+export function undoTaskStep(journal,revision,before){
+  if(activeOutcomeTask(journal)?.revision!==revision)return journal;
+  return {...journal,activeTask:before??null};
+}
+export function finishOutcomeTask(journal){
+  const task=activeOutcomeTask(journal);
+  if(!task)throw new Error('Nie ma aktywnego zadania do zakończenia.');
+  const result=enqueueOutcome(journal,task,'task');
+  if(result.full)throw new Error('Kolejka jest pełna; oceń lub pomiń wcześniejsze zadanie. Aktywne zadanie pozostaje otwarte.');
+  if(result.key===null)throw new Error('Nie udało się zamknąć zadania.');
+  return {...result.journal,activeTask:null};
+}
 // Kolejka ocen RPG: tylko ogólny kontekst, nie pozycje, identyfikatory postaci ani gotowe wyniki.
 export function enqueueOutcome(journal,context,execution='completed'){
   if(!context||!Object.hasOwn(outcomeKinds,context.kind)||!Object.hasOwn(executionLabels,execution))return {journal,key:null};
   const pending=pendingOutcomes(journal);
   if(pending.length>=pendingOutcomeLimit)return {journal,key:null,full:true};
   const next= Math.max(Number(journal?.nextPending)||0,...pending.map(p=>Number(p.key)||0))+1;
-  const item={key:next,kind:context.kind,auto:Boolean(context.auto),participants:Math.max(0,Math.trunc(Number(context.participants)||0)),at:String(context.at),stats:normalizeDomains(context.stats),execution};
+  const item={key:next,kind:context.kind,auto:Boolean(context.auto),participants:Math.max(0,Math.trunc(Number(context.participants)||0)),at:String(context.at),stats:normalizeDomains(context.stats),execution,...taskCounts(context)};
   return {journal:{...journal,pending:[...pending,item],nextPending:next},key:next};
 }
 export function removePendingOutcome(journal,key){
@@ -47,7 +73,7 @@ export function appendOutcome(journal,{kind,result,note,context=null},stats,now=
   const entries=Array.isArray(journal?.entries)?journal.entries:[];
   if(entries.length>=1000)throw new Error('Dziennik ma 1000 wpisów. Zachowaj historię przed rozszerzeniem.');
   // Jawna allowlista pól eliminuje prywatne identyfikatory oraz pozycje.
-  const source=context?{auto:Boolean(context.auto),participants:Math.max(0,Math.trunc(Number(context.participants)||0)),at:String(context.at??now.toISOString()),...(Object.hasOwn(executionLabels,context.execution)?{execution:context.execution}:{})}:null;
+  const source=context?{auto:Boolean(context.auto),participants:Math.max(0,Math.trunc(Number(context.participants)||0)),at:String(context.at??now.toISOString()),...(Object.hasOwn(executionLabels,context.execution)?{execution:context.execution}:{}),...taskCounts(context)}:null;
   return {...journal,entries:[...entries,{kind,result,note:text,at:now.toISOString(),stats:normalizeDomains(context?.stats??stats),source}]};
 }
 export function outcomeSummary(journal){
@@ -63,6 +89,11 @@ export function outcomeSummary(journal){
 /* Opis statystyczny ocen MG w kampanii RPG, nie prognoza ani reguła zachowania.
  * Nierozstrzygnięte wyniki nie są porażkami; mała próbka nie daje wniosku.
  */
+// Starsze oceny pojedynczych ruchów zostają w historii, lecz nie są ocenami całych zadań.
+export function taskReviewJournal(journal){
+  const entries=Array.isArray(journal?.entries)?journal.entries:[];
+  return {entries:entries.filter(e=>!e?.source||e.source.execution==='task'),legacy:entries.filter(e=>e?.source&&e.source.execution!=='task').length};
+}
 export function outcomeReview(journal){
   const summary=outcomeSummary(journal);
   return Object.keys(outcomeKinds).filter(kind=>summary[kind]).map(kind=>{

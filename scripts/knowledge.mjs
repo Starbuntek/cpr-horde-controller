@@ -3,7 +3,7 @@
  * Nie używa puli ukrytych kandydatów, aktualnych pozycji ani kart postaci.
  * Nie podejmuje decyzji, tylko rozdziela źródła istniejących danych.
  */
-import {outcomeSummary,outcomeReview} from './outcomes.mjs';
+import {outcomeSummary,outcomeReview,taskReviewJournal} from './outcomes.mjs';
 export function knowledgeSnapshot({shared=false,observers=0,errors=0,memoryEnabled=false,visible=[],memory={},expected=0,profile='auto',behavior={},local=1,network=1,override=null,effective=0,relation={},outcomes={}}={}){
   const valid=Boolean(shared&&observers>0&&!errors);
   const seen=valid?visible:[];
@@ -16,6 +16,7 @@ export function knowledgeSnapshot({shared=false,observers=0,errors=0,memoryEnabl
   const counts=Object.values(outcomeSummary(outcomes)).reduce((acc,r)=>{
     for(const k of Object.keys(acc))acc[k]+=r[k]??0;return acc;
   },{total:0,success:0,partial:0,failure:0,unknown:0});
+  const taskReview=taskReviewJournal(outcomes);
   return {
     observation:{
       available:valid,reason:!shared?'disabled':errors?'error':!observers?'noObservers':null,observers:Math.max(0,Number(observers)||0),
@@ -26,7 +27,7 @@ export function knowledgeSnapshot({shared=false,observers=0,errors=0,memoryEnabl
       signal:Boolean(memoryEnabled&&shared&&memory.noise),signalRemaining:memoryEnabled&&shared&&memory.noise?Math.max(0,Number(memory.noise.until)-Number(memory.tick)):null
     },
     inference:{expected:expectedCount,known:knownIds.size,unconfirmed:valid&&expectedCount!==null?Math.max(0,expectedCount-knownIds.size):null},
-    experiences:outcomeReview(outcomes),
+    experiences:outcomeReview(taskReview),legacyOutcomes:taskReview.legacy,
     judgment:{hostile:!!memory.hostile,score:Number(relation.score)||0,entries:Number(relation.entries)||0,recommendation:relation.recommendation??'unknown',dismissed:!!relation.dismissed,outcomes:counts},
     decision:{profile,mode:profile==='auto'?(behavior.mode??null):profile,reason:profile==='auto'?String(behavior.message??'Brak uzasadnienia.'):'Profil ręczny wybrany przez MG.',
       source:profile!=='auto'?'manual':!valid||!memoryEnabled?'unavailable':override!==null?'override':network>local?'network':'local',local,network,override,effective}

@@ -6,12 +6,12 @@ import { collectZones } from './zones.mjs';
 import { assessRisk, threatValue } from './risk.mjs';
 import { decisionReport as buildDecisionReport } from './diagnostics.mjs';
 import { knowledgeSnapshot, contactInterruptionMessage } from './knowledge.mjs';
-import { appendOutcome, emptyOutcomes, planOutcomeContext, enqueueOutcome, pendingOutcomes, pendingOutcomeLimit, removePendingOutcome, resolvePendingOutcome } from './outcomes.mjs';
+import { appendOutcome, emptyOutcomes, planOutcomeContext, activeOutcomeTask, addTaskStep, undoTaskStep, finishOutcomeTask, pendingOutcomes, pendingOutcomeLimit, removePendingOutcome, resolvePendingOutcome } from './outcomes.mjs';
 import { appendRelation, assessRelations, emptyRelations } from './relations.mjs';
 import { limitBehavior, defaultDomains, normalizeDomains, domainCapabilities, appendExperience } from './development.mjs';
 import { emptyMemory, observeMemory, memoryView, forgetLastPositions, setHostility, checkMemory, updateRoomMemory, updateInspectionMemory, cameraSweep, nextCamera, aresBehavior, alertLevel, setNoise, mergedAlertLevel, localBroadcastLevel, networkBehavior } from './memory.mjs';
 import { collectRoutes, routeName, patrolWeight, regularRoutes, planPatrol, planAdaptivePatrol, advancePatrolHistory, autoAssignRoutes, planGuards, protectedPatrolIds } from './patrol.mjs';
-import { escape, panelMarkup, experienceMarkup, relationMarkup, outcomesMarkup, pendingOutcomeOptionsMarkup, knowledgeMarkup, domainProgressMarkup, patrolEditorMarkup, alertMeterMarkup, metricsMarkup, detectedMarkup, tokenLabels, stateMarkup, visibilityMarkup, membersMarkup, planMarkup, riskMarkup, memoryMarkup, patrolMarkup } from './panel.mjs';
+import { escape, panelMarkup, experienceMarkup, relationMarkup, outcomesMarkup, pendingOutcomeOptionsMarkup, activeTaskMarkup, knowledgeMarkup, domainProgressMarkup, patrolEditorMarkup, alertMeterMarkup, metricsMarkup, detectedMarkup, tokenLabels, stateMarkup, visibilityMarkup, membersMarkup, planMarkup, riskMarkup, memoryMarkup, patrolMarkup } from './panel.mjs';
 
 // Identyfikator modułu jest również przestrzenią nazw dla flag i ustawień Foundry.
 const ID = 'cpr-horde-controller';
@@ -489,11 +489,16 @@ async function retainOutcome(current,stats,execution,run){
   const context=planOutcomeContext({mode:current.mode,auto:current.auto,output:current.output,stats});
   if(!context)return;
   try{
-    let key=null,full=false;
-    await updateOutcomes(old=>{const added=enqueueOutcome(old,context,execution);key=added.key;full=added.full;return added.journal;});
-    if(key!==null)run.outcomeKey=key;
-    if(full)warn('Kolejka '+pendingOutcomeLimit+' decyzji jest pełna. Oceń lub pomiń wcześniejsze pozycje; nowy kontekst nie został zapisany.');
+    let step=null;
+    await updateOutcomes(old=>{step=addTaskStep(old,context,execution);return step.journal;});
+    if(step&&step.revision!==null)run.taskStep={revision:step.revision,before:step.before};
   }catch(error){warn('Nie udało się zachować kontekstu decyzji do oceny.');console.error(ID,error);}
+}
+async function finishTask(){
+  gm();
+  const next=await updateOutcomes(finishOutcomeTask);
+  refresh();
+  return pendingOutcomes(next).at(-1);
 }
 function outcomeKey(kind,journal){
   if(kind==='last'){
@@ -917,9 +922,13 @@ async function undo() {
   await canvas.scene.updateEmbeddedDocuments('Token', last.entries.map(e => ({ _id:e.id,...e.start })), { animate:false });
   for(const entry of last.entries)if(Object.hasOwn(entry,'patrolBefore')){const t=byId(entry.id);if(entry.patrolBefore===null)await t.document.unsetFlag(ID,'patrolCursor');else await t.document.setFlag(ID,'patrolCursor',entry.patrolBefore);}
   if(last.historyAfter&&JSON.stringify(patrolHistory())===JSON.stringify(last.historyAfter))await canvas.scene.setFlag(ID,'patrolHistory',last.historyBefore);
-  const undoneKey=last.outcomeKey;
+  const undoneStep=last.taskStep;
   last = null; draft = null; lastPlan = null;
-  if(undoneKey!==undefined)try{await updateOutcomes(old=>removePendingOutcome(old,undoneKey));}catch(error){warn('Cofnięto ruch, ale nie udało się usunąć jego nieocenionego kontekstu.');console.error(ID,error);}
+  if(undoneStep)try{
+    let changed=false;
+    await updateOutcomes(old=>{const next=undoTaskStep(old,undoneStep.revision,undoneStep.before);changed=next!==old;return next;});
+    if(!changed)warn('Cofnięto ruch. Zadanie było już zamknięte lub zmienione; jego ocenę pozostawiono do decyzji MG.');
+  }catch(error){warn('Cofnięto ruch, ale nie udało się cofnąć kroku w aktywnym zadaniu.');console.error(ID,error);}
   refresh(); info('Cofnięto ostatni ruch.');
 }
 
@@ -978,13 +987,16 @@ function refresh() {
 
   const stats=developmentStats();
   for(const [key,value] of Object.entries(stats))root.find('[data-domain="'+key+'"]').val(value);
+  const outcomeState=game.settings.get(ID,'outcomeJournal');
+  root.find('[data-active-task]').html(activeTaskMarkup(outcomeState));
   if(panelView()==='development'){
     root.find('[data-development-journal]').html(experienceMarkup(game.settings.get(ID,'developmentJournal')));
     root.find('[data-outcome-history]').html(outcomesMarkup(game.settings.get(ID,'outcomeJournal')));
     const journal=game.settings.get(ID,'outcomeJournal'),pending=pendingOutcomes(journal);
-    root.find('[data-outcome-context]').text('Do oceny: '+pending.length+' / '+pendingOutcomeLimit+'. Wybierz plan, oceń lub pomiń. Bez automatycznych wyników.');
+    root.find('[data-outcome-context]').text('Do oceny: '+pending.length+' / '+pendingOutcomeLimit+'. Wybierz zakończone zadanie lub starszy plan. Bez automatycznych wyników.');
     const kindField=root.find('[data-outcome-kind]'),selected=kindField.val();
-    root.find('[data-pending-options]').html(pendingOutcomeOptionsMarkup(journal));
+    const options=root.find('[data-pending-options]'),markup=pendingOutcomeOptionsMarkup(journal);
+    if(options.data('renderedQueue')!==markup){options.html(markup);options.data('renderedQueue',markup);}
     if(selected&&kindField.find('option').toArray().some(o=>o.value===selected))kindField.val(selected);
     else kindField.val(pending.length?'pending:'+pending.at(-1).key:'other');
     for(const key of Object.keys(stats))root.find('[data-domain-progress="'+key+'"]').html(domainProgressMarkup(key,stats));
@@ -1037,6 +1049,7 @@ function refresh() {
   root.find('[data-action="apply"]').prop('disabled',busy||!draft);
   root.find('[data-action="undo"]').prop('disabled',busy||!last?.entries.length||last.sceneId!==canvas.scene.id);
   root.find('[data-action]').not('[data-action="apply"],[data-action="undo"]').prop('disabled',busy);
+  root.find('[data-action="task-finish"]').prop('disabled',busy||!activeOutcomeTask(outcomeState));
 }
 async function run(fn) {
   if (busy) return;
@@ -1137,6 +1150,7 @@ function open() {
         const actions = { horde:()=>mark('horde'), target:()=>mark('target'), 'auto-targets':autoTargets,
           cover:()=>mark('cover'), sensor:()=>mark('sensor'), clear:()=>mark(null), select:chooseAll,
           'retreat-tile':()=>markZone('exit'),'retreat-room':()=>markZone('room'),'risk-room':()=>markZone('area'),'clear-zone':()=>markZone(null),
+          'task-finish':async()=>{await finishTask();info('Zadanie zamknięte. Oceń je w zakładce Rozwój, kiedy będziesz gotowy.');},
           'outcome-skip':async()=>{await skipOutcome(html.find('[data-outcome-kind]').val());info('Pominięto ocenę planu. Dziennik wyników pozostaje bez zmian.');},
           'outcome-save':async()=>{
             await recordOutcome(html.find('[data-outcome-kind]').val(),html.find('[data-outcome-result]').val(),html.find('[data-outcome-note]').val());
@@ -1208,7 +1222,7 @@ Hooks.once('init', () => {
   });
 });
 Hooks.once('ready', () => {
-  if (game.user.isGM) game.modules.get(ID).api = { open, openPatrolEditor, autoAssignPatrols, includePatrol, reportAggression, reportNoise, clearNoise, setAlertOverride, setDevelopmentStat, addExperience, recordRelation, relationAssessment, resolveRelation, recordOutcome, skipOutcome, decisionReport, aresKnowledge, setAlertGroup, resetAlertNetwork, broadcastAlertNetwork, mark, plan, apply, undo, initiative, autoTargets, visionState, markZone, setThreat, observe, stepObservation, stepAres, configureCamera, resetMemory, clearLastPositions, markPatrolPoints, createPatrolPointAt, setPatrolWeight, setProfile, setPanelView, assignPatrol, clearPatrol };
+  if (game.user.isGM) game.modules.get(ID).api = { open, openPatrolEditor, autoAssignPatrols, includePatrol, reportAggression, reportNoise, clearNoise, setAlertOverride, setDevelopmentStat, addExperience, recordRelation, relationAssessment, resolveRelation, recordOutcome, skipOutcome, finishTask, decisionReport, aresKnowledge, setAlertGroup, resetAlertNetwork, broadcastAlertNetwork, mark, plan, apply, undo, initiative, autoTargets, visionState, markZone, setThreat, observe, stepObservation, stepAres, configureCamera, resetMemory, clearLastPositions, markPatrolPoints, createPatrolPointAt, setPatrolWeight, setProfile, setPanelView, assignPatrol, clearPatrol };
 });
 Hooks.on('getSceneControlButtons', controls => {
   if (!game.user.isGM) return;
