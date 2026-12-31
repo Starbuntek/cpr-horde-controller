@@ -881,3 +881,19 @@ test('opt-in automatic RPG proposals accept only reviewed observations and never
  stealth.document.x=300;await api.observe();
  assert.equal(game.settings.get(ns,'patternJournal').proposals.length,0);
 });
+
+test('generated RPG Region list appears automatically in read-only analysis and does not change NPC flags or state',async()=>{
+ const ns='cpr-horde-controller';
+ const original=scene.regions;
+ const doc={id:'generated-test',name:'Auto R1',getFlag:(_ns,k)=>k==='generatedRegion'?true:undefined};
+ const unrelated={id:'unrelated',name:'Unrelated Region',getFlag:()=>undefined};
+ scene.regions={contents:[doc,unrelated]};
+ const before=JSON.stringify(scene.getFlag(ns,'memory')),coords=tokens.map(t=>[t.id,t.document.x,t.document.y]);
+ try{
+  const s=api.aresKnowledge();assert.equal(s.regions.length,1);assert.equal(s.regions[0].name,'Auto R1');
+  assert.equal(s.regions[0].source,'generated');assert.notEqual(s.regions[0].status,'checked');
+  assert.equal(JSON.stringify(scene.getFlag(ns,'memory')),before);
+  assert.deepEqual(tokens.map(t=>[t.id,t.document.x,t.document.y]),coords);
+  assert.equal(doc.getFlag(ns,'retreatZone'),undefined);
+ }finally{scene.regions=original;}
+});

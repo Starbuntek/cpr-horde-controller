@@ -321,3 +321,6 @@ Na warstwie Region Controls znajduje się narzędzie **Automatyczne Regiony RPG*
 
 ### 0.3.44 – Filtr wyposażenia
 Proponowane pomieszczenia są domyślnie odznaczone, jeśli ich obrys nie styka się z oznaczonymi drzwiami albo powierzchnia jest mniejsza niż minimum w pełnych kratkach. MG może zmienić próg, wyłączyć wymaganie drzwi lub ręcznie zaznaczyć propozycję (np. specjalny zamknięty obszar). Nie usuwa ani nie modyfikuje utworzonych wcześniej Regionów.
+
+### 0.3.45 – Spis regionów w Analizie
+Automatycznie pokazuje regiony wygenerowane edytorem i ręcznie oznaczone obszary/regiony MG z aktualnej sceny, bez odczytywania ukrytych tokenów. Status odnotowanego sprawdzenia pochodzi z bieżącej pamięci jawnych zdarzeń gry (inspected/visited), a nie z istnienia regionu. Przy braku wpisu sprawdzenie pozostaje niepotwierdzone. Nie zmienia regionów, alarmu, statystyk ani planera NPC. Edycja Regionów nadal w Region Controls.

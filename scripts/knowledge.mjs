@@ -5,7 +5,14 @@
  */
 import {outcomeSummary,outcomeReview,taskReviewJournal} from './outcomes.mjs';
 import {patternReview,patternHypotheses} from './patterns.mjs';
-export function knowledgeSnapshot({shared=false,observers=0,errors=0,memoryEnabled=false,visible=[],memory={},expected=0,profile='auto',behavior={},local=1,network=1,override=null,effective=0,relation={},outcomes={},patterns={},interpretations={}}={}){
+// Wyłącznie spis geometrii gry i jawnych wpisów w bieżącej pamięci.
+// Odnotowane sprawdzenie nie oznacza, że region jest pusty ani bezpieczny.
+export function regionInventory(regions=[],records=[],memoryAvailable=false){
+  const confirmed=new Set(memoryAvailable?records.flatMap(r=>[...(r.inspected??[]),...(r.roomSearch?.visited??[])]):[]);
+  return regions.map(r=>({name:String(r.name??'Region'),source:r.generated?'generated':'manual',
+    status:!memoryAvailable?'unavailable':confirmed.has('region:'+r.id)?'checked':'unconfirmed'}));
+}
+export function knowledgeSnapshot({shared=false,observers=0,errors=0,memoryEnabled=false,visible=[],memory={},expected=0,profile='auto',behavior={},local=1,network=1,override=null,effective=0,relation={},outcomes={},patterns={},interpretations={},mapRegions=[]}={}){
   const valid=Boolean(shared&&observers>0&&!errors);
   const seen=valid?visible:[];
   const knownIds=new Set(seen.map(t=>t.id));
@@ -28,6 +35,7 @@ export function knowledgeSnapshot({shared=false,observers=0,errors=0,memoryEnabl
       signal:Boolean(memoryEnabled&&shared&&memory.noise),signalRemaining:memoryEnabled&&shared&&memory.noise?Math.max(0,Number(memory.noise.until)-Number(memory.tick)):null
     },
     inference:{expected:expectedCount,known:knownIds.size,unconfirmed:valid&&expectedCount!==null?Math.max(0,expectedCount-knownIds.size):null},
+    regions:regionInventory(mapRegions,history,memoryEnabled&&shared),
     experiences:outcomeReview(taskReview),legacyOutcomes:taskReview.legacy,patterns:patternReview(patterns),hypotheses:patternHypotheses(patterns,interpretations),
     judgment:{hostile:!!memory.hostile,score:Number(relation.score)||0,entries:Number(relation.entries)||0,recommendation:relation.recommendation??'unknown',dismissed:!!relation.dismissed,outcomes:counts},
     decision:{profile,mode:profile==='auto'?(behavior.mode??null):profile,reason:profile==='auto'?String(behavior.message??'Brak uzasadnienia.'):'Profil ręczny wybrany przez MG.',

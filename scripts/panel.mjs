@@ -22,7 +22,7 @@ function domainCardMarkup(key){
 export function panelMarkup({hasMembers=false,debug=false}={}) {
   const view=debug?'debug':'session';
   return `<section class="cpr-horde" data-view="${view}">
-    <header class="hc-header"><div><span class="hc-eyebrow">NARZĘDZIA MISTRZA GRY</span><h2>Sterowanie grupą NPC</h2><p>Planowanie ruchu na aktualnej scenie</p></div><span class="hc-version">v0.3.44 · CPR</span></header>
+    <header class="hc-header"><div><span class="hc-eyebrow">NARZĘDZIA MISTRZA GRY</span><h2>Sterowanie grupą NPC</h2><p>Planowanie ruchu na aktualnej scenie</p></div><span class="hc-version">v0.3.45 · CPR</span></header>
     <nav class="hc-view-switch" aria-label="Widok panelu">
       <button type="button" data-action="view-session" aria-pressed="${!debug}"><i class="fas fa-dice" aria-hidden="true"></i> Sesja</button>
       <button type="button" data-action="view-debug" aria-pressed="${debug}"><i class="fas fa-bug" aria-hidden="true"></i> Debug / konfiguracja</button>
@@ -172,7 +172,7 @@ export function panelMarkup({hasMembers=false,debug=false}={}) {
 
 export function patrolEditorMarkup(){
   return `<section class="cpr-horde hc-patrol-editor">
-    <header class="hc-header"><div><span class="hc-eyebrow">TILE CONTROLS</span><h2>Edytor patroli Aresa</h2><p>Waga 0: punkt poszukiwania. Wagi 1–5: patrol.</p></div><span class="hc-version">v0.3.44 · CPR</span></header>
+    <header class="hc-header"><div><span class="hc-eyebrow">TILE CONTROLS</span><h2>Edytor patroli Aresa</h2><p>Waga 0: punkt poszukiwania. Wagi 1–5: patrol.</p></div><span class="hc-version">v0.3.45 · CPR</span></header>
     <div class="hc-section"><h3>Punkty patrolowe</h3><div class="hc-section-body">
       <div class="hc-fields"><label>Trasa<input data-patrol-name list="hc-patrol-route-options" type="text" maxlength="40" value="Patrol A"><datalist id="hc-patrol-route-options" data-patrol-options></datalist></label><label>Waga (0–5; 0 = szukanie)<input type="number" data-patrol-weight min="0" max="5" value="3"></label><label>Nr istniejącego Tile (0 = następny)<input type="number" data-patrol-order min="0" max="9999" value="0"></label><label>Losowe pole wokół punktu (0–2)<input type="number" data-point-tolerance min="0" max="2" value="1"></label><label>Strategia<select data-patrol-strategy><option value="ordered">Stała kolejność</option><option value="adaptive">Zmienne priorytety</option></select></label></div>
       <div class="hc-action-grid">${button('patrol-create','Umieść punkty patrolu','map-marker-alt','hc-primary')}${button('search-create','Umieść punkty poszukiwań','search','hc-primary')}${button('patrol-point','Oznacz istniejący Tile','map-pin')}${button('patrol-weight','Zmień wagę','sliders-h')}${button('patrol-unpoint','Usuń oznaczenie Tile','eraser')}</div>
@@ -319,8 +319,15 @@ export function hypothesisMarkup(rows=[]){
     <small>Podstawa: ${r.count} odrębnych zdarzeń</small><p>${escape(r.hypothesis)} ${escape(r.caveat)}</p>
     ${r.review==='pending'?`<div><button type="button" data-action="hypothesis-accept" data-hypothesis-id="${escape(r.id)}">Przyjmij fabularnie</button><button type="button" data-action="hypothesis-reject" data-hypothesis-id="${escape(r.id)}">Odrzuć</button></div>`:`<small>${escape(reviewNames[r.review])}</small>`}</article>`).join('');
 }
+export function regionInventoryMarkup(rows=[]){
+  if(!rows.length)return help('Brak regionów mapy oznaczonych przez MG lub utworzonych generatorem.');
+  const checked=rows.filter(r=>r.status==='checked').length;
+  const labels={checked:'Odnotowane sprawdzenie',unconfirmed:'Brak sprawdzenia w bieżącej pamięci',unavailable:'Pamięć obserwacji niedostępna'};
+  return help('Regiony na tej scenie: '+rows.length+' · odnotowane sprawdzenia: '+checked+'. Sama geometria nie potwierdza, że pomieszczenie jest puste lub bezpieczne.')+
+    '<div style="max-height:230px;overflow:auto"><ul>'+rows.map(r=>'<li><strong>'+escape(r.name)+'</strong> · '+(r.source==='generated'?'Automatyczny':'Ręczny')+' · '+escape(labels[r.status]??labels.unconfirmed)+'</li>').join('')+'</ul></div>';
+}
 export function knowledgeMarkup(value){
-  const {observation:o,memory:m,inference:i,judgment:j,decision:d,experiences=[],legacyOutcomes=0,patterns=[],hypotheses=[]}=value;
+  const {observation:o,memory:m,inference:i,judgment:j,decision:d,experiences=[],legacyOutcomes=0,patterns=[],hypotheses=[],regions=[]}=value;
   const reasons={disabled:'Wspólny wzrok wyłączony. Lista celów MG nie jest wiedzą Aresa.',error:'Błąd obserwacji. Nie można potwierdzić bieżącego obrazu.',noObservers:'Brak aktywnych obserwatorów. Bieżące położenie graczy jest nieznane.'};
   const sourceNames={local:'Lokalna reakcja Aresa',network:'Stan wspólnej sieci',override:'Alarm wymuszony przez MG',manual:'Profil ręczny MG',unavailable:'Brak danych do automatycznej reakcji'};
   const alertNames=['Brak danych','Spokój','Podejrzenie','Poszukiwanie','Eliminacja'];
@@ -336,7 +343,7 @@ export function knowledgeMarkup(value){
   const review=help('Zamknięte zadania oraz ręczne oceny MG z sesji RPG. Nie są prognozą; różne sytuacje nie muszą być porównywalne. Nie zmienia decyzji ani statystyk.')+
     (legacyOutcomes?help('Starsze oceny pojedynczych planów: '+legacyOutcomes+'. Pozostają w dzienniku, ale nie są liczone jako wyniki zadań.'):'' )+
     (experiences.length?experiences.map(r=>`<article class="hc-experience-entry"><strong>${escape(outcomeKinds[r.kind])}</strong><small>Oceny rozstrzygnięte: ${r.resolved} z ${r.total} • sukcesy: ${r.success} • częściowe: ${r.partial} • porażki: ${r.failure} • nierozstrzygnięte: ${r.unknown}</small><p>${escape(descriptions[r.observation])}${r.resolved>=3?' • pełne powodzenie: '+r.rate+'% rozstrzygniętych ocen.':'.'}</p></article>`).join(''):help('Brak doświadczeń. Dodaj rzeczywiste oceny MG w zakładce Rozwój.'));
-  return `<div class="hc-knowledge-grid">${card('decision','Bieżąca decyzja',decision)}${card('fact','Potwierdzone obserwacje',live)}${card('memory','Ostatnio zapamiętane',saved)}${card('inference','Założenia i brakujące informacje',inference)}${card('judgment','Ocena Mistrza Gry',judgment)}${card('memory','Analiza doświadczeń',review)}${card('fact','Wzorce obserwacji RPG',patternReviewMarkup(patterns))}${card('inference','Hipotezy fabularne Aresa',hypothesisMarkup(hypotheses))}</div>`;
+  return `<div class="hc-knowledge-grid">${card('decision','Bieżąca decyzja',decision)}${card('fact','Potwierdzone obserwacje',live)}${card('memory','Ostatnio zapamiętane',saved)}${card('fact','Mapa sceny · regiony',regionInventoryMarkup(regions))}${card('inference','Założenia i brakujące informacje',inference)}${card('judgment','Ocena Mistrza Gry',judgment)}${card('memory','Analiza doświadczeń',review)}${card('fact','Wzorce obserwacji RPG',patternReviewMarkup(patterns))}${card('inference','Hipotezy fabularne Aresa',hypothesisMarkup(hypotheses))}</div>`;
 }
 
 export function proposalMarkup(journal){

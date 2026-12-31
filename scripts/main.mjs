@@ -205,6 +205,9 @@ function aresKnowledge(state=visionState(),view=memoryViewFor(state),behavior=be
     shared,observers:state.enabled,errors:state.errors.length,memoryEnabled:enabled,
     visible:valid?state.visible.map(t=>({id:t.id,name:t.name})):[],
     memory:view,expected:game.settings.get(ID,'expectedTargets'),
+    // Rejestr wyłącznie geometrii zaakceptowanej przez MG, nie pozycji postaci.
+    mapRegions:Array.from(canvas.scene.regions?.contents??canvas.scene.regions??[]).filter(r=>r.getFlag?.(ID,'generatedRegion')===true||['area','room'].includes(r.getFlag?.(ID,'retreatZone')))
+      .map(r=>({id:r.id,name:r.name,generated:r.getFlag(ID,'generatedRegion')===true})),
     profile,behavior,local,network,override,effective:valid&&enabled?mergedAlertLevel(view,override,network):0,
     relation:relationAssessment(),outcomes:game.settings.get(ID,'outcomeJournal'),patterns:game.settings.get(ID,'patternJournal'),interpretations:game.settings.get(ID,'patternInterpretations')
   });

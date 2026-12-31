@@ -66,3 +66,15 @@ test('task analysis excludes older single-plan grades without deleting history',
  assert.match(knowledgeMarkup(s),/Starsze oceny pojedynczych planów: 1/);
  assert.equal(outcomes.entries.length,3);
 });
+
+test('map inventory shows generated map regions separately from actual recorded fictional inspections, without coordinates or identifiers',()=>{
+ const mapRegions=[{id:'room1',name:'Auto R1',generated:true,x:100},{id:'room2',name:'Auto R2',generated:true},{id:'manual',name:'<Room>',generated:false}];
+ const memory={records:[{id:'fictional-contact',name:'Already known',inspected:['region:room1','region:deleted'],roomSearch:{visited:['region:manual','region:manual']}}]};
+ const snapshot=knowledgeSnapshot({shared:true,memoryEnabled:true,observers:1,mapRegions,memory});
+ assert.deepEqual(snapshot.regions,[{name:'Auto R1',source:'generated',status:'checked'},{name:'Auto R2',source:'generated',status:'unconfirmed'},{name:'<Room>',source:'manual',status:'checked'}]);
+ assert.doesNotMatch(JSON.stringify(snapshot.regions),/room1|room2|deleted|fictional-contact|"x"|"id"/);
+ const html=knowledgeMarkup(snapshot);assert.match(html,/Mapa sceny/);assert.match(html,/odnotowane sprawdzenia: 2/);assert.match(html,/&lt;Room&gt;/);
+ assert.doesNotMatch(html,/<Room>/);
+ const disabled=knowledgeSnapshot({shared:false,memoryEnabled:true,mapRegions,memory});
+ assert.ok(disabled.regions.every(r=>r.status==='unavailable'));
+});
