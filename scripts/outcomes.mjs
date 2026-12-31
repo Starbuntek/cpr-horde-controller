@@ -20,12 +20,33 @@ export function taskCounts(context){
   if(!Number.isSafeInteger(context?.steps)||context.steps<1)return {};
   return {steps:context.steps,interruptions:Math.min(context.steps,Math.max(0,Math.trunc(Number(context.interruptions)||0)))};
 }
+// Only new, recorded RPG check events can become review suggestions.
+// The event's fictional contact identifier is used transiently and never stored here.
+export function newRegionProposals(sceneId,regions,previous,next,visits){
+  if(!sceneId||!Array.isArray(visits)||!visits.length)return [];
+  const checked=r=>new Set([...(r?.inspected??[]),...(r?.roomSearch?.visited??[])]);
+  const oldById=new Map((previous?.records??[]).map(r=>[r.id,r]));
+  const nextById=new Map((next?.records??[]).map(r=>[r.id,r]));
+  const accepted=new Set(visits.filter(v=>v?.goalId&&typeof v.regionId==='string'&&
+    checked(nextById.get(v.goalId)).has(v.regionId)&&!checked(oldById.get(v.goalId)).has(v.regionId)).map(v=>v.regionId));
+  return regions.filter(r=>accepted.has('region:'+r.id)).map(r=>({sceneId,regionId:r.id,name:r.name}));
+}
+export function mergeRegionProposals(...lists){
+  const unique=new Map();
+  for(const list of lists)for(const r of Array.isArray(list)?list:[]){
+    if(typeof r?.sceneId!=='string'||!r.sceneId||typeof r?.regionId!=='string'||!r.regionId)continue;
+    unique.set(JSON.stringify([r.sceneId,r.regionId]),{sceneId:r.sceneId,regionId:r.regionId,name:String(r.name??'Region')});
+  }
+  return [...unique.values()];
+}
 export function addTaskStep(journal,context,execution){
   if(!context||!Object.hasOwn(outcomeKinds,context.kind)||!['completed','contact','interrupted'].includes(execution))return {journal,revision:null};
   const before=activeOutcomeTask(journal);
   const revision=Math.max(Number(journal?.taskRevision)||0,Number(before?.revision)||0)+1;
   const task=before?{...before,revision,steps:before.steps+1,interruptions:before.interruptions+(execution==='completed'?0:1),lastKind:context.kind,lastExecution:execution}:
     {revision,kind:context.kind,auto:Boolean(context.auto),participants:Math.max(0,Math.trunc(Number(context.participants)||0)),at:String(context.at),stats:normalizeDomains(context.stats),steps:1,interruptions:execution==='completed'?0:1,lastKind:context.kind,lastExecution:execution};
+  const regionProposals=mergeRegionProposals(before?.regionProposals,execution==='completed'?context.regionProposals:[]);
+  if(regionProposals.length)task.regionProposals=regionProposals;
   return {journal:{...journal,activeTask:task,taskRevision:revision},revision,before};
 }
 export function undoTaskStep(journal,revision,before){
@@ -46,7 +67,7 @@ export function enqueueOutcome(journal,context,execution='completed'){
   const pending=pendingOutcomes(journal);
   if(pending.length>=pendingOutcomeLimit)return {journal,key:null,full:true};
   const next= Math.max(Number(journal?.nextPending)||0,...pending.map(p=>Number(p.key)||0))+1;
-  const item={key:next,kind:context.kind,auto:Boolean(context.auto),participants:Math.max(0,Math.trunc(Number(context.participants)||0)),at:String(context.at),stats:normalizeDomains(context.stats),execution,...taskCounts(context)};
+  const item={key:next,kind:context.kind,auto:Boolean(context.auto),participants:Math.max(0,Math.trunc(Number(context.participants)||0)),at:String(context.at),stats:normalizeDomains(context.stats),execution,...taskCounts(context),...(execution==='task'&&context.regionProposals?.length?{regionProposals:mergeRegionProposals(context.regionProposals)}:{})};
   return {journal:{...journal,pending:[...pending,item],nextPending:next},key:next};
 }
 export function removePendingOutcome(journal,key){

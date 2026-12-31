@@ -327,3 +327,6 @@ Automatycznie pokazuje regiony wygenerowane edytorem i ręcznie oznaczone obszar
 
 ### 0.3.46 - Potwierdzone sprawdzenie regionu RPG
 W ocenie zamknietego zadania MG moze opcjonalnie wskazac faktycznie sprawdzony region aktualnej sceny (wynik powodzenie lub czesciowe powodzenie). Analiza pokazuje liczbe historycznych potwierdzen oddzielnie od biezacej pamieci. Samo wejscie do regionu, geometria lub ocena bez wskazanego regionu niczego nie potwierdza. Identyfikatory sceny/regionu zapobiegaja mieszaniu map; nie zapisuje pozycji postaci. Nie zmienia NPC, alarmu ani rozwoju.
+
+### 0.3.47 - Propozycja regionu do oceny RPG
+Po wykonanym kroku zapamietuje tylko nowe sprawdzenia wpisane przez istniejaca pamiec gry (inspected/visited), a nie ruch ani geometrię. Zamykanie zadania przekazuje deduplikowane propozycje do kolejki ocen; cofniety krok cofa jego propozycje w aktywnym zadaniu. Wybor propozycji w Rozwoju jedynie ustawia pole regionu, zatwierdzenie pozostaje decyzja MG. Regiony innych scen nie sa automatycznie zaznaczane. Nie zmienia planera ani zasad gry.

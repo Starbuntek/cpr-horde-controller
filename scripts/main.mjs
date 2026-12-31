@@ -7,7 +7,7 @@ import { collectZones } from './zones.mjs';
 import { assessRisk, threatValue } from './risk.mjs';
 import { decisionReport as buildDecisionReport } from './diagnostics.mjs';
 import { knowledgeSnapshot, contactInterruptionMessage } from './knowledge.mjs';
-import { appendOutcome, emptyOutcomes, planOutcomeContext, activeOutcomeTask, addTaskStep, undoTaskStep, finishOutcomeTask, pendingOutcomes, pendingOutcomeLimit, removePendingOutcome, resolvePendingOutcome } from './outcomes.mjs';
+import { appendOutcome, emptyOutcomes, planOutcomeContext, activeOutcomeTask, addTaskStep, undoTaskStep, finishOutcomeTask, pendingOutcomes, pendingOutcomeLimit, removePendingOutcome, resolvePendingOutcome, newRegionProposals } from './outcomes.mjs';
 import { appendRelation, assessRelations, emptyRelations } from './relations.mjs';
 import { appendPattern, emptyPatterns, emptyInterpretations, reviewHypothesis, visibilityProposals, enqueueProposals, resolveProposal } from './patterns.mjs';
 import { limitBehavior, defaultDomains, normalizeDomains, domainCapabilities, appendExperience } from './development.mjs';
@@ -241,6 +241,8 @@ function observe({advance=false,checked=[],roomStart=[],roomVisited=[],roomDone=
     // Kolejka propozycji nie jest wejściem sterownika NPC. Błąd zapisu nie zatrzymuje rozgrywki.
     try{await proposeVisibleEvents(scene,state);}catch(error){console.error(ID,error);warn('Nie udało się zapisać propozycji obserwacji RPG.');}
     refresh();
+    // Only the two explicit game event lists supplied by apply may yield suggestions.
+    return roomVisited.length||inspectionVisited.length?newRegionProposals(scene.id,canvas.scene.id===scene.id?reviewRegions():[],old,next,[...roomVisited,...inspectionVisited]):[];
   });
   memoryQueue=job;return job;
 }
@@ -497,9 +499,10 @@ function updateOutcomes(change){
   outcomeWrites=job.catch(()=>{});
   return job;
 }
-async function retainOutcome(current,stats,execution,run){
+async function retainOutcome(current,stats,execution,run,regionProposals=[]){
   const context=planOutcomeContext({mode:current.mode,auto:current.auto,output:current.output,stats});
   if(!context)return;
+  if(regionProposals.length)context.regionProposals=regionProposals;
   try{
     let step=null;
     await updateOutcomes(old=>{step=addTaskStep(old,context,execution);return step.journal;});
@@ -953,12 +956,13 @@ async function apply() {
       await canvas.scene.setFlag(ID,'patrolHistory',history);last.historyAfter=history;
     }
     lastPlan = { sceneId:canvas.scene.id, output:current.output };
-    if(memoryEnabled()&&visionEnabled()){
+    let regionProposals=[];
+    if(memoryEnabled()&&visionEnabled()&&canvas.scene.id===current.sceneId){
       const reached=current.output.filter(p=>p.mode==='search'&&p.arrived&&!p.room&&!p.investigate&&!p.noise).map(p=>p.goalId);
-      await observe({checked:current.searchRooms?[]:reached,roomStart:current.searchRooms?reached:[],roomVisited:current.output.filter(p=>p.room&&p.arrived&&!p.investigate),inspectionVisited:current.output.filter(p=>p.room&&p.arrived&&p.investigate),roomDone:current.roomDone,noiseChecked:current.output.some(p=>p.noise&&p.arrived),noiseResponder:current.output.find(p=>p.noise)?.id??null});
+      regionProposals=await observe({checked:current.searchRooms?[]:reached,roomStart:current.searchRooms?reached:[],roomVisited:current.output.filter(p=>p.room&&p.arrived&&!p.investigate),inspectionVisited:current.output.filter(p=>p.room&&p.arrived&&p.investigate),roomDone:current.roomDone,noiseChecked:current.output.some(p=>p.noise&&p.arrived),noiseResponder:current.output.find(p=>p.noise)?.id??null});
     }
     // Ukończone wykonanie jest kontekstem, nie automatycznym wynikiem.
-    await retainOutcome(current,outcomeStats,'completed',outcomeRun);
+    await retainOutcome(current,outcomeStats,'completed',outcomeRun,regionProposals??[]);
     info(`Wykonano plan dla ${entries.length} tokenów. Rzuty i obrażenia rozlicz w CPR.`);
   } catch(error){
     if(error.outcomeContact||entries.some(e=>e.start.x!==e.end.x||e.start.y!==e.end.y))
@@ -1013,6 +1017,25 @@ function refreshPatrolEditor(){
   root.find('[data-patrol]').html(patrolMarkup(routes,members.map(t=>({...t,name:labels.get(t.id)??t.name}))));
   root.find('[data-action]').prop('disabled',busy);
 }
+function refreshRegionReview(root,journal,reset=false){
+  const selection=root.find('[data-outcome-kind]').val();
+  const key=typeof selection==='string'&&/^pending:[0-9]+$/.test(selection)?Number(selection.slice(8)):null;
+  const proposals=pendingOutcomes(journal).find(p=>p.key===key)?.regionProposals??[];
+  const sceneId=canvas.scene.id,regions=reviewRegions();
+  const field=root.find('[data-outcome-region]'),old=field.val();
+  const markup=regionReviewOptions(sceneId,regions,proposals);
+  if(field.data('renderedRegions')!==markup){
+    field.html(markup);field.data('renderedRegions',markup);
+    if(!reset&&old&&field.find('option').toArray().some(o=>o.value===old))field.val(old);
+  }
+  if(reset)field.val('');
+  const matching=proposals.filter(p=>p.sceneId===sceneId&&regions.some(r=>r.id===p.regionId));
+  root.find('[data-region-suggestions]').text(matching.length?
+    'Propozycje Aresa ('+matching.length+'): '+matching.map(p=>regions.find(r=>r.id===p.regionId).name).join(', ')+'. Wybierz region, aby potwierdzić.':
+    proposals.length?'Propozycje dotyczą innych scen lub niedostępnych regionów.':'Brak nowych zapisanych sprawdzeń dla tej oceny.');
+  root.find('[data-region-suggestions]').data('proposedRegion',matching.length===1?sceneId+':'+matching[0].regionId:'');
+  root.find('[data-action="region-proposal-use"]').prop('disabled',matching.length!==1);
+}
 function refresh() {
   refreshPatrolEditor();
   if (!panel?.rendered) return;
@@ -1065,9 +1088,7 @@ function refresh() {
     if(options.data('renderedQueue')!==markup){options.html(markup);options.data('renderedQueue',markup);}
     if(selected&&kindField.find('option').toArray().some(o=>o.value===selected))kindField.val(selected);
     else kindField.val(pending.length?'pending:'+pending.at(-1).key:'other');
-    const regionField=root.find('[data-outcome-region]'),regionMarkup=regionReviewOptions(canvas.scene.id,reviewRegions()),oldRegion=regionField.val();
-    if(regionField.data('renderedRegions')!==regionMarkup){regionField.html(regionMarkup);regionField.data('renderedRegions',regionMarkup);if(oldRegion&&regionField.find('option').toArray().some(o=>o.value===oldRegion))regionField.val(oldRegion);}
-    if(kindField.val()!==selected)regionField.val('');
+    refreshRegionReview(root,journal,kindField.val()!==selected);
     for(const key of Object.keys(stats))root.find('[data-domain-progress="'+key+'"]').html(domainProgressMarkup(key,stats));
   }
   root.find('[data-development-status]').text('Rozwój · S '+stats.strategy+' | T '+stats.technology+' | A '+stats.adaptation+' | B '+stats.behaviorism);
@@ -1206,10 +1227,15 @@ function open() {
       html.on('change','[data-target-mode]', ev => { targetMode=ev.currentTarget.value;priorityId=null;draft=null;refresh(); });
       html.on('change','[data-distribution]', ev => { distribution=ev.currentTarget.value;draft=null;refresh(); });
       html.on('change','[data-priority]', ev => { priorityId=ev.currentTarget.value||null;draft=null;refresh(); });
-      html.on('change','[data-outcome-kind]',()=>html.find('[data-outcome-region]').val(''));
+      html.on('change','[data-outcome-kind]',()=>refreshRegionReview(html,game.settings.get(ID,'outcomeJournal'),true));
       html.on('change','[data-domain]',ev=>run(()=>setDevelopmentStat(ev.currentTarget.dataset.domain,Number(ev.currentTarget.value))));
       html.on('click','[data-action]', ev => {
         const name=ev.currentTarget.dataset.action;
+        if(name==='region-proposal-use'){
+          const key=html.find('[data-region-suggestions]').data('proposedRegion');
+          if(key&&html.find('[data-outcome-region] option').toArray().some(o=>o.value===key))html.find('[data-outcome-region]').val(key);
+          return;
+        }
         if(['proposal-accept','proposal-reject'].includes(name)){
           if(!busy){
             busy=true;

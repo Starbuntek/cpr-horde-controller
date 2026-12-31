@@ -144,3 +144,30 @@ test('explicit region confirmation is only attached to a graded whole RPG task',
  assert.match(outcomesMarkup(rated),/&lt;Room&gt;/);
  assert.equal(resolvePendingOutcome(queued,key,'success','',{}).entries[0].regionCheck,undefined);
 });
+
+test('only newly recorded RPG region checks become persistent ungraded task suggestions',async()=>{
+ const {newRegionProposals}=await import('../scripts/outcomes.mjs');
+ const {regionReviewOptions}=await import('../scripts/panel.mjs');
+ const previous={records:[{id:'secret',inspected:['region:old']}]};
+ const next={records:[{id:'secret',inspected:['region:old','region:new'],roomSearch:{visited:['region:other']}}]};
+ const regions=[{id:'old',name:'Old'},{id:'new',name:'New'},{id:'other',name:'Other'},{id:'unseen',name:'Unseen'}];
+ const visits=['old','new','unseen'].map(id=>({goalId:'secret',regionId:'region:'+id}));
+ const proposals=newRegionProposals('mapA',regions,previous,next,visits);
+ assert.deepEqual(proposals,[{sceneId:'mapA',regionId:'new',name:'New'}]);
+ assert.deepEqual(newRegionProposals('mapA',regions,next,next,visits),[]);
+ assert.deepEqual(newRegionProposals('mapA',regions,previous,next,[]),[]);
+ const ctx={...planOutcomeContext({mode:'search',output:[{}],stats:{}}),regionProposals:proposals};
+ const first=addTaskStep(emptyOutcomes(),ctx,'completed');
+ const second=addTaskStep(first.journal,{...ctx,regionProposals:[...proposals,{...proposals[0],sceneId:'mapB',name:'Second map',goalId:'secret'}]},'completed');
+ assert.equal(activeOutcomeTask(second.journal).regionProposals.length,2);
+ assert.deepEqual(activeOutcomeTask(undoTaskStep(second.journal,second.revision,second.before)).regionProposals,proposals);
+ const interrupted=addTaskStep(first.journal,{...ctx,regionProposals:[{sceneId:'mapA',regionId:'unseen',name:'Unseen'}]},'interrupted');
+ assert.deepEqual(activeOutcomeTask(interrupted.journal).regionProposals,proposals);
+ const closed=finishOutcomeTask(JSON.parse(JSON.stringify(second.journal)));
+ const pending=pendingOutcomes(closed)[0];assert.equal(pending.regionProposals.length,2);
+ assert.equal(closed.entries.length,0);assert.doesNotMatch(JSON.stringify(closed),/secret|goalId/);
+ assert.match(regionReviewOptions('mapA',regions,pending.regionProposals),/New \(propozycja Aresa\)/);
+ assert.doesNotMatch(regionReviewOptions('mapC',regions,pending.regionProposals),/propozycja Aresa/);
+ const rated=resolvePendingOutcome(closed,pending.key,'success','',{});
+ assert.equal(rated.entries[0].regionCheck,undefined);assert.equal(rated.entries[0].regionProposals,undefined);
+});

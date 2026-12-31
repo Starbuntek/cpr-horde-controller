@@ -217,6 +217,9 @@ test('Ares enters a marked Region after reaching last known point, opens ordinar
  a.actor.system.stats={move:{value:2}};b.actor.system.stats={move:{value:0}};
  const room=token('search-room',0,0);room.document.name='Zaplecze';room.testPoint=q=>q.x>=200&&q.x<300&&q.y>=100&&q.y<200;
  canvas.regions={placeables:[room],controlled:[room]};await api.markZone('area');
+ const oldRegions=scene.regions,oldJournal=game.settings.get('cpr-horde-controller','outcomeJournal');
+ scene.regions={contents:[{id:room.id,name:room.document.name,getFlag:room.document.getFlag}]};
+ await game.settings.set('cpr-horde-controller','outcomeJournal',{entries:[]});
  const door={id:'search-door',door:1,ds:0,c:[200,100,200,200],update:async ch=>Object.assign(door,ch)};
  scene.walls.push(door);
  // A 2x1 scene contains only this entrance, so there is no alternate route.
@@ -233,6 +236,12 @@ test('Ares enters a marked Region after reaching last known point, opens ordinar
  out=await api.stepAres(2,true);assert.equal(out[0].room,true);assert.equal(out[0].arrived,true);
  await api.apply();assert.equal(a.document.x,200);
  assert.deepEqual(scene.getFlag('cpr-horde-controller','memory').records[0].roomSearch.visited,['region:search-room']);
+ const task=game.settings.get('cpr-horde-controller','outcomeJournal').activeTask;
+ assert.deepEqual(task.regionProposals,[{sceneId:scene.id,regionId:room.id,name:'Zaplecze'}]);
+ const pending=await api.finishTask();assert.deepEqual(pending.regionProposals,task.regionProposals);
+ assert.equal(game.settings.get('cpr-horde-controller','outcomeJournal').entries.length,0);
+ await game.settings.set('cpr-horde-controller','outcomeJournal',oldJournal);
+ scene.regions=oldRegions;
  out=await api.stepAres(2,true);assert.deepEqual(out,[]);await api.apply();
  assert.equal(scene.getFlag('cpr-horde-controller','memory').records[0]?.roomSearch??null,null);
  b.document.hidden=false;canvas.dimensions.sceneRect=oldRect;scene.walls.splice(0);
