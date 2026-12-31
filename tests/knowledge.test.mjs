@@ -36,3 +36,18 @@ test('movement interruption explains newly visible contacts without mislabeling 
  assert.match(contactInterruptionMessage('patrol',[seen[0]],['one']),/Aktualnie widoczne kontakty: 1 \(Known\)/);
  assert.match(contactInterruptionMessage('door',seen,['one']),/Wykryto cel po otwarciu drzwi/);
 });
+
+test('knowledge view renders the historical RPG review without hidden notes or unsupported conclusions',()=>{
+ const outcomes={entries:[{kind:'dialogue',result:'success',note:'PRIVATE-NOTE'},{kind:'dialogue',result:'unknown'}]};
+ const snapshot=knowledgeSnapshot({outcomes});
+ const html=knowledgeMarkup(snapshot);
+ assert.equal(snapshot.experiences.length,1);
+ assert.equal(snapshot.experiences[0].resolved,1);
+ assert.match(html,/Analiza doświadczeń/);
+ assert.match(html,/Za mało rozstrzygniętych ocen/);
+ assert.doesNotMatch(html,/PRIVATE-NOTE|100%/);
+ assert.match(knowledgeMarkup(knowledgeSnapshot({})),/Brak doświadczeń/);
+ const result=knowledgeMarkup(knowledgeSnapshot({outcomes:{entries:['success','success','partial','unknown'].map(result=>({kind:'dialogue',result}))}}));
+ assert.match(result,/67%/);
+ assert.match(result,/Większość wpisów: powodzenie/);
+});

@@ -38,3 +38,17 @@ export function outcomeSummary(journal){
   }
   return summary;
 }
+
+/* Opis statystyczny ocen MG w kampanii RPG, nie prognoza ani reguła zachowania.
+ * Nierozstrzygnięte wyniki nie są porażkami; mała próbka nie daje wniosku.
+ */
+export function outcomeReview(journal){
+  const summary=outcomeSummary(journal);
+  return Object.keys(outcomeKinds).filter(kind=>summary[kind]).map(kind=>{
+    const counts=summary[kind];
+    const resolved=counts.success+counts.partial+counts.failure;
+    const rate=resolved?Math.round(counts.success/resolved*100):null;
+    const majority=['success','partial','failure'].find(result=>counts[result]*2>resolved);
+    return {kind,...counts,resolved,rate,observation:resolved===0?'unresolved':resolved<3?'insufficient':majority??'mixed'};
+  });
+}

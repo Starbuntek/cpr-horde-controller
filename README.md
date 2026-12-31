@@ -285,3 +285,7 @@ Czwarta zakładka **Analiza**, wyłącznie do odczytu. Oddziela bieżącą decyz
 ## 0.3.36 — dlaczego ruch został przerwany?
 
 Komunikat o przerwanym ruchu pokazuje imiona i liczbę kontaktów, których NPC nie widzieli przy zatwierdzaniu planu. Jeśli nie ma nowych kontaktów, opisuje aktualnie widoczne. MG otrzymuje jasną informację, że trzeba przeliczyć plan. Nie zmieniono zasad zatrzymania, widoczności ani ruchu.
+
+## 0.3.37 - analiza doświadczeń
+
+W zakładce Analiza znajduje się osobny odczyt ocen MG z dziennika wyników sesji RPG. Dla każdej zapisanej kategorii pokazuje liczebność, wyniki pełne, częściowe i niepowodzenia, a także nierozstrzygnięte. Odsetek pełnych powodzeń dotyczy tylko rozstrzygniętych ocen. Przy mniej niż trzech rozstrzygnięciach nie wyświetla procentu ani opisu większości; to prosta granica prezentacji, nie miara istotności statystycznej. Przy większej próbce opisuje wyłącznie większość historycznych wpisów lub brak większości. Nie zakłada porównywalności różnych sytuacji, nie prognozuje wyników, nie zmienia rozwoju, alarmu ani zachowania NPC. Nie odczytuje kart, map, tożsamości ani treści notatek.

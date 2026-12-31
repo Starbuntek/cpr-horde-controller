@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {emptyOutcomes,appendOutcome,outcomeSummary,planOutcomeContext} from '../scripts/outcomes.mjs';
+import {emptyOutcomes,appendOutcome,outcomeSummary,planOutcomeContext,outcomeReview} from '../scripts/outcomes.mjs';
 import {panelMarkup,outcomesMarkup} from '../scripts/panel.mjs';
 test('RPG outcome context captures only a generic completed-plan summary',()=>{
  const context=planOutcomeContext({mode:'patrol',auto:true,output:[{id:'secret',x:200,y:100}],stats:{strategy:1}});
@@ -20,4 +20,36 @@ test('RPG journal counts outcomes, escapes note and requires explicit manual obs
  assert.throws(()=>appendOutcome(j,{kind:'dialogue',result:'bad',note:'x'},{}));
  assert.match(outcomesMarkup(j),/&lt;script&gt;/);assert.doesNotMatch(outcomesMarkup(j),/<script>/);
  assert.match(panelMarkup(),/data-action="outcome-save"/);
+});
+
+test('experience review is descriptive and excludes unresolved from the denominator',()=>{
+ const journal={entries:[
+  {kind:'dialogue',result:'success',note:'secret-note'},
+  {kind:'dialogue',result:'success'},
+  {kind:'dialogue',result:'partial'},
+  {kind:'dialogue',result:'failure'},
+  {kind:'dialogue',result:'unknown'},
+  {kind:'other',result:'unknown'},
+  {kind:'patrol',result:'success'},
+  {kind:'patrol',result:'success'},
+  {kind:'bad',result:'success'},
+  {kind:'dialogue',result:'invalid'}
+ ]};
+ const before=JSON.stringify(journal);
+ const report=outcomeReview(journal);
+ const dialogue=report.find(x=>x.kind==='dialogue');
+ assert.deepEqual(dialogue,{kind:'dialogue',success:2,partial:1,failure:1,unknown:1,total:5,resolved:4,rate:50,observation:'mixed'});
+ assert.equal(report.find(x=>x.kind==='other').rate,null);
+ assert.equal(report.find(x=>x.kind==='other').observation,'unresolved');
+ assert.equal(report.find(x=>x.kind==='patrol').observation,'insufficient');
+ assert.doesNotMatch(JSON.stringify(report),/secret-note|invalid/);
+ assert.equal(JSON.stringify(journal),before);
+ assert.deepEqual(outcomeReview({}),[]);
+});
+test('historical majority requires three or more resolved entries and a strict majority',()=>{
+ const make=(results)=>({entries:results.map(result=>({kind:'dialogue',result}))});
+ assert.equal(outcomeReview(make(['partial','partial','success','unknown']))[0].observation,'partial');
+ assert.equal(outcomeReview(make(['failure','failure','success']))[0].observation,'failure');
+ assert.equal(outcomeReview(make(['success','success','failure']))[0].observation,'success');
+ assert.equal(outcomeReview(make(['success','partial','failure']))[0].observation,'mixed');
 });
