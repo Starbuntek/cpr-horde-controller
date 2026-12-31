@@ -281,3 +281,7 @@ Rozwój → Pamięć długoterminowa: wyniki decyzji. MG ocenia powodzenie, czę
 ### 0.3.35 — analiza wiedzy Aresa
 
 Czwarta zakładka **Analiza**, wyłącznie do odczytu. Oddziela bieżącą decyzję i jej źródło (lokalna reakcja, sieć, wymuszenie alarmu lub profil MG), potwierdzone lokalne kontakty, ostatnie zapamiętane obserwacje, sygnały MG, jawne założenie o liczebności drużyny oraz fabularną ocenę relacji i wyników decyzji. Przy wyłączonym wspólnym wzroku, błędach widzenia lub braku obserwatorów nie wyświetla ręcznych celów MG jako wiedzy Aresa. Nie pokazuje pozycji, identyfikatorów ani liczby ukrytych tokenów. Liczebność niepotwierdzonych kontaktów jest oszacowaniem względem jawnego ustawienia MG, a nie odczytem ukrytych postaci. Zakładka nie wykonuje kroku, nie zmienia alarmu i planu ani nie rozwija statystyk.
+
+## 0.3.36 — dlaczego ruch został przerwany?
+
+Komunikat o przerwanym ruchu pokazuje imiona i liczbę kontaktów, których NPC nie widzieli przy zatwierdzaniu planu. Jeśli nie ma nowych kontaktów, opisuje aktualnie widoczne. MG otrzymuje jasną informację, że trzeba przeliczyć plan. Nie zmieniono zasad zatrzymania, widoczności ani ruchu.

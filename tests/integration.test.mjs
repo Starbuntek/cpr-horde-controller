@@ -162,7 +162,7 @@ test('patrol immediately stops after newly seeing a player during movement',asyn
  CONFIG.Canvas.polygonBackends.sight.create=origin=>({contains:()=>origin.x===250&&origin.y===150});
  a.document.x=100;a.document.y=100;a.document.sight.range=null;await game.settings.set('cpr-horde-controller','mode','patrol');
  const planned=api.plan(2,true);assert.equal(planned[0].path.length,2);
- await assert.rejects(api.apply(),/Wykryto cel podczas patrolu/);assert.equal(a.document.x,200);
+ await assert.rejects(api.apply(),/Wykryto cel podczas patrolu.*Nowe kontakty względem planu: 1 \(stealth\)/);assert.equal(a.document.x,200);
  await api.undo();assert.equal(a.document.x,100);assert.equal(a.document.getFlag('cpr-horde-controller','patrolCursor'),undefined);
  CONFIG.Canvas.polygonBackends.sight.create=()=>({contains:()=>true});a.document.rotation=90;assert.throws(()=>api.plan(2,true),/Wykryto cel/);
 });

@@ -31,3 +31,15 @@ export function knowledgeSnapshot({shared=false,observers=0,errors=0,memoryEnabl
       source:profile!=='auto'?'manual':!valid||!memoryEnabled?'unavailable':override!==null?'override':network>local?'network':'local',local,network,override,effective}
   };
 }
+
+/* Wyjaśnia przerwanie zatwierdzonego ruchu na planszy RPG; nie zmienia decyzji. */
+export function contactInterruptionMessage(mode,visible=[],visibleAtPlan=[]){
+  const prefix=mode==='door'?'Wykryto cel po otwarciu drzwi — zatrzymano poszukiwanie.':
+    mode==='patrol'?'Wykryto cel podczas patrolu — ruch zatrzymany.':
+    'Wykryto cel podczas poszukiwania — ruch zatrzymany.';
+  const known=new Set(visibleAtPlan),contacts=[...new Map(visible.map(t=>[t.id,t])).values()];
+  const added=contacts.filter(t=>!known.has(t.id)),shown=added.length?added:contacts;
+  const names=shown.map(t=>String(t.name??'Kontakt')).join(', ');
+  return prefix+' '+(added.length?'Nowe kontakty względem planu: ':'Aktualnie widoczne kontakty: ')+shown.length+
+    (names?' ('+names+')':'')+'. Przelicz plan, aby uwzględnić obserwację.';
+}

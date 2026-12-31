@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {knowledgeSnapshot} from '../scripts/knowledge.mjs';
+import {knowledgeSnapshot,contactInterruptionMessage} from '../scripts/knowledge.mjs';
 import {knowledgeMarkup,panelMarkup} from '../scripts/panel.mjs';
 test('RPG knowledge distinguishes visible contacts, recorded history and declared expectations without coordinates',()=>{
  const input={shared:true,observers:2,memoryEnabled:true,visible:[{id:'one',name:'Known',x:10}],memory:{tick:3,records:[{id:'one',name:'Known',age:0},{id:'two',name:'Remembered',x:100,age:2}],noise:{x:10,until:7}},expected:5,profile:'auto',behavior:{mode:'search',message:'Existing fictional rule'},local:2,network:3,effective:3,relation:{entries:2,score:4,recommendation:'hostile'},outcomes:{entries:[{kind:'patrol',result:'failure'}]},candidates:[{name:'Hidden'}]};
@@ -25,4 +25,14 @@ test('unavailable vision is unknown, never manual omniscience; HTML escapes obse
  assert.match(html,/&lt;script&gt;/);assert.doesNotMatch(html,/<script>/);
  assert.match(panelMarkup(),/data-action="view-analysis"/);
  assert.equal(knowledgeSnapshot({shared:true,observers:0,memoryEnabled:true,profile:'auto',network:4,override:3}).decision.source,'unavailable');
+});
+
+test('movement interruption explains newly visible contacts without mislabeling known contacts',()=>{
+ const seen=[{id:'one',name:'Known'},{id:'two',name:'New contact'},{id:'two',name:'New contact'}];
+ const msg=contactInterruptionMessage('search',seen,['one']);
+ assert.match(msg,/Nowe kontakty względem planu: 1 \(New contact\)/);
+ assert.doesNotMatch(msg,/Known/);
+ assert.match(msg,/Przelicz plan/);
+ assert.match(contactInterruptionMessage('patrol',[seen[0]],['one']),/Aktualnie widoczne kontakty: 1 \(Known\)/);
+ assert.match(contactInterruptionMessage('door',seen,['one']),/Wykryto cel po otwarciu drzwi/);
 });

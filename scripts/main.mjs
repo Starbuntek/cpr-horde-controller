@@ -5,7 +5,7 @@ import { closedDoorBlocks, crossesSegment, passableClosedDoor } from './doors.mj
 import { collectZones } from './zones.mjs';
 import { assessRisk, threatValue } from './risk.mjs';
 import { decisionReport as buildDecisionReport } from './diagnostics.mjs';
-import { knowledgeSnapshot } from './knowledge.mjs';
+import { knowledgeSnapshot, contactInterruptionMessage } from './knowledge.mjs';
 import { appendOutcome, emptyOutcomes, planOutcomeContext } from './outcomes.mjs';
 import { appendRelation, assessRelations, emptyRelations } from './relations.mjs';
 import { limitBehavior, defaultDomains, normalizeDomains, domainCapabilities, appendExperience } from './development.mjs';
@@ -786,7 +786,7 @@ async function applyParallel(current,entries){
       ((p.investigate||p.mode==='guard')&&visible.some(t=>!current.visibleAtPlan.includes(t.id))));
     if(interrupted){
       if(memoryEnabled())await observe();
-      throw new Error(interrupted.mode==='patrol'?'Wykryto cel podczas patrolu — ruch zatrzymany.':'Wykryto cel podczas poszukiwania — ruch zatrzymany.');
+      throw new Error(escape(contactInterruptionMessage(interrupted.mode,visible,current.visibleAtPlan)));
     }
     for(const {id} of batch){
       const p=plans.find(q=>q.id===id);
@@ -826,9 +826,10 @@ async function apply() {
         if (occupied || wall) throw new Error(`Ruch ${token.name} zablokowany; zatrzymano wykonanie.`);
         await token.document.update({ x:to.x, y:to.y }, { animate:false });
         entry.end = { x:token.document.x, y:token.document.y };
-        if((p.mode==='patrol'||(p.mode==='search'&&!p.investigate&&(current.auto||p.room)))&&visionState().visible.length||(p.investigate||p.mode==='guard')&&visionState().visible.some(t=>!current.visibleAtPlan.includes(t.id))){
+        const visible=visionState().visible;
+        if((p.mode==='patrol'||(p.mode==='search'&&!p.investigate&&(current.auto||p.room)))&&visible.length||(p.investigate||p.mode==='guard')&&visible.some(t=>!current.visibleAtPlan.includes(t.id))){
           if(memoryEnabled())await observe();
-          throw new Error(p.mode==='patrol'?'Wykryto cel podczas patrolu — ruch zatrzymany.':'Wykryto cel podczas poszukiwania — ruch zatrzymany.');
+          throw new Error(escape(contactInterruptionMessage(p.mode,visible,current.visibleAtPlan)));
         }
       }
       if(p.doorId){
@@ -837,7 +838,8 @@ async function apply() {
         await door.update({ds:CONST.WALL_DOOR_STATES?.OPEN??1});
         visionCache=null;
         if(memoryEnabled())await observe();
-        if(visionState().visible.some(t=>!p.investigate||!current.visibleAtPlan.includes(t.id)))throw new Error('Wykryto cel po otwarciu drzwi — zatrzymano poszukiwanie.');
+        const visible=visionState().visible;
+        if(visible.some(t=>!p.investigate||!current.visibleAtPlan.includes(t.id)))throw new Error(escape(contactInterruptionMessage('door',visible,current.visibleAtPlan)));
       }
       if(p.mode==='patrol')await token.document.setFlag(ID,'patrolCursor',p.patrolCursor);
     }
