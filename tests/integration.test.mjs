@@ -828,3 +828,19 @@ test('GM-confirmed pattern observations never change fictional movement, develop
  assert.deepEqual(tokens.map(t=>[t.id,t.document.x,t.document.y]),coords);
  game.user.isGM=false;try{await assert.rejects(api.recordPattern('dialogue','group','','S3-03'),/Tylko MG/);}finally{game.user.isGM=true;}
 });
+
+test('GM narrative hypothesis review is persistent and never alters game or campaign relationship state',async()=>{
+ const ns='cpr-horde-controller';
+ for(const incident of ['S6-01','S6-02','S6-03'])await api.recordPattern('aid','character','Fictional D',incident);
+ const h=api.aresKnowledge().hypotheses.find(x=>x.subject==='Fictional D');
+ assert.ok(h);
+ const keys=['developmentStats','relationJournal','outcomeJournal','patternJournal'];
+ const settings=keys.map(k=>JSON.stringify(game.settings.get(ns,k)));
+ const memory=JSON.stringify(scene.getFlag(ns,'memory')),coords=tokens.map(t=>[t.id,t.document.x,t.document.y]);
+ game.user.isGM=false;try{await assert.rejects(api.resolveHypothesis(h.id,'accepted'),/Tylko MG/);}finally{game.user.isGM=true;}
+ await api.resolveHypothesis(h.id,'accepted');
+ assert.equal(api.aresKnowledge().hypotheses.find(x=>x.id===h.id).review,'accepted');
+ assert.deepEqual(keys.map(k=>JSON.stringify(game.settings.get(ns,k))),settings);
+ assert.equal(JSON.stringify(scene.getFlag(ns,'memory')),memory);
+ assert.deepEqual(tokens.map(t=>[t.id,t.document.x,t.document.y]),coords);
+});

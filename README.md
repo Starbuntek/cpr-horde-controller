@@ -303,3 +303,7 @@ Analiza doświadczeń odróżnia zatwierdzone całe zadania i wpisy ręczne MG o
 ## 0.3.40 - wzorce obserwacji RPG
 
 Rozwój → Obserwacje zachowań w kampanii RPG. MG oznacza odrębne zdarzenie (np. S3-01), jawny podmiot (drużyna, nazwana fikcyjna postać lub nieznany podmiot), kategorię obserwacji oraz opcjonalny opis. Podwójne wpisanie tej samej kategorii dla tego samego podmiotu i incydentu jest odrzucane. Dwa odrębne zdarzenia opisujemy jako powtórzenie, trzy lub więcej jako wielokrotne zaobserwowanie; nie jest to dowód reguły ani prognoza. Analiza pokazuje tylko liczby i jawne etykiety, bez notatek, ukrytej wiedzy i wniosków o intencjach. Obserwacje jednej fikcyjnej postaci nie są automatycznie przypisywane drużynie. Dziennik osobny od oceny relacji i wyników zadań, zachowuje maksymalnie 1000 wpisów bez cichego usuwania. Nie modyfikuje statystyk, ruchu, alarmu ani wrogości. Na tym etapie wyłącznie wpisy potwierdzone przez MG; brak automatycznego odczytu rzutów lub interpretacji dialogu.
+
+## Hipotezy fabularne Aresa (0.3.41)
+
+W zakładce Analiza wyświetlane są propozycje interpretacji wybranych powtarzających się obserwacji fabularnych (co najmniej trzy odrębne zdarzenia dotyczące tego samego fikcyjnego podmiotu). Obserwacja nie wyjaśnia intencji; odmienne zachowania są sygnalizowane. MG może przyjąć lub odrzucić propozycję niezależnie od alarmu i mechaniki. Oceny zapisują się osobno w świecie; nowe zdarzenie umożliwia ponowną ocenę. Brak automatycznej zmiany statystyk, relacji, ruchu lub działań NPC.

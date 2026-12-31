@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {appendPattern,emptyPatterns,patternReview} from '../scripts/patterns.mjs';
+import {appendPattern,emptyPatterns,patternReview,emptyInterpretations,patternHypotheses,reviewHypothesis} from '../scripts/patterns.mjs';
 import {patternJournalMarkup,patternReviewMarkup,panelMarkup,knowledgeMarkup} from '../scripts/panel.mjs';
 import {knowledgeSnapshot} from '../scripts/knowledge.mjs';
 const date=new Date('2026-01-01T10:00:00Z');
@@ -38,4 +38,42 @@ test('fictional pattern history distinguishes individuals from group and counts 
  assert.match(patternReviewMarkup(rows),/Wielokrotne zaobserwowanie/);
  assert.match(panelMarkup(),/data-action="pattern-record"/);
  assert.doesNotMatch(knowledgeMarkup(snapshot),/PRIVATE/);
+});
+
+test('only separately confirmed fictional narrative events form reviewable hypotheses',()=>{
+ let j=emptyPatterns();
+ for(const incident of ['S5-01','S5-02'])j=add(j,{scope:'character',subject:'Fictional C',incident});
+ assert.equal(patternHypotheses(j).length,0);
+ j=add(j,{scope:'character',subject:'Fictional C',incident:'S5-03'});
+ j=add(j,{scope:'character',subject:'Fictional C',kind:'aggression',incident:'S5-04'});
+ for(const incident of ['S5-01','S5-02','S5-03'])j=add(j,{scope:'unknown',incident});
+ const rows=patternHypotheses(j);
+ assert.equal(rows.length,1);
+ assert.equal(rows[0].count,3);
+ assert.match(rows[0].caveat,/odmienne zachowania/);
+ assert.equal(rows[0].review,'pending');
+ const decisions=reviewHypothesis(j,emptyInterpretations(),rows[0].id,'accepted',date);
+ assert.equal(patternHypotheses(j,decisions)[0].review,'accepted');
+ assert.throws(()=>reviewHypothesis(j,decisions,rows[0].id,'rejected'),/już oceniona/);
+ j=add(j,{scope:'character',subject:'Fictional C',incident:'S5-05'});
+ assert.equal(patternHypotheses(j,decisions)[0].review,'pending');
+ assert.throws(()=>reviewHypothesis(j,decisions,rows[0].id,'accepted'),/nieaktualna/);
+ const second=reviewHypothesis(j,decisions,patternHypotheses(j,decisions)[0].id,'rejected',date);
+ assert.equal(second.entries.length,2);
+ assert.equal(patternHypotheses(j,second)[0].review,'rejected');
+ const html=knowledgeMarkup(knowledgeSnapshot({patterns:j,interpretations:second}));
+ assert.match(html,/Odrzucone przez MG/);
+ assert.doesNotMatch(html,/data-action="hypothesis-accept"/);
+});
+
+test('new contradictory fictional narrative evidence reopens an earlier accepted hypothesis',()=>{
+ let j=emptyPatterns();
+ for(const incident of ['A','B','C'])j=add(j,{incident});
+ const proposal=patternHypotheses(j)[0];
+ const decisions=reviewHypothesis(j,emptyInterpretations(),proposal.id,'accepted',date);
+ j=add(j,{kind:'aggression',incident:'D'});
+ const changed=patternHypotheses(j,decisions)[0];
+ assert.equal(changed.review,'pending');
+ assert.notEqual(changed.id,proposal.id);
+ assert.match(changed.caveat,/odmienne zachowania/);
 });

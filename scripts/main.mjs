@@ -8,7 +8,7 @@ import { decisionReport as buildDecisionReport } from './diagnostics.mjs';
 import { knowledgeSnapshot, contactInterruptionMessage } from './knowledge.mjs';
 import { appendOutcome, emptyOutcomes, planOutcomeContext, activeOutcomeTask, addTaskStep, undoTaskStep, finishOutcomeTask, pendingOutcomes, pendingOutcomeLimit, removePendingOutcome, resolvePendingOutcome } from './outcomes.mjs';
 import { appendRelation, assessRelations, emptyRelations } from './relations.mjs';
-import { appendPattern, emptyPatterns } from './patterns.mjs';
+import { appendPattern, emptyPatterns, emptyInterpretations, reviewHypothesis } from './patterns.mjs';
 import { limitBehavior, defaultDomains, normalizeDomains, domainCapabilities, appendExperience } from './development.mjs';
 import { emptyMemory, observeMemory, memoryView, forgetLastPositions, setHostility, checkMemory, updateRoomMemory, updateInspectionMemory, cameraSweep, nextCamera, aresBehavior, alertLevel, setNoise, mergedAlertLevel, localBroadcastLevel, networkBehavior } from './memory.mjs';
 import { collectRoutes, routeName, patrolWeight, regularRoutes, planPatrol, planAdaptivePatrol, advancePatrolHistory, autoAssignRoutes, planGuards, protectedPatrolIds } from './patrol.mjs';
@@ -204,7 +204,7 @@ function aresKnowledge(state=visionState(),view=memoryViewFor(state),behavior=be
     visible:valid?state.visible.map(t=>({id:t.id,name:t.name})):[],
     memory:view,expected:game.settings.get(ID,'expectedTargets'),
     profile,behavior,local,network,override,effective:valid&&enabled?mergedAlertLevel(view,override,network):0,
-    relation:relationAssessment(),outcomes:game.settings.get(ID,'outcomeJournal'),patterns:game.settings.get(ID,'patternJournal')
+    relation:relationAssessment(),outcomes:game.settings.get(ID,'outcomeJournal'),patterns:game.settings.get(ID,'patternJournal'),interpretations:game.settings.get(ID,'patternInterpretations')
   });
 }
 function exportDecisionReport(){
@@ -510,6 +510,14 @@ function outcomeKey(kind,journal){
   return typeof kind==='string'&&/^pending:[0-9]+$/.test(kind)?Number(kind.slice(8)):null;
 }
 // Osobna pamięć fabularna, nie jest automatycznym źródłem oceny relacji.
+// Ocena hipotezy nie wydaje polecenia NPC i nie zmienia oceny relacji.
+async function resolveHypothesis(id,decision){
+  gm();
+  const next=reviewHypothesis(game.settings.get(ID,'patternJournal'),game.settings.get(ID,'patternInterpretations'),id,decision);
+  await game.settings.set(ID,'patternInterpretations',next);
+  refresh();
+  return next.entries.at(-1);
+}
 async function recordPattern(kind,scope,subject,incident,note=''){
   gm();
   const next=appendPattern(game.settings.get(ID,'patternJournal'),{kind,scope,subject,incident,note});
@@ -1149,6 +1157,17 @@ function open() {
       html.on('change','[data-domain]',ev=>run(()=>setDevelopmentStat(ev.currentTarget.dataset.domain,Number(ev.currentTarget.value))));
       html.on('click','[data-action]', ev => {
         const name=ev.currentTarget.dataset.action;
+        if(['hypothesis-accept','hypothesis-reject'].includes(name)){
+          if(!busy){
+            const id=ev.currentTarget.dataset.hypothesisId;
+            busy=true;
+            resolveHypothesis(id,name==='hypothesis-accept'?'accepted':'rejected')
+              .then(()=>info('Zapisano ocenę hipotezy fabularnej.'))
+              .catch(error=>warn(error.message??String(error)))
+              .finally(()=>{busy=false;refresh();});
+          }
+          return;
+        }
         if(name==='export-decision-report'){
           if(!busy)try{exportDecisionReport();}catch(error){warn(error.message??String(error));}
           return;
@@ -1215,6 +1234,7 @@ function open() {
 // 5. Hooki Foundry. Publiczne API służy wyłącznie MG (brak przycisków dla graczy).
 Hooks.once('init', () => {
   game.settings.register(ID,'outcomeJournal',{name:'Wyniki decyzji Aresa',scope:'world',config:false,type:Object,default:emptyOutcomes(),onChange:()=>{if(canvas?.ready)refresh();}});
+  game.settings.register(ID,'patternInterpretations',{name:'Oceny hipotez fabularnych Aresa',scope:'world',config:false,type:Object,default:emptyInterpretations(),onChange:()=>{if(canvas?.ready)refresh();}});
   game.settings.register(ID,'patternJournal',{name:'Wzorce obserwacji Aresa',scope:'world',config:false,type:Object,default:emptyPatterns(),onChange:()=>{if(canvas?.ready)refresh();}});
   game.settings.register(ID,'relationJournal',{name:'Obserwacje relacji Aresa',scope:'world',config:false,type:Object,default:emptyRelations(),onChange:()=>{if(canvas?.ready)refresh();}});
   game.settings.register(ID,'developmentJournal',{name:'Dziennik doświadczeń Aresa',scope:'world',config:false,type:Object,default:{entries:[]},onChange:()=>{if(canvas?.ready)refresh();}});
@@ -1239,7 +1259,7 @@ Hooks.once('init', () => {
   });
 });
 Hooks.once('ready', () => {
-  if (game.user.isGM) game.modules.get(ID).api = { open, openPatrolEditor, autoAssignPatrols, includePatrol, reportAggression, reportNoise, clearNoise, setAlertOverride, setDevelopmentStat, addExperience, recordRelation, recordPattern, relationAssessment, resolveRelation, recordOutcome, skipOutcome, finishTask, decisionReport, aresKnowledge, setAlertGroup, resetAlertNetwork, broadcastAlertNetwork, mark, plan, apply, undo, initiative, autoTargets, visionState, markZone, setThreat, observe, stepObservation, stepAres, configureCamera, resetMemory, clearLastPositions, markPatrolPoints, createPatrolPointAt, setPatrolWeight, setProfile, setPanelView, assignPatrol, clearPatrol };
+  if (game.user.isGM) game.modules.get(ID).api = { open, openPatrolEditor, autoAssignPatrols, includePatrol, reportAggression, reportNoise, clearNoise, setAlertOverride, setDevelopmentStat, addExperience, recordRelation, recordPattern, resolveHypothesis, relationAssessment, resolveRelation, recordOutcome, skipOutcome, finishTask, decisionReport, aresKnowledge, setAlertGroup, resetAlertNetwork, broadcastAlertNetwork, mark, plan, apply, undo, initiative, autoTargets, visionState, markZone, setThreat, observe, stepObservation, stepAres, configureCamera, resetMemory, clearLastPositions, markPatrolPoints, createPatrolPointAt, setPatrolWeight, setProfile, setPanelView, assignPatrol, clearPatrol };
 });
 Hooks.on('getSceneControlButtons', controls => {
   if (!game.user.isGM) return;
