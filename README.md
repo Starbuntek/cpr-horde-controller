@@ -330,3 +330,6 @@ W ocenie zamknietego zadania MG moze opcjonalnie wskazac faktycznie sprawdzony r
 
 ### 0.3.47 - Propozycja regionu do oceny RPG
 Po wykonanym kroku zapamietuje tylko nowe sprawdzenia wpisane przez istniejaca pamiec gry (inspected/visited), a nie ruch ani geometrię. Zamykanie zadania przekazuje deduplikowane propozycje do kolejki ocen; cofniety krok cofa jego propozycje w aktywnym zadaniu. Wybor propozycji w Rozwoju jedynie ustawia pole regionu, zatwierdzenie pozostaje decyzja MG. Regiony innych scen nie sa automatycznie zaznaczane. Nie zmienia planera ani zasad gry.
+
+### 0.3.48 - Poprawka przycisku propozycji
+Przycisk wyboru jednej propozycji jest nieaktywny, gdy nie ma dokładnie jednej dostępnej propozycji lub panel przetwarza czynność. Przy wielu propozycjach wybór z listy jest nadal możliwy.

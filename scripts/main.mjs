@@ -1034,7 +1034,7 @@ function refreshRegionReview(root,journal,reset=false){
     'Propozycje Aresa ('+matching.length+'): '+matching.map(p=>regions.find(r=>r.id===p.regionId).name).join(', ')+'. Wybierz region, aby potwierdzić.':
     proposals.length?'Propozycje dotyczą innych scen lub niedostępnych regionów.':'Brak nowych zapisanych sprawdzeń dla tej oceny.');
   root.find('[data-region-suggestions]').data('proposedRegion',matching.length===1?sceneId+':'+matching[0].regionId:'');
-  root.find('[data-action="region-proposal-use"]').prop('disabled',matching.length!==1);
+  root.find('[data-action="region-proposal-use"]').prop('disabled',busy||matching.length!==1);
 }
 function refresh() {
   refreshPatrolEditor();
@@ -1138,7 +1138,7 @@ function refresh() {
   root.find('[data-assignments]').html([...counts].map(([id,n])=>`<span class="hc-assignment">${escape(labels.get(id)??shown.find(p=>p.targetId===id)?.targetName)} <b>${n}</b></span>`).join(''));
   root.find('[data-action="apply"]').prop('disabled',busy||!draft);
   root.find('[data-action="undo"]').prop('disabled',busy||!last?.entries.length||last.sceneId!==canvas.scene.id);
-  root.find('[data-action]').not('[data-action="apply"],[data-action="undo"]').prop('disabled',busy);
+  root.find('[data-action]').not('[data-action="apply"],[data-action="undo"],[data-action="region-proposal-use"]').prop('disabled',busy);
   root.find('[data-action="task-finish"]').prop('disabled',busy||!activeOutcomeTask(outcomeState));
 }
 async function run(fn) {
@@ -1232,6 +1232,7 @@ function open() {
       html.on('click','[data-action]', ev => {
         const name=ev.currentTarget.dataset.action;
         if(name==='region-proposal-use'){
+          if(busy)return;
           const key=html.find('[data-region-suggestions]').data('proposedRegion');
           if(key&&html.find('[data-outcome-region] option').toArray().some(o=>o.value===key))html.find('[data-outcome-region]').val(key);
           return;
