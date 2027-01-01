@@ -1,7 +1,9 @@
 /* Pamięć fikcyjnych NPC w świecie gry. Dane wejściowe zawierają wyłącznie wykryte tokeny. */
 const roomActive=(r,tick)=>Boolean(r.roomSearch&&tick<r.roomSearch.until);
 const pending=(r,tick)=>!r.checked||roomActive(r,tick);
-export const emptyMemory=()=>({tick:0,contactSince:null,alerted:false,hostile:false,records:[],recent:[],noise:null});
+export const emptyMemory=()=>({tick:0,contactSince:null,alerted:false,hostile:false,seenContact:false,records:[],recent:[],noise:null});
+// Older saved memory may already contain real observations.
+const hadContact=m=>Boolean(m?.seenContact||m?.records?.length||m?.recent?.length||m?.contactSince!=null);
 export function observeMemory(previous,visible,{ttl=3,advance=false,alarmTrigger="contact"}={}){
   const base=previous??emptyMemory(),tick=(Number(base.tick)||0)+(advance?1:0);
   const seen=new Set(visible.map(t=>t.id));
@@ -18,12 +20,12 @@ export function observeMemory(previous,visible,{ttl=3,advance=false,alarmTrigger
   const signals=new Map((base.recent??[]).filter(r=>tick-r.tick<12).map(r=>[r.id,r]));
   for(const t of visible)signals.set(t.id,{id:t.id,x:t.x+t.w/2,y:t.y+t.h/2,tick});
   const recent=[...signals.values()].sort((a,b)=>b.tick-a.tick||a.id.localeCompare(b.id)).slice(0,64);
-  return {tick,contactSince,alerted,hostile,records:[...records.values()].sort((a,b)=>a.id.localeCompare(b.id)),recent,noise:base.noise&&tick<=base.noise.until?base.noise:null};
+  return {tick,contactSince,alerted,hostile,seenContact:hadContact(base)||visible.length>0,records:[...records.values()].sort((a,b)=>a.id.localeCompare(b.id)),recent,noise:base.noise&&tick<=base.noise.until?base.noise:null};
 }
 // Osobna operacja MG: usuwa wyłącznie pozycje utraconych kontaktów.
 export function forgetLastPositions(memory,visibleIds=[]){
   const m=memory??emptyMemory(),visible=new Set(visibleIds);
-  return {...m,records:(m.records??[]).filter(r=>visible.has(r.id)),recent:(m.recent??[]).filter(r=>visible.has(r.id))};
+  return {...m,seenContact:hadContact(m),records:(m.records??[]).filter(r=>visible.has(r.id)),recent:(m.recent??[]).filter(r=>visible.has(r.id))};
 }
 export function memoryView(memory,visibleIds=[],ttl=3){
   const m=memory??emptyMemory(),visible=new Set(visibleIds);
@@ -31,14 +33,14 @@ export function memoryView(memory,visibleIds=[],ttl=3){
   const lost=records.filter(r=>!r.visible&&pending(r,m.tick));
   const noise=m.noise&&m.tick<=m.noise.until?m.noise:null;
   const status=visible.size?((m.alerted||m.hostile)?'alarm':'suspicion'):(lost.length||noise)?'search':'calm';
-  return {tick:m.tick,status,records,lost,noise,hostile:m.hostile===true,sustained:visible.size>0&&m.contactSince!=null&&m.tick>m.contactSince};
+  return {tick:m.tick,status,records,lost,noise,seenContact:hadContact(m),hostile:m.hostile===true,sustained:visible.size>0&&m.contactSince!=null&&m.tick>m.contactSince};
 }
 // Etapy stanu sceny RPG; wrogość jest deklaracją MG, nie wynikiem samej obserwacji.
 export function alertLevel(view,override=null){
   if(Number.isInteger(override)&&override>=1&&override<=4)return override;
   if(view.hostile||view.status==='alarm')return 4;
   if(view.status==='search'||(view.status==='suspicion'&&view.sustained))return 3;
-  return view.status==='suspicion'?2:1;
+  return view.status==='suspicion'||view.seenContact?2:1;
 }
 // Oddzielne, ręcznie zgłoszone zdarzenie gry: nigdy nie udaje gracza.
 export function setNoise(memory,point,ttl=8){
@@ -118,8 +120,16 @@ export function mergedAlertLevel(view,override=null,network=1){
 }
 export function localBroadcastLevel(view){
   // Zwykła lokalna dywersja nie jest faktycznym wykryciem postaci.
-  if(view.status==='search'&&view.noise&&!view.lost?.length&&!view.hostile)return 1;
+  if(view.status==='search'&&view.noise&&!view.lost?.length&&!view.hostile)return view.seenContact?2:1;
   return alertLevel(view);
+}
+// Only lower the fictional shared level after the recorded searches settle.
+// Unknown/off-screen active memories never count as a completed search.
+export function nextSharedAlert(previous,local,otherMemories=[],ttl=3){
+  if(local>previous)return local;
+  if(previous!==3||local>2)return previous;
+  const unresolved=otherMemories.some(m=>m&&(m.hostile||m.alerted||m.contactSince!=null||localBroadcastLevel(memoryView(m,[],ttl))>=3));
+  return unresolved?3:2;
 }
 export function networkBehavior(input,network=1){
   if(input.override!=null||network<=alertLevel(input.view)||!input.shared||!input.memory||!input.eyes||input.errors)

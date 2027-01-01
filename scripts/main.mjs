@@ -12,7 +12,7 @@ import { appendOutcome, emptyOutcomes, planOutcomeContext, activeOutcomeTask, ad
 import { appendRelation, assessRelations, emptyRelations } from './relations.mjs';
 import { appendPattern, emptyPatterns, emptyInterpretations, reviewHypothesis, visibilityProposals, enqueueProposals, resolveProposal } from './patterns.mjs';
 import { limitBehavior, defaultDomains, normalizeDomains, domainCapabilities, appendExperience } from './development.mjs';
-import { emptyMemory, observeMemory, memoryView, forgetLastPositions, setHostility, checkMemory, updateRoomMemory, updateInspectionMemory, cameraSweep, nextCamera, aresBehavior, alertLevel, setNoise, mergedAlertLevel, localBroadcastLevel, networkBehavior } from './memory.mjs';
+import { emptyMemory, observeMemory, memoryView, forgetLastPositions, setHostility, checkMemory, updateRoomMemory, updateInspectionMemory, cameraSweep, nextCamera, aresBehavior, alertLevel, setNoise, mergedAlertLevel, localBroadcastLevel, nextSharedAlert, networkBehavior } from './memory.mjs';
 import { collectRoutes, routeName, patrolWeight, regularRoutes, planPatrol, planAdaptivePatrol, advancePatrolHistory, autoAssignRoutes, planGuards, protectedPatrolIds } from './patrol.mjs';
 import { escape, panelMarkup, experienceMarkup, relationMarkup, outcomesMarkup, pendingOutcomeOptionsMarkup, regionReviewOptions, activeTaskMarkup, patternJournalMarkup, proposalMarkup, knowledgeMarkup, domainProgressMarkup, patrolEditorMarkup, objectiveMarkup, objectiveEditorMarkup, protectedRoomsMarkup, protectedRoomsEditorMarkup, alertMeterMarkup, metricsMarkup, detectedMarkup, tokenLabels, stateMarkup, visibilityMarkup, membersMarkup, planMarkup, riskMarkup, memoryMarkup, patrolMarkup } from './panel.mjs';
 
@@ -71,7 +71,11 @@ async function setNetworkLevel(group,level,raiseOnly=false){
 async function shareLocalAlert(scene,view){
   if(!development().network)return;
   const group=networkGroup(scene);
-  if(group?.scenes.length>=2)await setNetworkLevel(group,localBroadcastLevel(view),true);
+  if(group?.scenes.length>=2){
+    const previous=sharedLevel(scene),others=group.scenes.filter(s=>s.id!==scene.id).map(s=>s.getFlag?.(ID,'memory'));
+    const next=nextSharedAlert(previous,localBroadcastLevel(view),others,memoryTTL());
+    await setNetworkLevel(group,next);
+  }
 }
 const panelView=()=>{const v=game.settings.get(ID,'panelView');return ['debug','development','analysis'].includes(v)?v:'session';};
 const alarmTrigger=()=>game.settings.get(ID,'alarmTrigger')==='contact'?'contact':'aggression';
@@ -318,7 +322,7 @@ function observe({advance=false,checked=[],roomStart=[],roomVisited=[],roomDone=
     if(noiseResponder&&next.noise)next={...next,noise:{...next.noise,responder:noiseResponder}};
     if(noiseChecked)next=setNoise(next,null);
     if(JSON.stringify(old)!==JSON.stringify(next))await scene.setFlag(ID,'memory',next);
-    await shareLocalAlert(scene,memoryView(next,state.visible.map(t=>t.id),memoryTTL()));
+    if(state.enabled&&!state.errors.length)await shareLocalAlert(scene,memoryView(next,state.visible.map(t=>t.id),memoryTTL()));
     // Kolejka propozycji nie jest wejściem sterownika NPC. Błąd zapisu nie zatrzymuje rozgrywki.
     try{await proposeVisibleEvents(scene,state);}catch(error){console.error(ID,error);warn('Nie udało się zapisać propozycji obserwacji RPG.');}
     refresh();
@@ -715,6 +719,24 @@ async function setAlertGroup(name=''){
   draft=null;lastPlan=null;
   if(memoryEnabled()&&visionEnabled())await observe();
   refresh();
+}
+// Explicit GM reset: current RPG scene's short-term contact memory and shared alarm only.
+async function resetSceneAlert(){
+  gm();
+  const scene=canvas.scene;
+  clearTimeout(observationTimer);
+  const job=memoryQueue.catch(()=>{}).then(async()=>{
+    if(!canvas.ready||canvas.scene.id!==scene.id)throw new Error('Zmieniono scenę. Otwórz właściwą mapę.');
+    const group=networkGroup(scene);
+    visibilityBaseline=null;
+    await scene.unsetFlag(ID,'memory');
+    if(alertOverride()!==null)await scene.unsetFlag(ID,'alertOverride');
+    if(group)await setNetworkLevel(group,1);
+    if(cfg()!=='auto')await setProfile('auto');
+    draft=null;lastPlan=null;refresh();
+    info('Reset alarmu MG: wyczyszczono bieżącą pamięć kontaktów tej sceny. Widoczne postacie mogą zostać ponownie wykryte.');
+  });
+  memoryQueue=job;return job;
 }
 async function resetAlertNetwork(){
   gm();const group=networkGroup();if(!group)throw new Error('Scena nie jest połączona z siecią Aresa.');
@@ -1452,7 +1474,7 @@ function open() {
             info('Zapisano doświadczenie. Poziomy pozostają decyzją MG.');
           },
           'network-save':()=>setAlertGroup(html.find('[data-network-name]').val()),'network-off':()=>setAlertGroup(false),'network-reset':resetAlertNetwork,'network-broadcast':broadcastAlertNetwork,
-          'alert-auto':()=>setAlertOverride(null),'alert-level-1':()=>setAlertOverride(1),'alert-level-2':()=>setAlertOverride(2),'alert-level-3':()=>setAlertOverride(3),'alert-level-4':()=>setAlertOverride(4),
+          'alert-reset':resetSceneAlert,'alert-auto':()=>setAlertOverride(null),'alert-level-1':()=>setAlertOverride(1),'alert-level-2':()=>setAlertOverride(2),'alert-level-3':()=>setAlertOverride(3),'alert-level-4':()=>setAlertOverride(4),
           'open-patrol-editor':openPatrolEditor,'noise-placement':()=>toggleNoisePlacement(Number(html.find('[data-noise-ttl]').val())),'clear-noise':clearNoise,'clear-last-positions':clearLastPositions,
           'report-aggression':async()=>{await reportAggression(true);if(cfg()==='auto')plan(Number(html.find('[data-budget]').val()),html.find('[data-auto-move]').prop('checked'));},'clear-aggression':()=>reportAggression(false),
           'select-auto':()=>setProfile('auto'),'step-observe':stepObservation,'step-ares':()=>stepAres(Number(html.find('[data-budget]').val()),html.find('[data-auto-move]').prop('checked')),'capture-observe':()=>observe(),'reset-memory':resetMemory,'camera-sweep':()=>configureCamera(Number(html.find('[data-camera-span]').val()),Number(html.find('[data-camera-step]').val())),'camera-static':()=>configureCamera(180,45,false),
@@ -1512,7 +1534,7 @@ Hooks.once('init', () => {
   });
 });
 Hooks.once('ready', () => {
-  if (game.user.isGM) game.modules.get(ID).api = { open, openPatrolEditor, openSceneObjectiveEditor, setSceneObjective, openProtectedRoomsEditor, setProtectedRooms, openRegionEditor, previewMapRegions, createMapRegions, autoAssignPatrols, includePatrol, reportAggression, reportNoise, clearNoise, setAlertOverride, setDevelopmentStat, setInitialKnowledge, addExperience, recordRelation, recordPattern, resolveHypothesis, setAutoProposals, resolveObservationProposal, relationAssessment, resolveRelation, recordOutcome, skipOutcome, finishTask, setOutcomeTestMode, resolveOutcomeLesson, decisionReport, aresKnowledge, setAlertGroup, resetAlertNetwork, broadcastAlertNetwork, mark, plan, apply, undo, initiative, autoTargets, visionState, markZone, setThreat, observe, stepObservation, stepAres, configureCamera, resetMemory, clearLastPositions, markPatrolPoints, createPatrolPointAt, setPatrolWeight, setProfile, setPanelView, assignPatrol, clearPatrol };
+  if (game.user.isGM) game.modules.get(ID).api = { open, openPatrolEditor, openSceneObjectiveEditor, setSceneObjective, openProtectedRoomsEditor, setProtectedRooms, openRegionEditor, previewMapRegions, createMapRegions, autoAssignPatrols, includePatrol, reportAggression, reportNoise, clearNoise, setAlertOverride, setDevelopmentStat, setInitialKnowledge, addExperience, recordRelation, recordPattern, resolveHypothesis, setAutoProposals, resolveObservationProposal, relationAssessment, resolveRelation, recordOutcome, skipOutcome, finishTask, setOutcomeTestMode, resolveOutcomeLesson, decisionReport, aresKnowledge, setAlertGroup, resetSceneAlert, resetAlertNetwork, broadcastAlertNetwork, mark, plan, apply, undo, initiative, autoTargets, visionState, markZone, setThreat, observe, stepObservation, stepAres, configureCamera, resetMemory, clearLastPositions, markPatrolPoints, createPatrolPointAt, setPatrolWeight, setProfile, setPanelView, assignPatrol, clearPatrol };
 });
 Hooks.on('getSceneControlButtons', controls => {
   if (!game.user.isGM) return;

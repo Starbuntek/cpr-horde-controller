@@ -1046,3 +1046,17 @@ test('Protected RPG rooms persist per scene without changing objectives or game 
   assert.equal(JSON.stringify(scene.getFlag(ns,'memory')),memory);assert.deepEqual(tokens.map(t=>[t.id,t.document.x,t.document.y]),coords);
  }finally{canvas.scene=scene;scene.regions=original;await game.settings.set(ns,'protectedRooms',old);}
 });
+
+test('Quick GM reset clears current RPG scene contact memory and override, not long-term records or tokens',async()=>{
+ const ns='cpr-horde-controller';
+ const oldMemory=scene.getFlag(ns,'memory'),oldOverride=scene.getFlag(ns,'alertOverride'),oldMode=game.settings.get(ns,'mode'),oldNetworks=game.settings.get(ns,'alertNetworks');
+ const keys=['sceneObjectives','protectedRooms','developmentStats','outcomeJournal','testOutcomeJournal','relationJournal','patternJournal','developmentJournal','initialKnowledge'],values=keys.map(k=>JSON.stringify(game.settings.get(ns,k)));
+ const coords=tokens.map(t=>[t.id,t.document.x,t.document.y]);
+ try{
+  await scene.setFlag(ns,'memory',{tick:3,seenContact:true,hostile:true,records:[{id:'example',name:'RPG contact',lastSeen:2}],recent:[],noise:null});
+  await api.setAlertOverride(3);
+  game.user.isGM=false;try{await assert.rejects(api.resetSceneAlert(),/Tylko MG/);}finally{game.user.isGM=true;}
+  await api.resetSceneAlert();assert.equal(scene.getFlag(ns,'memory'),undefined);assert.equal(scene.getFlag(ns,'alertOverride'),undefined);assert.equal(game.settings.get(ns,'mode'),'auto');
+  assert.deepEqual(keys.map(k=>JSON.stringify(game.settings.get(ns,k))),values);assert.deepEqual(tokens.map(t=>[t.id,t.document.x,t.document.y]),coords);
+ }finally{if(oldMemory!==undefined)await scene.setFlag(ns,'memory',oldMemory);else await scene.unsetFlag(ns,'memory');if(oldOverride!==undefined)await scene.setFlag(ns,'alertOverride',oldOverride);else await scene.unsetFlag(ns,'alertOverride');await game.settings.set(ns,'mode',oldMode);await game.settings.set(ns,'alertNetworks',oldNetworks);}
+});

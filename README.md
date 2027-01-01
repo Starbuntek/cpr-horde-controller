@@ -362,3 +362,7 @@ Przycisk wyboru jednej propozycji jest nieaktywny, gdy nie ma dokładnie jednej 
 ### 0.3.55 - Chronione pomieszczenia RPG
 - W Sesji osobny edytor wyboru istniejących regionów bieżącej sceny, bez tworzenia Tile i bez zmiany tras patrolu. Lista zapisywana niezależnie od celu fabularnego.
 - Sesja i Analiza pokazują wyłącznie kontakty, które są już widoczne dla Aresa i których środek tokena znajduje się w wybranym regionie. Brak kontaktu nie oznacza pustego pomieszczenia. Nie zmienia ruchu tokenów, drzwi ani alarmu; MG określa reakcję w grze.
+
+### 0.3.56 - Reset alarmu RPG i podwyższona gotowość
+- Po rzeczywistej obserwacji tokena poziom lokalny pozostaje co najmniej 2 do jawnego resetu MG, nawet po naturalnym wygaśnięciu pozycji. Poziom sieci 3 może wrócić do 2 po zakończeniu zgłoszonych poszukiwań; nierozstrzygnięte stany innych scen zachowują 3. Poziom 4 pozostaje decyzją MG.
+- Reset alarmu (MG) czyści krótkoterminową pamięć bieżącej sceny (w tym kontakty, sygnały tymczasowe i wrogość), usuwa ręczne nadpisanie i resetuje numer wspólnego alarmu. Nie usuwa tokenów, regionów, pamięci innych scen, ocen, wiedzy ani rozwoju. Nadal widoczne tokeny mogą zostać ponownie wykryte przez zwykły cykl obserwacji.

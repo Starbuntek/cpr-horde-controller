@@ -226,3 +226,17 @@ test('locked search falls back to regular RPG route only if assigned; memory is 
  assert.equal(limitBehavior(behavior,domainCapabilities({adaptation:2}),view,{assigned:1}).mode,'search');
  assert.equal(JSON.stringify(m),saved);
 });
+
+test('Confirmed RPG contact leaves level two after search expires, until explicit reset; noise alone does not latch',async()=>{
+ const {alertLevel,setNoise,nextSharedAlert,localBroadcastLevel,forgetLastPositions}=await import('../scripts/memory.mjs');
+ let m=observeMemory(emptyMemory(),[pc],{alarmTrigger:'aggression'});
+ assert.equal(alertLevel(memoryView(m,['p'])),2);
+ m=observeMemory(m,[],{advance:true,alarmTrigger:'aggression'});assert.equal(alertLevel(memoryView(m)),3);
+ for(let i=0;i<4;i++)m=observeMemory(m,[],{advance:true,alarmTrigger:'aggression'});
+ assert.equal(memoryView(m).records.length,0);assert.equal(alertLevel(memoryView(m)),2);
+ assert.equal(alertLevel(memoryView(forgetLastPositions(m))),2);
+ assert.equal(alertLevel(memoryView(emptyMemory())),1);
+ assert.equal(localBroadcastLevel(memoryView(setNoise(emptyMemory(),{x:0,y:0,w:1,h:1}))),1);
+ assert.equal(nextSharedAlert(3,2,[]),2);assert.equal(nextSharedAlert(3,1,[observeMemory(emptyMemory(),[pc])]),3);
+ assert.equal(nextSharedAlert(4,2,[]),4);assert.equal(nextSharedAlert(2,1,[]),2);
+});
