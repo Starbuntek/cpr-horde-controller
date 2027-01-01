@@ -37,7 +37,7 @@ export function npcTaskRoster(members=[],plans=[],regions=[],objective=null,scen
   const knownPlans=new Map(plans.map(p=>[p.id,p]));
   const suggestions=npcRoleSuggestions(members,sceneId);
   return members.map(member=>{
-    const row={id:member.id,name:String(member.name??'NPC'),suggestion:suggestions.get(member.id)};
+    const row={id:member.id,name:String(member.name??'NPC'),suggestion:suggestions.get(member.id),profile:member.profile??null};
     const task=holdingNpcTask(member.task,sceneId)?member.task:null;
     if(task){
       const region=task.region?byId.get(task.region.id):null;

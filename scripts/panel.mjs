@@ -24,7 +24,7 @@ function domainCardMarkup(key){
 export function panelMarkup({hasMembers=false,debug=false}={}) {
   const view=debug?'debug':'session';
   return `<section class="cpr-horde" data-view="${view}">
-    <header class="hc-header"><div><span class="hc-eyebrow">NARZĘDZIA MISTRZA GRY</span><h2>Sterowanie grupą NPC</h2><p>Planowanie ruchu na aktualnej scenie</p></div><span class="hc-version">v0.3.68 · CPR</span></header>
+    <header class="hc-header"><div><span class="hc-eyebrow">NARZĘDZIA MISTRZA GRY</span><h2>Sterowanie grupą NPC</h2><p>Planowanie ruchu na aktualnej scenie</p></div><span class="hc-version">v0.3.69 · CPR</span></header>
     <div class="hc-outcome-mode"><strong data-outcome-mode-status>Dziennik kampanii</strong><button type="button" data-action="outcome-mode-toggle" aria-pressed="false">Włącz testowe oceny</button></div>
     <nav class="hc-view-switch" aria-label="Widok panelu">
       <button type="button" data-action="view-session" aria-pressed="${!debug}"><i class="fas fa-dice" aria-hidden="true"></i> Sesja</button>
@@ -194,7 +194,7 @@ export function panelMarkup({hasMembers=false,debug=false}={}) {
 
 export function patrolEditorMarkup(){
   return `<section class="cpr-horde hc-patrol-editor">
-    <header class="hc-header"><div><span class="hc-eyebrow">TILE CONTROLS</span><h2>Edytor patroli Aresa</h2><p>Waga 0: punkt poszukiwania. Wagi 1–5: patrol.</p></div><span class="hc-version">v0.3.68 · CPR</span></header>
+    <header class="hc-header"><div><span class="hc-eyebrow">TILE CONTROLS</span><h2>Edytor patroli Aresa</h2><p>Waga 0: punkt poszukiwania. Wagi 1–5: patrol.</p></div><span class="hc-version">v0.3.69 · CPR</span></header>
     <div class="hc-section"><h3>Punkty patrolowe</h3><div class="hc-section-body">
       <div class="hc-fields"><label>Trasa<input data-patrol-name list="hc-patrol-route-options" type="text" maxlength="40" value="Patrol A"><datalist id="hc-patrol-route-options" data-patrol-options></datalist></label><label>Waga (0–5; 0 = szukanie)<input type="number" data-patrol-weight min="0" max="5" value="3"></label><label>Nr istniejącego Tile (0 = następny)<input type="number" data-patrol-order min="0" max="9999" value="0"></label><label>Losowe pole wokół punktu (0–2)<input type="number" data-point-tolerance min="0" max="2" value="1"></label><label>Strategia<select data-patrol-strategy><option value="ordered">Stała kolejność</option><option value="adaptive">Zmienne priorytety</option></select></label></div>
       <div class="hc-action-grid">${button('patrol-create','Umieść punkty patrolu','map-marker-alt','hc-primary')}${button('search-create','Umieść punkty poszukiwań','search','hc-primary')}${button('patrol-point','Oznacz istniejący Tile','map-pin')}${button('patrol-weight','Zmień wagę','sliders-h')}${button('patrol-unpoint','Usuń oznaczenie Tile','eraser')}</div>
@@ -389,10 +389,17 @@ export function protectedRoomsEditorMarkup(sceneName,stored=[],regions=[]){
     '<label>Chronione regiony (Ctrl + klik)<select data-protected-regions multiple size="8">'+options.map(r=>'<option value="'+escape(r.id)+'" '+(selected.has(r.id)?'selected':'')+'>'+escape(r.name)+'</option>').join('')+'</select></label>'+
     '<button type="button" class="hc-primary" data-protected-save>Zapisz chronione pomieszczenia</button></section>';
 }
+export function npcProfileMarkup(profile){
+  if(!profile?.roles?.length)return '';
+  return '<details class="hc-npc-suggest"><summary>Profil predyspozycji RPG</summary>'+
+    help('Cztery niezależne, orientacyjne oceny 0–100; brak danych nie jest zerem. Nie zmieniają zadań, kart ani zasad gry.')+
+    profile.roles.map(r=>'<div><strong>'+escape(r.label)+': '+escape(r.score===null?'brak danych':r.score+'/100')+'</strong><br><small>'+escape(r.evidence)+'</small></div>').join('')+'</details>';
+}
 export function npcTaskRosterMarkup(roster=[],showActions=false){
   if(!roster.length)return help('Brak dostępnych NPC hordy.');
   return '<ul class="hc-npc-task-list">'+roster.map(r=>'<li><strong>'+escape(r.name)+'</strong><span>'+escape(r.label)+(r.region?' — '+escape(r.region)+(r.regionAvailable?'':' (niedostępny)'):'')+(r.destination?' — '+escape(r.destination):'')+'</span><small>'+escape(r.reason)+(r.goal?' · Cel: '+escape(r.goal):'')+'</small>'+
       (r.suggestion?'<small class="hc-npc-suggest"><strong>MOVE '+escape(r.suggestion.stats.move??'—')+' · HP '+escape(r.suggestion.stats.hp??'—')+(r.suggestion.stats.maxHp!==null?'/'+escape(r.suggestion.stats.maxHp):'')+'</strong><br>Propozycja Aresa: '+escape(r.suggestion.label)+'<br>'+escape(r.suggestion.reason)+'</small>':'')+
+      npcProfileMarkup(r.profile)+
       (showActions&&r.suggestion?.kind?'<button type="button" class="hc-subtle hc-npc-suggestion-button" data-npc-suggestion="'+escape(r.id)+'" data-npc-suggestion-kind="'+escape(r.suggestion.kind)+'">Wybierz propozycję</button>':'')+'</li>').join('')+'</ul>';
 }
 export function npcTaskEditorMarkup(sceneName,roster=[],regions=[],selected=[]){

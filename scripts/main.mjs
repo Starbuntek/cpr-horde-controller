@@ -1,4 +1,5 @@
 import { buildNpcTask, holdingNpcTask, npcTaskRoster } from './npc-tasks.mjs';
+import { cprNpcProfile } from './npc-profile.mjs';
 import { defaultPlaybackPace, normalizePlaybackPace, playbackPaceLabel, movementPresentation, awaitVisualStep } from './playback.mjs';
 import { nativeQueueItems, executeNativeQueue, isSupportedCpr } from './rpg-roll-queue.mjs';
 import { buildSceneObjective, objectiveView, buildProtectedRooms, protectedRoomView } from './scene-objective.mjs';
@@ -330,7 +331,7 @@ function rollQueueMembers(){
 function npcTasksSnapshot(){
   gm();
   const sceneId=canvas.scene.id,planned=draft?.sceneId===sceneId?draft:lastPlan?.sceneId===sceneId?lastPlan:null;
-  const members=rollQueueMembers().map(t=>({id:t.id,name:t.name,task:npcTask(t),paused:roleplayPaused(t),route:activePatrolRoute(t),move:moveStat(t),hp:hp(t),maxHp:t.actor?.system?.derivedStats?.hp?.max??null}));
+  const members=rollQueueMembers().map(t=>({id:t.id,name:t.name,task:npcTask(t),paused:roleplayPaused(t),route:activePatrolRoute(t),move:moveStat(t),hp:hp(t),maxHp:t.actor?.system?.derivedStats?.hp?.max??null,profile:isSupportedCpr(game.system)?cprNpcProfile(t.actor,{localize:k=>game.i18n.localize(k)}):null}));
   return npcTaskRoster(members,planned?.output??[],reviewRegions(),currentSceneObjective(),sceneId,planned===draft?'draft':planned?'last':'none');
 }
 async function setNpcTask(input,sceneId=canvas.scene?.id){
