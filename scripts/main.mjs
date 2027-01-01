@@ -1,5 +1,6 @@
 import { buildNpcTask, holdingNpcTask, npcTaskRoster } from './npc-tasks.mjs';
 import { cprNpcProfile } from './npc-profile.mjs';
+import { emptyPatrolJournal, roomGridCells, notePatrolPoint, recordPatrolTraversals } from './patrol-journal.mjs';
 import { defaultPlaybackPace, normalizePlaybackPace, playbackPaceLabel, movementPresentation, awaitVisualStep } from './playback.mjs';
 import { nativeQueueItems, executeNativeQueue, isSupportedCpr } from './rpg-roll-queue.mjs';
 import { buildSceneObjective, objectiveView, buildProtectedRooms, protectedRoomView } from './scene-objective.mjs';
@@ -18,7 +19,7 @@ import { appendPattern, emptyPatterns, emptyInterpretations, reviewHypothesis, v
 import { limitBehavior, defaultDomains, normalizeDomains, domainCapabilities, appendExperience } from './development.mjs';
 import { emptyMemory, observeMemory, memoryView, forgetLastPositions, setHostility, checkMemory, updateRoomMemory, updateInspectionMemory, cameraSweep, nextCamera, aresBehavior, alertLevel, setNoise, mergedAlertLevel, localBroadcastLevel, nextSharedAlert, networkBehavior } from './memory.mjs';
 import { collectRoutes, collectRegionPatrolRoutes, regionPatrolRoute, routeName, patrolWeight, regularRoutes, planPatrol, planRegionPatrolWithPause, regionLookDistance, regionLookAfterMove, planAdaptivePatrol, advancePatrolHistory, autoAssignRoutes, planGuards, protectedPatrolIds } from './patrol.mjs';
-import { escape, panelMarkup, experienceMarkup, relationMarkup, outcomesMarkup, pendingOutcomeOptionsMarkup, regionReviewOptions, activeTaskMarkup, patternJournalMarkup, proposalMarkup, knowledgeMarkup, domainProgressMarkup, patrolEditorMarkup, objectiveMarkup, objectiveEditorMarkup, protectedRoomsMarkup, protectedRoomsEditorMarkup, rollQueueMarkup, npcTaskEditorMarkup, npcTaskRosterMarkup, alertMeterMarkup, metricsMarkup, detectedMarkup, tokenLabels, stateMarkup, visibilityMarkup, membersMarkup, planMarkup, riskMarkup, memoryMarkup, patrolMarkup } from './panel.mjs';
+import { escape, panelMarkup, experienceMarkup, relationMarkup, outcomesMarkup, pendingOutcomeOptionsMarkup, regionReviewOptions, activeTaskMarkup, patternJournalMarkup, proposalMarkup, knowledgeMarkup, domainProgressMarkup, patrolEditorMarkup, objectiveMarkup, objectiveEditorMarkup, protectedRoomsMarkup, protectedRoomsEditorMarkup, rollQueueMarkup, npcTaskEditorMarkup, npcTaskRosterMarkup, patrolJournalMarkup, alertMeterMarkup, metricsMarkup, detectedMarkup, tokenLabels, stateMarkup, visibilityMarkup, membersMarkup, planMarkup, riskMarkup, memoryMarkup, patrolMarkup } from './panel.mjs';
 
 // Identyfikator modułu jest również przestrzenią nazw dla flag i ustawień Foundry.
 const ID = 'cpr-horde-controller';
@@ -180,7 +181,7 @@ function targetCandidates() {
 function visionState() {
   const candidates = targetCandidates();
   const observers = [...horde(),...(cfg()!=='auto'||development().cameras?sensors():[])];
-  if (!visionEnabled()) return { candidates, visible:candidates, witnesses:new Map(), enabled:observers.length, errors:[] };
+  if (!visionEnabled()) return { candidates, visible:candidates, witnesses:new Map(), eyes:[], enabled:observers.length, errors:[] };
   // Natywny test światła Foundry jest niezależny od aktualnie zaznaczonego tokenu MG.
   const lights = new Map(candidates.map(t=>[t.id,tokenSamples(t).map(p=>Boolean(canvas.effects.testInsideLight(p,t.document.elevation??0)))]));
   const origins=new Map(observers.map(t=>[t.id,adjustedOrigin(t)]));
@@ -202,7 +203,7 @@ function visionState() {
     } catch (error) { errors.push(`${token.name}: ${error.message}`); }
   }
   const witnesses = sharedSight(candidates, eyes);
-  const state = { candidates, visible:candidates.filter(t=>witnesses.get(t.id)?.length), witnesses, enabled:eyes.length, lightOnly:eyes.filter(e=>e.lightOnly).length, errors, boundary };
+  const state = { candidates, visible:candidates.filter(t=>witnesses.get(t.id)?.length), witnesses, eyes, enabled:eyes.length, lightOnly:eyes.filter(e=>e.lightOnly).length, errors, boundary };
   visionCache = {stamp:sightStamp,state};
   return state;
 }
@@ -1129,6 +1130,49 @@ async function reportAggression(hostile=true){
 }
 // Aktualizacja grupowa jednego pola na token. Po każdej paczce sprawdzamy
 // widoczność i stan planszy, a następnie dopiero następny krok.
+// Store only the GM-executed virtual NPC's route and actual witnessed game contacts.
+const patrolJournalKey=()=>outcomeTestMode()?'testPatrolTraversalJournal':'patrolTraversalJournal';
+function decodePatrolJournal(raw){try{return typeof raw==='string'?JSON.parse(raw):raw??emptyPatrolJournal();}catch{return emptyPatrolJournal();}}
+function patrolJournalSnapshot(){return decodePatrolJournal(canvas.scene?.getFlag(ID,patrolJournalKey()));}
+function capturePatrolPoint(entry,t,state=undefined){
+  if(!entry?.patrol||!t||t.document.parent?.id!==entry.sceneId)return;
+  const d=t.document,point={x:d.x,y:d.y,rotation:d.rotation??0,elevation:d.elevation??0,region:null};
+  let cells=null,contacts=null;
+  try{
+    state??=visionState();
+    const eye=state.eyes?.find(e=>e.id===t.id);
+    const center=t.getCenterPoint();
+    const regions=(canvas.regions?.placeables??[]).filter(r=>(r.document?.getFlag(ID,'generatedRegion')===true||['room','area'].includes(r.document?.getFlag(ID,'retreatZone')))&&typeof r.testPoint==='function'&&r.testPoint(center,point.elevation));
+    point.region=regions[0]?.document?.name??null;
+    if(eye){
+      contacts=[...state.witnesses].filter(([,w])=>w.some(witness=>witness.id===t.id)).map(([id])=>id);
+      if(regions.length){
+        const origin=canvas.dimensions.sceneRect,step=canvas.grid.size,seen=new Set();let measured=true;
+        for(const region of regions){
+          const grid=roomGridCells(region.bounds,origin,step,p=>region.testPoint(p,point.elevation));
+          if(!grid){measured=false;continue;}
+          for(const cell of grid)if(eye.seesPoint(cell,!eye.lightOnly||Boolean(canvas.effects.testInsideLight(cell,point.elevation))))seen.add(point.elevation+':'+cell.key);
+        }
+        if(measured)cells=[...seen];
+      }
+    }
+  }catch(error){console.warn(ID,'Patrol RPG observation unavailable',error);}
+  notePatrolPoint(entry,point,cells,contacts);
+}
+function startPatrolTrace(entry,p,t,sceneId){
+  if(p.mode!=='patrol')return;
+  Object.assign(entry,{patrol:true,sceneId,targetId:p.targetId,targetName:p.targetName,name:t.name});
+  capturePatrolPoint(entry,t);
+}
+async function retainPatrolJournal(run){
+  const scene=game.scenes?.get(run.sceneId);
+  if(!scene)return;
+  const key=run.patrolJournalKey,before=decodePatrolJournal(scene.getFlag(ID,key));
+  const next=recordPatrolTraversals(before,run.entries,new Date().toISOString());
+  if(next===before)return;
+  await scene.setFlag(ID,key,JSON.stringify(next));
+  run.traversalBefore=before;run.traversalAfter=next;
+}
 async function applyParallel(current,entries){
   const plans=current.output.filter(p=>p.path.length);
   const indices=new Map(plans.map(p=>[p.id,0])),tracked=new Map();
@@ -1147,7 +1191,7 @@ async function applyParallel(current,entries){
       const p=plans.find(q=>q.id===step.id),token=byId(step.id);
       const start={x:token.document.x,y:token.document.y};
       const entry={id:step.id,start,end:start,...(p.lookAfterMove?{lookRotationBefore:token.document.rotation??0}:{}),...(p.mode==='patrol'?{patrolBefore:token.document.getFlag(ID,p.patrolCursorFlag??'patrolCursor')??null,patrolFlag:p.patrolCursorFlag??'patrolCursor',...(p.patrolCursorFlag==='regionPatrolCursor'?{waypointBefore:token.document.getFlag(ID,'regionPatrolWaypoint')??null}:{})}:{})};
-      tracked.set(step.id,entry);entries.push(entry);
+      startPatrolTrace(entry,p,token,current.sceneId);tracked.set(step.id,entry);entries.push(entry);
     }
     try{
       await canvas.scene.updateEmbeddedDocuments('Token',batch.map(({id,to})=>({_id:id,x:to.x,y:to.y})),current.playback.options);
@@ -1163,8 +1207,11 @@ async function applyParallel(current,entries){
       const token=byId(id),p=plans.find(q=>q.id===id);
       if(!token||token.document.x!==to.x||token.document.y!==to.y)throw new Error('Nie wykonano całego kroku grupowego.');
       indices.set(id,index+1);
+      if(p.mode==='patrol'&&p.arrived&&index+1===p.path.length)tracked.get(id).patrolArrived=true;
     }
-    const visible=visionState().visible;
+    const observed=visionState();
+    for(const {id} of batch)capturePatrolPoint(tracked.get(id),byId(id),observed);
+    const visible=observed.visible;
     const interrupted=!current.forcedCalm&&batch.map(({id})=>plans.find(p=>p.id===id)).find(p=>
       ((p.mode==='patrol'||(p.mode==='search'&&!p.investigate&&(current.auto||p.room)))&&visible.length)||
       ((p.investigate||p.mode==='guard')&&visible.some(t=>!current.visibleAtPlan.includes(t.id))));
@@ -1174,7 +1221,7 @@ async function applyParallel(current,entries){
     }
     for(const {id} of batch){
       const p=plans.find(q=>q.id===id);
-      if(p.mode==='patrol'&&indices.get(id)===p.path.length){const doc=byId(id).document;await doc.setFlag(ID,p.patrolCursorFlag??'patrolCursor',p.patrolCursor);if(p.patrolCursorFlag==='regionPatrolCursor'){if(p.regionWaypointAfter)await doc.setFlag(ID,'regionPatrolWaypoint',p.regionWaypointAfter);else await doc.unsetFlag(ID,'regionPatrolWaypoint');}}
+      if(p.mode==='patrol'&&indices.get(id)===p.path.length){const doc=byId(id).document;await doc.setFlag(ID,p.patrolCursorFlag??'patrolCursor',p.patrolCursor);if(p.patrolCursorFlag==='regionPatrolCursor'){if(p.regionWaypointAfter)await doc.setFlag(ID,'regionPatrolWaypoint',p.regionWaypointAfter);else await doc.unsetFlag(ID,'regionPatrolWaypoint');}tracked.get(id).patrolArrived=p.arrived===true;}
     }
   }
 }
@@ -1191,7 +1238,7 @@ async function apply() {
   lastPlan = null;
   const outcomeStats=developmentStats();
   const entries = [];
-  last = { sceneId:canvas.scene.id, entries,outcomeJournalKey:outcomeJournalKey(), ...(current.adapting?{historyBefore:patrolHistory()}:{} ) };
+  last = { sceneId:canvas.scene.id, entries,outcomeJournalKey:outcomeJournalKey(),patrolJournalKey:patrolJournalKey(), ...(current.adapting?{historyBefore:patrolHistory()}:{} ) };
   const outcomeRun=last;
   try {
     // Otwarcie drzwi pozostaje działaniem osobnym; pozostałe kroki są grupowane.
@@ -1201,7 +1248,7 @@ async function apply() {
       if (!token || (!p.path.length&&!p.doorId)) continue;
       const start = { x:token.document.x, y:token.document.y };
       const entry = { id:p.id, start, end:start, ...(p.lookAfterMove?{lookRotationBefore:token.document.rotation??0}:{}), ...(p.mode==='patrol'?{patrolBefore:token.document.getFlag(ID,p.patrolCursorFlag??'patrolCursor')??null,patrolFlag:p.patrolCursorFlag??'patrolCursor',...(p.patrolCursorFlag==='regionPatrolCursor'?{waypointBefore:token.document.getFlag(ID,'regionPatrolWaypoint')??null}:{})}:{}) };
-      entries.push(entry);
+      startPatrolTrace(entry,p,token,current.sceneId);entries.push(entry);
       for (const to of p.path) {
         if (canvas.scene.id !== current.sceneId) throw new Error('Zmieniła się scena. Wstrzymano ruch.');
         const pos = { x:token.document.x, y:token.document.y };
@@ -1212,7 +1259,9 @@ async function apply() {
         entry.end = { x:token.document.x, y:token.document.y };
         await awaitVisualStep(current.playback,[token]);
         if(canvas.scene.id!==current.sceneId||byId(p.id)!==token||token.document.x!==to.x||token.document.y!==to.y)throw new Error('Zmieniono scenę lub token w czasie animacji.');
-        const visible=visionState().visible;
+        const observed=visionState();capturePatrolPoint(entry,token,observed);
+        if(p.mode==='patrol'&&p.arrived&&to===p.path.at(-1))entry.patrolArrived=true;
+        const visible=observed.visible;
         if((p.mode==='patrol'||(p.mode==='search'&&!p.investigate&&(current.auto||p.room)))&&visible.length||(p.investigate||p.mode==='guard')&&visible.some(t=>!current.visibleAtPlan.includes(t.id))){
           if(memoryEnabled())await observe();
           throw contactStop(escape(contactInterruptionMessage(p.mode,visible,current.visibleAtPlan)));
@@ -1227,7 +1276,7 @@ async function apply() {
         const visible=visionState().visible;
         if(visible.some(t=>!p.investigate||!current.visibleAtPlan.includes(t.id)))throw contactStop(escape(contactInterruptionMessage('door',visible,current.visibleAtPlan)));
       }
-      if(p.mode==='patrol'){await token.document.setFlag(ID,p.patrolCursorFlag??'patrolCursor',p.patrolCursor);if(p.patrolCursorFlag==='regionPatrolCursor'){if(p.regionWaypointAfter)await token.document.setFlag(ID,'regionPatrolWaypoint',p.regionWaypointAfter);else await token.document.unsetFlag(ID,'regionPatrolWaypoint');}}
+      if(p.mode==='patrol'){await token.document.setFlag(ID,p.patrolCursorFlag??'patrolCursor',p.patrolCursor);if(p.patrolCursorFlag==='regionPatrolCursor'){if(p.regionWaypointAfter)await token.document.setFlag(ID,'regionPatrolWaypoint',p.regionWaypointAfter);else await token.document.unsetFlag(ID,'regionPatrolWaypoint');}entry.patrolArrived=p.arrived===true;}
     }
     // Finish the approved RPG movement first, then apply optional visual rotation.
     if(regionPatrolEnabled()&&regionLookEnabled()){
@@ -1244,6 +1293,7 @@ async function apply() {
           await t.document.setFlag(ID,'regionLookPending',false);
           await t.document.setFlag(ID,'regionLookTravel',0);
           visionCache=null;
+          capturePatrolPoint(entry,t);
         }else{
           await t.document.setFlag(ID,'regionLookTravel',progress.travel);
           await t.document.setFlag(ID,'regionLookPending',progress.pending);
@@ -1268,7 +1318,7 @@ async function apply() {
     if(error.outcomeContact||entries.some(e=>e.start.x!==e.end.x||e.start.y!==e.end.y||e.start.rotation!==e.end.rotation))
       await retainOutcome(current,outcomeStats,error.outcomeContact?'contact':'interrupted',outcomeRun);
     throw error;
-  } finally { refresh(); }
+  } finally { try{await retainPatrolJournal(outcomeRun);}catch(error){warn('Ruch wykonano, ale nie zapisano dziennika patroli RPG.');console.error(ID,error);}refresh(); }
 }
 async function undo() {
   gm();
@@ -1293,6 +1343,10 @@ async function undo() {
   for(const entry of last.entries)if(Object.hasOwn(entry,'lookTravelBefore')){const t=byId(entry.id);if(entry.lookTravelBefore===null)await t.document.unsetFlag(ID,'regionLookTravel');else await t.document.setFlag(ID,'regionLookTravel',entry.lookTravelBefore);}
   if(last.historyAfter&&JSON.stringify(patrolHistory())===JSON.stringify(last.historyAfter))await canvas.scene.setFlag(ID,'patrolHistory',last.historyBefore);
   const undoneStep=last.taskStep;
+  if(last.traversalAfter)try{
+    if(canvas.scene.getFlag(ID,last.patrolJournalKey)===JSON.stringify(last.traversalAfter))await canvas.scene.setFlag(ID,last.patrolJournalKey,JSON.stringify(last.traversalBefore));
+    else warn('Dziennik patroli zmienił się; cofnięto tylko ruch.');
+  }catch(error){warn('Cofnięto ruch, ale nie dziennik patroli RPG.');console.error(ID,error);}
   last = null; draft = null; lastPlan = null;
   if(undoneStep)try{
     let changed=false;
@@ -1397,6 +1451,7 @@ function refresh() {
   root.find('[data-playback-pace]').val(pace).prop('disabled',busy);
   root.find('[data-playback-label]').text(playbackPaceLabel(pace));
   root.find('[data-npc-task-roster]').html(npcTaskRosterMarkup(npcTasksSnapshot()));
+  root.find('[data-patrol-journal]').html(patrolJournalMarkup(patrolJournalSnapshot(),outcomeTestMode()));
   const pausedMembers=members.filter(roleplayPaused);
   root.find('[data-roleplay-pause-status]').text(pausedMembers.length?'Pauza MG: '+pausedMembers.map(t=>t.name).join(', ')+'. Trasa zachowana.':'Nikt nie został wstrzymany przez MG.');
   if(panelView()==='development'){

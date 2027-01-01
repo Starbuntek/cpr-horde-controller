@@ -75,11 +75,12 @@ export function createObserver({ token, gridSize, gridDistance, sceneDiameter, b
   });
   if (!polygon || typeof polygon.contains !== 'function') throw new Error('Nie udało się obliczyć pola widzenia.');
   const solidWalls=Array.from(walls).filter(w=>Number(w.sight)===normal&&!Number(w.dir)&&!isOpen(w,open));
+  const seesPoint=(p,lit)=>Math.hypot(p.x-origin.x,p.y-origin.y)<=radius+1e-6&&polygon.contains(p.x,p.y)&&!solidWalls.some(w=>crossesSegment(origin,p,w.c))&&(!lightOnly||lit===true);
   return {
-    id:token.id, name:token.name, lightOnly,
+    id:token.id, name:token.name, lightOnly,seesPoint,
     sees(target) {
       // Wystarczy widoczny fragment tokenu. Każdy punkt ma własny test oświetlenia.
-      return tokenSamples(target).some((p,index)=>Math.hypot(p.x-origin.x,p.y-origin.y)<=radius+1e-6 && polygon.contains(p.x,p.y) && !solidWalls.some(w=>crossesSegment(origin,p,w.c)) && (!lightOnly || isLit(target,p,index)));
+      return tokenSamples(target).some((p,index)=>seesPoint(p,!lightOnly||isLit(target,p,index)));
     }
   };
 }
