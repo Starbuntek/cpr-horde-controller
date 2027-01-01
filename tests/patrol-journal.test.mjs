@@ -71,3 +71,20 @@ test('RPG trial spanning steps retains actual observations without duplicate til
  j=recordPatrolTraversals(j,[make(1,3,['a','b'],true)],'b');
  assert.equal(j.members.npc.trials.r.best.coverage,2);
 });
+
+test('Borrowed game waypoint creates its own reference without inheriting another NPC score',()=>{
+ const make=(a,b,cells)=>{
+   const e={id:'new',name:'New NPC',patrol:true,targetId:'r',targetName:'Room',patrolArrived:true,trial:{stamp:'own-config',boardStamp:'board',end:{x:b,y:0,elevation:0},borrowedFrom:'Guide'}};
+   notePatrolPoint(e,point(a),[],[],[]);
+   notePatrolPoint(e,{...point(b),trialRegion:true},cells,[],cells);return e;
+ };
+ const previous={stamp:'other-config',boardStamp:'board',best:{x:2,y:0,coverage:99,at:'earlier'},visits:2};
+ const before={version:1,members:{guide:{name:'Guide',completed:[],trials:{r:previous}}}};
+ const j=recordPatrolTraversals(before,[make(0,2,['a','b'])],'now');
+ assert.equal(j.members.new.trials.r.best.coverage,2);
+ assert.equal(j.members.new.trials.r.last.previous,null);
+ assert.equal(j.members.new.trials.r.last.kind,'baseline');
+ assert.equal(j.members.new.trials.r.last.borrowedFrom,'Guide');
+ assert.equal(j.members.guide.trials.r.best.coverage,99);
+ assert.match(patrolJournalMarkup(j),/punkt z pamięci: Guide/);
+});

@@ -1175,9 +1175,9 @@ test('GM-approved regional RPG patrol opens an ordinary door before crossing; lo
 test('Automatic RPG region patrol performs a new game waypoint variant, records comparison in test journal and undoes it',async()=>{
  const ns='cpr-horde-controller';
  const oldRegions=canvas.regions,oldRect=canvas.dimensions.sceneRect,oldWalls=[...scene.walls],oldUsers=game.users,oldTargets=game.user.targets,oldScenes=game.scenes;
- const oldFlags=new Map(sceneFlags),oldSettings=new Map(settings),oldParent=a.document.parent,oldSight=a.document.sight,oldBackend=CONFIG.Canvas.polygonBackends.sight.create,oldLit=lit,oldRandom=Math.random;
+ const oldFlags=new Map(sceneFlags),oldSettings=new Map(settings),oldParent=a.document.parent,oldSight=a.document.sight,oldBParent=b.document.parent,oldBSight=b.document.sight,oldBackend=CONFIG.Canvas.polygonBackends.sight.create,oldLit=lit,oldRandom=Math.random;
  const flags=['patrolExcluded','npcRoleplayTask','roleplayPaused','regionPatrolCursor','regionPatrolWaypoint','regionLookPending','regionLookTravel'];
- const saved=flags.map(k=>[k,a.document.getFlag(ns,k)]);
+ const saved=flags.map(k=>[k,a.document.getFlag(ns,k)]),savedB=flags.map(k=>[k,b.document.getFlag(ns,k)]);
  const positions=tokens.map(t=>[t,t.document.hidden,t.document.x,t.document.y,t.document.rotation]);
  const restore=async(doc,k,v)=>v===undefined?doc.unsetFlag(ns,k):doc.setFlag(ns,k,v);
  const journal=()=>JSON.parse(scene.getFlag(ns,'testPatrolTraversalJournal'));
@@ -1203,11 +1203,23 @@ test('Automatic RPG region patrol performs a new game waypoint variant, records 
   assert.equal(variant.last.kind,'variant');assert.equal(variant.last.delta,2);assert.equal(variant.best.coverage,3);
   assert.equal(scene.getFlag(ns,'patrolTraversalJournal'),undefined);
   await api.undo();assert.deepEqual(journal().members.a.trials[key],baseline);
+  // A second virtual NPC with different vision learns the waypoint, not the score.
+  a.document.hidden=true;b.document.hidden=false;b.document.parent=scene;
+  for(const k of flags)await b.document.unsetFlag(ns,k);
+  b.document.sight={enabled:true,range:10,angle:360};await b.document.update({x:100,y:100,rotation:0});
+  const borrowed=api.plan(6,false).find(q=>q.id==='b');
+  assert.equal(borrowed.gameTrial.borrowedFrom,'a');
+  assert.deepEqual(borrowed.gameTrial.end,first.gameTrial.end);
+  await api.apply();const secondNpc=journal().members.b.trials[key];
+  assert.equal(secondNpc.last.kind,'baseline');assert.equal(secondNpc.last.previous,null);
+  assert.equal(secondNpc.last.borrowedFrom,'a');assert.equal(secondNpc.best.coverage,3);
+  assert.equal(journal().members.a.trials[key].best.coverage,1);
+  assert.equal(scene.getFlag(ns,'patrolTraversalJournal'),undefined);
  }finally{
   Math.random=oldRandom;game.scenes=oldScenes;game.users=oldUsers;game.user.targets=oldTargets;canvas.regions=oldRegions;canvas.dimensions.sceneRect=oldRect;scene.walls.splice(0,scene.walls.length,...oldWalls);
   for(const [t,v,x,y,rotation] of positions){t.document.hidden=v;await t.document.update({x,y,rotation});}
-  for(const [k,v] of saved)await restore(a.document,k,v);
-  a.document.parent=oldParent;a.document.sight=oldSight;CONFIG.Canvas.polygonBackends.sight.create=oldBackend;lit=oldLit;
+  for(const [k,v] of saved)await restore(a.document,k,v);for(const [k,v] of savedB)await restore(b.document,k,v);
+  a.document.parent=oldParent;a.document.sight=oldSight;b.document.parent=oldBParent;b.document.sight=oldBSight;CONFIG.Canvas.polygonBackends.sight.create=oldBackend;lit=oldLit;
   sceneFlags.clear();for(const [k,v] of oldFlags)sceneFlags.set(k,v);
   settings.clear();for(const [k,v] of oldSettings)settings.set(k,v);
  }

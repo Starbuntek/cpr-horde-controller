@@ -435,3 +435,6 @@ W trakcie patrolu każdy faktycznie wykonywany krok ustawia obrót w stronę nas
 
 ### v0.3.78
 - Automatic ordinary RPG region patrols compare observed unique grid-cell coverage within the same destination region. After a reference run, try another reachable tabletop waypoint, retain the stronger observed result, periodically repeat it, and display the comparison in the GM journal. Test and campaign journals remain separate. No change to alert, combat, or player characters.
+
+### v0.3.79
+- Share previously observed fictional RPG region waypoints between NPCs on the same scene. A new NPC may try a peer's reachable game waypoint, but measures its own region tile coverage from scratch; no scores or hidden contacts are inherited. Existing personal experiments take precedence. Incompatible changed map geometry invalidates borrowed candidates; test and campaign journals remain separate.

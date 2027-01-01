@@ -24,7 +24,7 @@ function domainCardMarkup(key){
 export function panelMarkup({hasMembers=false,debug=false}={}) {
   const view=debug?'debug':'session';
   return `<section class="cpr-horde" data-view="${view}">
-    <header class="hc-header"><div><span class="hc-eyebrow">NARZĘDZIA MISTRZA GRY</span><h2>Sterowanie grupą NPC</h2><p>Planowanie ruchu na aktualnej scenie</p></div><span class="hc-version">v0.3.78 · CPR</span></header>
+    <header class="hc-header"><div><span class="hc-eyebrow">NARZĘDZIA MISTRZA GRY</span><h2>Sterowanie grupą NPC</h2><p>Planowanie ruchu na aktualnej scenie</p></div><span class="hc-version">v0.3.79 · CPR</span></header>
     <div class="hc-outcome-mode"><strong data-outcome-mode-status>Dziennik kampanii</strong><button type="button" data-action="outcome-mode-toggle" aria-pressed="false">Włącz testowe oceny</button></div>
     <nav class="hc-view-switch" aria-label="Widok panelu">
       <button type="button" data-action="view-session" aria-pressed="${!debug}"><i class="fas fa-dice" aria-hidden="true"></i> Sesja</button>
@@ -194,7 +194,7 @@ export function panelMarkup({hasMembers=false,debug=false}={}) {
 
 export function patrolEditorMarkup(){
   return `<section class="cpr-horde hc-patrol-editor">
-    <header class="hc-header"><div><span class="hc-eyebrow">TILE CONTROLS</span><h2>Edytor patroli Aresa</h2><p>Waga 0: punkt poszukiwania. Wagi 1–5: patrol.</p></div><span class="hc-version">v0.3.78 · CPR</span></header>
+    <header class="hc-header"><div><span class="hc-eyebrow">TILE CONTROLS</span><h2>Edytor patroli Aresa</h2><p>Waga 0: punkt poszukiwania. Wagi 1–5: patrol.</p></div><span class="hc-version">v0.3.79 · CPR</span></header>
     <div class="hc-section"><h3>Punkty patrolowe</h3><div class="hc-section-body">
       <div class="hc-fields"><label>Trasa<input data-patrol-name list="hc-patrol-route-options" type="text" maxlength="40" value="Patrol A"><datalist id="hc-patrol-route-options" data-patrol-options></datalist></label><label>Waga (0–5; 0 = szukanie)<input type="number" data-patrol-weight min="0" max="5" value="3"></label><label>Nr istniejącego Tile (0 = następny)<input type="number" data-patrol-order min="0" max="9999" value="0"></label><label>Losowe pole wokół punktu (0–2)<input type="number" data-point-tolerance min="0" max="2" value="1"></label><label>Strategia<select data-patrol-strategy><option value="ordered">Stała kolejność</option><option value="adaptive">Zmienne priorytety</option></select></label></div>
       <div class="hc-action-grid">${button('patrol-create','Umieść punkty patrolu','map-marker-alt','hc-primary')}${button('search-create','Umieść punkty poszukiwań','search','hc-primary')}${button('patrol-point','Oznacz istniejący Tile','map-pin')}${button('patrol-weight','Zmień wagę','sliders-h')}${button('patrol-unpoint','Usuń oznaczenie Tile','eraser')}</div>
@@ -391,13 +391,13 @@ export function protectedRoomsEditorMarkup(sceneName,stored=[],regions=[]){
 }
 export function patrolJournalMarkup(journal,testMode=false){
   const members=Object.values(journal?.members??{});
-  return help((testMode?'Dziennik testowy. ':'Dziennik kampanii. ')+'Trzy ukończone odcinki na NPC. Każda unikalna kratka +1; każdy odrębny widoczny kontakt +10. W trybie automatycznym Ares porównuje rzeczywiście obejrzane pola tego samego regionu RPG i testuje inne punkty dojścia. Warunki obserwacji mogą się różnić. Wynik nie zmienia alarmu ani zasad walki.')+
+  return help((testMode?'Dziennik testowy. ':'Dziennik kampanii. ')+'Trzy ukończone odcinki na NPC. Każda unikalna kratka +1; każdy odrębny widoczny kontakt +10. W trybie automatycznym Ares porównuje rzeczywiście obejrzane pola tego samego regionu RPG i testuje inne punkty dojścia. NPC mogą użyć sprawdzonego punktu innego NPC, ale mierzą własny wynik od zera. Warunki obserwacji mogą się różnić. Wynik nie zmienia alarmu ani zasad walki.')+
     (!members.length?help('Brak zarejestrowanych przebiegów. Rozpocznij patrol RPG.'):members.map(m=>'<details class="hc-npc-suggest"><summary>'+escape(m.name)+' — '+(m.completed?.length??0)+'/3 ukończone</summary>'+
-      (m.active?help('W toku: '+m.active.targetName+'; kratki '+m.active.cells.length+'; kontakty '+m.active.contacts.length+(m.active.trial?'; próba punktu RPG: '+m.active.trial.end.x+', '+m.active.trial.end.y:'')):'')+
+      (m.active?help('W toku: '+m.active.targetName+'; kratki '+m.active.cells.length+'; kontakty '+m.active.contacts.length+(m.active.trial?'; próba punktu RPG: '+m.active.trial.end.x+', '+m.active.trial.end.y+(m.active.trial.borrowedFrom?' (wspólna pamięć: '+m.active.trial.borrowedFrom+')':''):'')):'')+
       Object.values(m.trials??{}).slice(-8).reverse().map(t=>{
         const c=t.last;if(!c)return '';
         const label=c.kind==='baseline'?'Pomiar odniesienia':c.kind==='repeat'?'Powtórzenie':'Nowy wariant';
-        return help(t.name+' · '+label+': '+c.coverage+' pól regionu'+(c.previous===null?'':' (poprzedni najlepszy '+c.previous+'; '+(c.delta>0?'+':'')+c.delta+')')+'; najlepszy zapis: '+t.best.coverage)+(t.improvement?help('Ostatnia poprawa do oceny MG: '+t.improvement.previous+' → '+t.improvement.coverage+' pól (+ '+t.improvement.delta+'); punkt '+t.improvement.x+', '+t.improvement.y):'');
+        return help(t.name+' · '+label+': '+c.coverage+' pól regionu'+(c.previous===null?'':' (poprzedni najlepszy '+c.previous+'; '+(c.delta>0?'+':'')+c.delta+')')+'; najlepszy zapis: '+t.best.coverage+(c.borrowedFrom?' · punkt z pamięci: '+c.borrowedFrom+' (własny pomiar)':''))+(t.improvement?help('Ostatnia poprawa do oceny MG: '+t.improvement.previous+' → '+t.improvement.coverage+' pól (+ '+t.improvement.delta+'); punkt '+t.improvement.x+', '+t.improvement.y):'');
       }).join('')+
       (m.completed??[]).map((r,i)=>'<details><summary>Przebieg '+(i+1)+' · '+escape(r.targetName)+' · '+escape(r.pointsAwarded)+' pkt'+(r.incomplete?' (niepełny pomiar)':'')+'</summary>'+
         '<small>Kratki: '+escape(r.visibleTiles)+'; kontakty: '+escape(r.contactCount)+'</small><ol>'+

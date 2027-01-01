@@ -113,7 +113,9 @@ export function planPatrol({members,routes,obstacles,step,budget,bounds,canStep,
     const arrived=!door&&(point.regionWaypoint?Boolean(direct&&path.length===direct.path.length):pointReached(point,center({...token,...end}),step,tolerance));
     occupied.set(token.id,{...token,...end});
     const trial=direct&&patrolTrialSpec(token,point);
-    const gameTrial=trial?{stamp:trial.stamp,end:{x:direct.x,y:direct.y,elevation:token.elevation??0}}:null;
+    const prior=token.patrolActiveTrial;
+    const shared=trial?.shared,borrowed=shared&&direct.x===shared.best.x&&direct.y===shared.best.y;
+    const gameTrial=trial?(prior?.targetId===`patrol:${point.id}`&&prior.trial?.stamp===trial.stamp&&prior.trial.end.x===direct.x&&prior.trial.end.y===direct.y&&prior.trial.end.elevation===(token.elevation??0)?prior.trial:{stamp:trial.stamp,boardStamp:trial.boardStamp,end:{x:direct.x,y:direct.y,elevation:token.elevation??0},...(borrowed?{borrowedFrom:shared.name}:{})}):null;
     result.push({id:token.id,name:token.name,start:{x:token.x,y:token.y},end,path,budget:cap,...(gameTrial?{gameTrial}:{}),...(door?{doorId:door.id,doorTo}:{}),targetId:`patrol:${point.id}`,targetName:point.name??`${token.route} · pkt ${point.order}`,mode:'patrol',adjacent:false,arrived,patrolCursor:arrived?next.id:point.id,...(point.regionWaypoint?{regionWaypointAfter:!arrived&&direct?{id:point.id,x:direct.x,y:direct.y}:null}:{}),coverName:null});
   }
   return result;

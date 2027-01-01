@@ -225,3 +225,21 @@ test('Automatic fictional region trial picks a different valid waypoint and peri
  assert.equal(pickPoint(choices,{...trial,regionWaypoint:{id:'r',x:400,y:0}},point,100,0,7,()=>0).x,400);
  assert.equal(pickPoint(choices,{...trial,patrolTrialContext:'different-map'},point,100,0,7,()=>0).x,300);
 });
+
+test('Shared fictional game waypoint is eligible only with same scene stamp and reachable cell; personal reference wins',async()=>{
+ const {pickPoint}=await import('../scripts/patrol.mjs');
+ const {patrolTrialSpec}=await import('../scripts/patrol-journal.mjs');
+ const point={id:'r',regionWaypoint:true,point:{x:350,y:50},contains:p=>p.x>=150&&p.x<=550&&p.y===50,stamp:['room']};
+ const choices=[100,200,300,400,500].map(x=>({x,y:0,path:Array(x/100).fill({})}));
+ const token={id:'new',x:0,y:0,w:100,h:100,patrolTrialContext:'own-config',patrolBoardContext:'board'};
+ const spec=patrolTrialSpec(token,point);
+ const peer={stamp:'different-vision',boardStamp:spec.boardStamp,best:{x:500,y:0,coverage:15,at:'newer'},visits:1};
+ const shared={...token,patrolSharedMembers:{peer:{name:'Guide',trials:{'patrol:r':peer}}}};
+ assert.equal(pickPoint(choices,shared,point,100,0,7,()=>0).x,500);
+ assert.equal(pickPoint(choices.filter(c=>c.x!==500),shared,point,100,0,7,()=>0).x,300);
+ assert.equal(pickPoint(choices,{...shared,patrolBoardContext:'edited-board'},point,100,0,7,()=>0).x,300);
+ const own={...shared,patrolTrials:{'patrol:r':{stamp:spec.stamp,best:{x:200,y:0,coverage:3},visits:2}}};
+ assert.equal(pickPoint(choices,own,point,100,0,7,()=>0).x,200);
+ const legacy={...token,patrolSharedMembers:{peer:{name:'Guide',trials:{'patrol:r':{stamp:spec.stamp,best:peer.best}}}}};
+ assert.equal(pickPoint(choices,legacy,point,100,0,7,()=>0).x,500);
+});

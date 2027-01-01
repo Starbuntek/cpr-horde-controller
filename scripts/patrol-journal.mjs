@@ -11,12 +11,30 @@ export function patrolTrialStamp(value){
 export function patrolTrialSpec(token,point){
   if(!token.patrolTrialContext||!point.regionWaypoint)return null;
   const stamp=patrolTrialStamp([token.patrolTrialContext,point.id,point.stamp]);
-  const raw=token.patrolTrials?.[`patrol:${point.id}`];
+  const key=`patrol:${point.id}`,raw=token.patrolTrials?.[key];
   const reference=raw?.stamp===stamp?raw:null;
-  return {stamp,reference,explore:!reference||reference.visits%2===1};
+  const boardStamp=token.patrolBoardContext?patrolTrialStamp([token.patrolBoardContext,point.id,point.stamp]):null;
+  // Only lend an observed game waypoint; never lend the other token's score.
+  // .78 records can be reused when the complete personal context is identical.
+  const peers=reference?[]:Object.entries(token.patrolSharedMembers??{}).flatMap(([id,member])=>{
+    if(id===token.id)return [];
+    const record=member?.trials?.[key],best=record?.best;
+    if(!best||![best.x,best.y,best.coverage].every(Number.isFinite))return [];
+    const compatible=record.stamp===stamp;
+    if(!compatible&&(!boardStamp||record.boardStamp!==boardStamp))return [];
+    return [{id,name:String(member.name??'NPC'),compatible,best}];
+  });
+  // Scores are comparable only between identical token configurations. For other
+  // configurations the latest valid tabletop observation is simply a candidate.
+  peers.sort((a,b)=>Number(b.compatible)-Number(a.compatible)||(a.compatible&&b.compatible?b.best.coverage-a.best.coverage:0)||String(b.best.at??'').localeCompare(String(a.best.at??''))||a.id.localeCompare(b.id));
+  return {stamp,boardStamp,reference,shared:peers[0]??null,explore:!reference||reference.visits%2===1};
 }
 export function patrolTrialChoices(choices,spec){
-  if(!spec?.reference)return choices;
+  if(!spec?.reference){
+    const shared=spec?.shared?.best;
+    const candidate=shared&&choices.find(c=>c.path?.length>0&&c.x===shared.x&&c.y===shared.y);
+    return candidate?[candidate]:choices;
+  }
   const best=spec.reference.best;
   const sameCell=c=>c.x===best.x&&c.y===best.y;
   const alternatives=choices.filter(c=>c.path?.length>0&&!sameCell(c));
@@ -32,9 +50,10 @@ function retainTrial(trials,leg,result){
   const different=best&&(best.x!==endpoint.x||best.y!==endpoint.y);
   const delta=best?measured-best.coverage:null;
   const comparison={kind:!best?'baseline':different?'variant':'repeat',coverage:measured,previous:best?.coverage??null,delta,at:result.at,x:endpoint.x,y:endpoint.y,referenceX:best?.x??null,referenceY:best?.y??null};
+  if(trial.borrowedFrom)comparison.borrowedFrom=trial.borrowedFrom;
   result.trialComparison=comparison;
   // A better observed RPG tile sample is the next reference; ties retain the old one.
-  const next={stamp:trial.stamp,visits:(old?.visits??0)+1,best:!best||delta>0?endpoint:best,last:comparison,improvement:different&&delta>0?comparison:old?.improvement??null,name:leg.targetName};
+  const next={stamp:trial.stamp,boardStamp:trial.boardStamp??old?.boardStamp??null,visits:(old?.visits??0)+1,best:!best||delta>0?endpoint:best,last:comparison,improvement:different&&delta>0?comparison:old?.improvement??null,name:leg.targetName};
   const retained=Object.entries(trials??{}).filter(([id])=>id!==target).slice(-(experimentLimit-1));
   return Object.fromEntries([...retained,[target,next]]);
 }

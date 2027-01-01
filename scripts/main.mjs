@@ -1183,7 +1183,8 @@ function plan(budget, autoMove = false) {
     members=members.map(t=>{
       const d=byId(t.id)?.document;if(!d||t.route!==regionPatrolRoute)return t;
       const context=patrolTrialStamp([geometry,d.width,d.height,d.elevation,d.sight?.toObject?.()??d.sight,d.detectionModes]);
-      return {...t,patrolTrialContext:context,patrolTrials:journal.members?.[t.id]?.trials??{}};
+      const own=journal.members?.[t.id];
+      return {...t,patrolTrialContext:context,patrolBoardContext:geometry,patrolTrials:own?.trials??{},patrolActiveTrial:own?.active??null,patrolSharedMembers:journal.members??{}};
     });
   }
   const noise=noiseMode?memoryViewFor(state).noise:null;
