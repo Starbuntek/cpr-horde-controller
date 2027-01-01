@@ -453,3 +453,7 @@ Behawiorystyka 0–2: zbiorowa interpretacja zapisanych kontaktów, bez przypisy
 ## 0.3.83 — Kontrola gotowości sceny RPG
 
 W panelu Sesja rozwiń **Kontrola gotowości sceny RPG**. Przegląd pokazuje wybraną scenę, wersję Foundry i system, typ siatki, tryb ocen (kampania/test), liczbę regionów, oznaczenia NPC, ustawienie Vision i zapisany cel fabularny (w tym niedostępne odwołania do regionów). Informacje aktualizują się wraz z panelem. Brak uwag oznacza tylko brak niezgodności wykrywanych przez tę listę. To nie test linii widzenia, ruchu ani rozstrzygania reguł. Funkcja nie zmienia danych, nie wykonuje ruchu i nie ujawnia pozycji postaci.
+
+## 0.3.84 — Lokalna kopia pamięci Aresa
+
+Rozwój → **Kopia zapasowa pamięci Aresa** pozwala pobrać osobno JSON kampanii i testów. Eksport kampanii zawiera wiedzę początkową, poziomy i dziennik rozwoju, starsze wspólne dzienniki relacji i interpretacji oraz kampanijne dzienniki wyników i postaci. Eksport testów zawiera wyłącznie ich odrębne testowe odpowiedniki. Oba zawierają odpowiednie zapisane dzienniki scen (przebiegi patroli RPG, sygnały, drzwi); eksport nie zależy od aktualnego trybu ocen. Pliki zawierają wersjonowany format i datę UTC. Nie kopiują całego świata, kart postaci, kont ani bieżącej pamięci kontaktów; mogą zawierać prywatne notatki fabularne. Pobieranie pozostaje lokalne, bez wysyłania danych i zmian na świecie. Nie jest to pełna kopia Foundry ani automatyczne przywracanie danych.

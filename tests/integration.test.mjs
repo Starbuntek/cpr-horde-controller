@@ -1315,3 +1315,21 @@ test('GM scene readiness uses only configuration and leaves state unmodified',as
   assert.deepEqual([...settings],originalSettings);
   game.user.isGM=false;try{assert.throws(()=>api.sceneReadiness(),/Tylko MG/);}finally{game.user.isGM=true;}
 });
+
+test('MG local backup adapter invokes only file download and preserves test versus campaign',async()=>{
+  const original=globalThis.saveDataToFile,files=[];
+  const before=JSON.stringify([...sceneFlags]),originalSettings=[...settings],positions=tokens.map(t=>[t.id,t.document.x,t.document.y]);
+  try{
+    globalThis.saveDataToFile=(data,mime,filename)=>files.push({data:JSON.parse(data),mime,filename});
+    const campaign=api.exportMemoryBackup('campaign'),testFile=api.exportMemoryBackup('test');
+    assert.match(campaign,/ares-memory-campaign-/);assert.match(testFile,/ares-memory-test-/);
+    assert.deepEqual(files.map(f=>f.data.mode),['campaign','test']);
+    assert.ok(files.every(f=>f.mime==='application/json'));
+    assert.ok(Object.hasOwn(files[0].data.sharedWorld,'developmentStats'));assert.deepEqual(files[1].data.sharedWorld,{});
+    assert.ok(Object.hasOwn(files[0].data.world,'outcomeJournal'));assert.ok(!Object.hasOwn(files[0].data.world,'testOutcomeJournal'));
+    assert.ok(Object.hasOwn(files[1].data.world,'testOutcomeJournal'));assert.ok(!Object.hasOwn(files[1].data.world,'outcomeJournal'));
+    assert.equal(JSON.stringify([...sceneFlags]),before);assert.deepEqual([...settings],originalSettings);
+    assert.deepEqual(tokens.map(t=>[t.id,t.document.x,t.document.y]),positions);
+    game.user.isGM=false;assert.throws(()=>api.exportMemoryBackup('test'),/Tylko MG/);assert.equal(files.length,2);
+  }finally{game.user.isGM=true;if(original===undefined)delete globalThis.saveDataToFile;else globalThis.saveDataToFile=original;}
+});

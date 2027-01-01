@@ -14,6 +14,7 @@ import { collectZones } from './zones.mjs';
 import { assessRisk, threatValue } from './risk.mjs';
 import { decisionReport as buildDecisionReport } from './diagnostics.mjs';
 import {buildSceneReadiness} from './scene-readiness.mjs';
+import {buildMemoryBackup} from './memory-backup.mjs';
 import { knowledgeSnapshot, contactInterruptionMessage, normalizeInitialKnowledge } from './knowledge.mjs';
 import { appendOutcome, emptyOutcomes, planOutcomeContext, activeOutcomeTask, addTaskStep, undoTaskStep, finishOutcomeTask, pendingOutcomes, pendingOutcomeLimit, removePendingOutcome, resolvePendingOutcome, newRegionProposals, reviewOutcomeLesson } from './outcomes.mjs';
 import { appendRelation, assessRelations, emptyRelations } from './relations.mjs';
@@ -464,6 +465,17 @@ function exportDecisionReport(){
   if(typeof saveDataToFile!=='function')throw new Error('Zapis pliku nie jest dostępny w tej wersji Foundry.');
   saveDataToFile(JSON.stringify(data,null,2),'application/json','ares-decision-report.json');
   info('Raport zapisany lokalnie. Możesz go przejrzeć przed udostępnieniem.');
+}
+// Local backup, independent of current journal mode and only explicit journal keys.
+function exportMemoryBackup(mode){
+  gm();
+  if(typeof saveDataToFile!=='function')throw new Error('Zapis pliku nie jest dostępny w tej wersji Foundry.');
+  const known=Array.from(game.scenes?.contents??game.scenes??[]);
+  const scenes=[...known,canvas.scene].map(s=>({id:s.id,name:s.name,readFlag:key=>s.getFlag(ID,key)}));
+  const result=buildMemoryBackup({mode,version:game.modules.get(ID)?.version,worldRead:key=>game.settings.get(ID,key),scenes});
+  saveDataToFile(JSON.stringify(result.data,null,2),'application/json',result.filename);
+  info('Rozpoczęto lokalne pobieranie kopii '+(mode==='campaign'?'kampanii':'testów')+'. Sprawdź zapis pliku w przeglądarce.');
+  return result.filename;
 }
 // Only actual sight and own interactions inform the RPG journal.
 const doorJournalKey=()=>outcomeTestMode()?'testRpgDoorJournal':'rpgDoorJournal';
@@ -1940,6 +1952,10 @@ function open() {
           }
           return;
         }
+        if(['export-memory-campaign','export-memory-test'].includes(name)){
+          if(!busy)try{exportMemoryBackup(name==='export-memory-campaign'?'campaign':'test');}catch(error){warn(error.message??String(error));}
+          return;
+        }
         if(name==='export-decision-report'){
           if(!busy)try{exportDecisionReport();}catch(error){warn(error.message??String(error));}
           return;
@@ -2049,7 +2065,7 @@ Hooks.once('init', () => {
   });
 });
 Hooks.once('ready', () => {
-  if (game.user.isGM) game.modules.get(ID).api = { open, openPatrolEditor, openSceneObjectiveEditor, setSceneObjective, openProtectedRoomsEditor, setProtectedRooms, openNativeRollQueue, nativeQueueRoster, setRegionPatrolEnabled, setRegionLookEnabled, setRoleplayPause, setNpcTask, npcTasksSnapshot, openNpcTaskEditor, setPlaybackPace, openRegionEditor, previewMapRegions, createMapRegions, autoAssignPatrols, includePatrol, reportAggression, reportNoise, clearNoise, reviewGameSignal, forceActiveGameSignal, setAlertOverride, setDevelopmentStat, setInitialKnowledge, addExperience, recordRelation, recordCharacterRelation, characterRelationAssessment, recordPattern, resolveHypothesis, setAutoProposals, resolveObservationProposal, relationAssessment, resolveRelation, recordOutcome, skipOutcome, finishTask, setOutcomeTestMode, resolveOutcomeLesson, decisionReport, sceneReadiness, aresKnowledge, setAlertGroup, resetSceneAlert, resetAlertNetwork, broadcastAlertNetwork, mark, plan, apply, undo, initiative, autoTargets, visionState, doorJournalSnapshot, markZone, setThreat, observe, stepObservation, stepAres, configureCamera, resetMemory, clearLastPositions, markPatrolPoints, createPatrolPointAt, setPatrolWeight, setProfile, setPanelView, assignPatrol, clearPatrol };
+  if (game.user.isGM) game.modules.get(ID).api = { open, openPatrolEditor, openSceneObjectiveEditor, setSceneObjective, openProtectedRoomsEditor, setProtectedRooms, openNativeRollQueue, nativeQueueRoster, setRegionPatrolEnabled, setRegionLookEnabled, setRoleplayPause, setNpcTask, npcTasksSnapshot, openNpcTaskEditor, setPlaybackPace, openRegionEditor, previewMapRegions, createMapRegions, autoAssignPatrols, includePatrol, reportAggression, reportNoise, clearNoise, reviewGameSignal, forceActiveGameSignal, setAlertOverride, setDevelopmentStat, setInitialKnowledge, addExperience, recordRelation, recordCharacterRelation, characterRelationAssessment, recordPattern, resolveHypothesis, setAutoProposals, resolveObservationProposal, relationAssessment, resolveRelation, recordOutcome, skipOutcome, finishTask, setOutcomeTestMode, resolveOutcomeLesson, decisionReport, exportMemoryBackup, sceneReadiness, aresKnowledge, setAlertGroup, resetSceneAlert, resetAlertNetwork, broadcastAlertNetwork, mark, plan, apply, undo, initiative, autoTargets, visionState, doorJournalSnapshot, markZone, setThreat, observe, stepObservation, stepAres, configureCamera, resetMemory, clearLastPositions, markPatrolPoints, createPatrolPointAt, setPatrolWeight, setProfile, setPanelView, assignPatrol, clearPatrol };
 });
 Hooks.on('getSceneControlButtons', controls => {
   if (!game.user.isGM) return;
