@@ -432,3 +432,6 @@ W trakcie patrolu każdy faktycznie wykonywany krok ustawia obrót w stronę nas
 
 ### v0.3.77
 - Display the latest door clue's pending / planned / in-progress / checked status in the GM panel. Improve region lookup near irregular doorway geometry, explicitly save observer coordinates, and keep a previously witnessed opening actionable when the ordinary door was subsequently closed.
+
+### v0.3.78
+- Automatic ordinary RPG region patrols compare observed unique grid-cell coverage within the same destination region. After a reference run, try another reachable tabletop waypoint, retain the stronger observed result, periodically repeat it, and display the comparison in the GM journal. Test and campaign journals remain separate. No change to alert, combat, or player characters.

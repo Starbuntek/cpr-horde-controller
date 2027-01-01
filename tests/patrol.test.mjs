@@ -207,3 +207,21 @@ test('Region patrol stops before an unlocked RPG door and preserves its selected
  const next={...token,...p.end,regionWaypoint:p.regionWaypointAfter};
  const open=planPatrol({...options,members:[next],obstacles:[next]})[0];assert.equal(open.arrived,true);assert.equal(open.end.x,300);
 });
+
+test('Automatic fictional region trial picks a different valid waypoint and periodically repeats the reference',async()=>{
+ const {pickPoint}=await import('../scripts/patrol.mjs');
+ const {patrolTrialSpec}=await import('../scripts/patrol-journal.mjs');
+ const point={id:'r',regionWaypoint:true,point:{x:350,y:50},contains:p=>p.x>=150&&p.x<=550&&p.y===50,stamp:['room']};
+ const choices=[100,200,300,400,500].map(x=>({x,y:0,path:Array(x/100).fill({})}));
+ const token={id:'a',x:0,y:0,w:100,h:100,patrolTrialContext:'map'};
+ const stamp=patrolTrialSpec(token,point).stamp;
+ const record={stamp,visits:1,best:{x:300,y:0,coverage:7}};
+ const trial={...token,patrolTrials:{'patrol:r':record}};
+ const p=pickPoint(choices,trial,point,100,0,7,()=>0);
+ assert.notEqual(p.x,300);
+ assert.ok(choices.includes(p));
+ const repeat={...trial,patrolTrials:{'patrol:r':{...record,visits:2}}};
+ assert.equal(pickPoint(choices,repeat,point,100,0,7,()=>.999).x,300);
+ assert.equal(pickPoint(choices,{...trial,regionWaypoint:{id:'r',x:400,y:0}},point,100,0,7,()=>0).x,400);
+ assert.equal(pickPoint(choices,{...trial,patrolTrialContext:'different-map'},point,100,0,7,()=>0).x,300);
+});

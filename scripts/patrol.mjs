@@ -2,6 +2,7 @@
 import {shortestPaths,center,overlaps} from './planner.mjs';
 import {pointInTile} from './zones.mjs';
 import {movementFacing,normalizeRotation} from './playback.mjs';
+import {patrolTrialSpec,patrolTrialChoices} from './patrol-journal.mjs';
 export function routeName(raw){const name=String(raw??'').trim();if(!name||name.length>40)throw new Error('Nazwa trasy: od 1 do 40 znaków.');return name;}
 export const patrolWeight=value=>value===undefined||value===null||value===''||!Number.isFinite(Number(value))?3:Math.max(0,Math.min(5,Math.round(Number(value))));
 export const regularRoutes=routes=>new Map([...routes].map(([name,points])=>[name,points.filter(p=>patrolWeight(p.weight)>0)]).filter(([,points])=>points.length));
@@ -41,7 +42,8 @@ export function pickPoint(choices,token,point,step,tolerance=0,cap=Infinity,rand
   if(point.regionWaypoint){
     const saved=token.regionWaypoint;
     if(saved?.id===point.id){const exact=inside.find(c=>c.x===saved.x&&c.y===saved.y);if(exact)return exact;}
-    const options=inside.sort((a,b)=>closest(center({...token,...a}),point.point)-closest(center({...token,...b}),point.point)||a.path.length-b.path.length||a.x-b.x||a.y-b.y);
+    const pool=patrolTrialChoices(inside,patrolTrialSpec(token,point));
+    const options=pool.sort((a,b)=>closest(center({...token,...a}),point.point)-closest(center({...token,...b}),point.point)||a.path.length-b.path.length||a.x-b.x||a.y-b.y);
     // Every reachable cell inside this fictional board region is eligible.
     // The center has more weight, but cells near the edge remain possible.
     const weights=options.map(c=>{
@@ -110,7 +112,9 @@ export function planPatrol({members,routes,obstacles,step,budget,bounds,canStep,
     const end=path.at(-1)??{x:token.x,y:token.y};
     const arrived=!door&&(point.regionWaypoint?Boolean(direct&&path.length===direct.path.length):pointReached(point,center({...token,...end}),step,tolerance));
     occupied.set(token.id,{...token,...end});
-    result.push({id:token.id,name:token.name,start:{x:token.x,y:token.y},end,path,budget:cap,...(door?{doorId:door.id,doorTo}:{}),targetId:`patrol:${point.id}`,targetName:point.name??`${token.route} · pkt ${point.order}`,mode:'patrol',adjacent:false,arrived,patrolCursor:arrived?next.id:point.id,...(point.regionWaypoint?{regionWaypointAfter:!arrived&&direct?{id:point.id,x:direct.x,y:direct.y}:null}:{}),coverName:null});
+    const trial=direct&&patrolTrialSpec(token,point);
+    const gameTrial=trial?{stamp:trial.stamp,end:{x:direct.x,y:direct.y,elevation:token.elevation??0}}:null;
+    result.push({id:token.id,name:token.name,start:{x:token.x,y:token.y},end,path,budget:cap,...(gameTrial?{gameTrial}:{}),...(door?{doorId:door.id,doorTo}:{}),targetId:`patrol:${point.id}`,targetName:point.name??`${token.route} · pkt ${point.order}`,mode:'patrol',adjacent:false,arrived,patrolCursor:arrived?next.id:point.id,...(point.regionWaypoint?{regionWaypointAfter:!arrived&&direct?{id:point.id,x:direct.x,y:direct.y}:null}:{}),coverName:null});
   }
   return result;
 }

@@ -1,6 +1,6 @@
 import { buildNpcTask, holdingNpcTask, npcTaskRoster } from './npc-tasks.mjs';
 import { cprNpcProfile } from './npc-profile.mjs';
-import { emptyPatrolJournal, roomGridCells, notePatrolPoint, recordPatrolTraversals } from './patrol-journal.mjs';
+import { emptyPatrolJournal, roomGridCells, notePatrolPoint, recordPatrolTraversals, patrolTrialStamp } from './patrol-journal.mjs';
 import { defaultPlaybackPace, normalizePlaybackPace, playbackPaceLabel, movementPresentation, awaitVisualStep, rotationFrames, rotationPresentation, normalizeRotation, movementFacing } from './playback.mjs';
 import { nativeQueueItems, executeNativeQueue, isSupportedCpr } from './rpg-roll-queue.mjs';
 import { buildSceneObjective, objectiveView, buildProtectedRooms, protectedRoomView } from './scene-objective.mjs';
@@ -1177,6 +1177,15 @@ function plan(budget, autoMove = false) {
     members=members.filter(t=>t.id!==clue.id);
     searchObstacles=searchObstacles.map(t=>t.id===clue.id?{...t,...clue.end}:t);
   }
+  if(auto&&regionRoutine&&mode==='patrol'&&!forcedCalm&&!marked.length){
+    const journal=patrolJournalSnapshot();
+    const geometry=patrolTrialStamp([canvas.grid.size,canvas.dimensions.sceneRect,canvas.scene.walls.map(w=>[w.id,w.c,w.move,w.sight,w.door,w.dir]).sort((a,b)=>String(a[0]).localeCompare(String(b[0])))]);
+    members=members.map(t=>{
+      const d=byId(t.id)?.document;if(!d||t.route!==regionPatrolRoute)return t;
+      const context=patrolTrialStamp([geometry,d.width,d.height,d.elevation,d.sight?.toObject?.()??d.sight,d.detectionModes]);
+      return {...t,patrolTrialContext:context,patrolTrials:journal.members?.[t.id]?.trials??{}};
+    });
+  }
   const noise=noiseMode?memoryViewFor(state).noise:null;
   const keepers=noiseMode&&caps.guards?protectedPatrolIds(members,routes,step,pointTolerance()):new Set();
   // Jeśli nikt nie zastępuje patrolu ważnego punktu, nie odrywamy go.
@@ -1240,13 +1249,15 @@ function patrolJournalSnapshot(){return decodePatrolJournal(canvas.scene?.getFla
 function capturePatrolPoint(entry,t,state=undefined){
   if(!entry?.patrol||!t||t.document.parent?.id!==entry.sceneId)return;
   const d=t.document,point={x:d.x,y:d.y,rotation:d.rotation??0,elevation:d.elevation??0,region:null};
-  let cells=null,contacts=null;
+  let cells=null,contacts=null,trialCells=null;
   try{
     state??=visionState();
     const eye=state.eyes?.find(e=>e.id===t.id);
     const center=t.getCenterPoint();
     const regions=(canvas.regions?.placeables??[]).filter(r=>(r.document?.getFlag(ID,'generatedRegion')===true||['room','area'].includes(r.document?.getFlag(ID,'retreatZone')))&&typeof r.testPoint==='function'&&r.testPoint(center,point.elevation));
     point.region=regions[0]?.document?.name??null;
+    const trialRegion=entry.trial?regions.find(r=>'patrol:region-board:'+r.document.id===entry.targetId):null;
+    if(entry.trial){point.trialRegion=Boolean(trialRegion);if(!trialRegion)trialCells=[];}
     if(eye){
       contacts=[...state.witnesses].filter(([,w])=>w.some(witness=>witness.id===t.id)).map(([id])=>id);
       if(regions.length){
@@ -1254,17 +1265,19 @@ function capturePatrolPoint(entry,t,state=undefined){
         for(const region of regions){
           const grid=roomGridCells(region.bounds,origin,step,p=>region.testPoint(p,point.elevation));
           if(!grid){measured=false;continue;}
-          for(const cell of grid)if(eye.seesPoint(cell,!eye.lightOnly||Boolean(canvas.effects.testInsideLight(cell,point.elevation))))seen.add(point.elevation+':'+cell.key);
+          const observed=[];
+          for(const cell of grid)if(eye.seesPoint(cell,!eye.lightOnly||Boolean(canvas.effects.testInsideLight(cell,point.elevation)))){const key=point.elevation+':'+cell.key;seen.add(key);observed.push(key);}
+          if(region===trialRegion)trialCells=observed;
         }
         if(measured)cells=[...seen];
       }
     }
   }catch(error){console.warn(ID,'Patrol RPG observation unavailable',error);}
-  notePatrolPoint(entry,point,cells,contacts);
+  notePatrolPoint(entry,point,cells,contacts,trialCells);
 }
 function startPatrolTrace(entry,p,t,sceneId){
   if(p.mode!=='patrol')return;
-  Object.assign(entry,{patrol:true,sceneId,targetId:p.targetId,targetName:p.targetName,name:t.name});
+  Object.assign(entry,{patrol:true,sceneId,targetId:p.targetId,targetName:p.targetName,name:t.name,...(p.gameTrial&&!p.doorClueKey?{trial:p.gameTrial}:{})});
   capturePatrolPoint(entry,t);
 }
 async function retainPatrolJournal(run){

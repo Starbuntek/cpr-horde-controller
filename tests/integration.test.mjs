@@ -1171,3 +1171,44 @@ test('GM-approved regional RPG patrol opens an ordinary door before crossing; lo
   for(const [t,v,x,y] of hidden){t.document.hidden=v;t.document.x=x;t.document.y=y;}await a.document.update(oldPos);for(const [k,v] of saved)await restore(a.document,k,v);await restore(b.document,'patrolExcluded',oldB);for(const [k,v] of savedScene)await restore(scene,k,v);await game.settings.set(ns,'mode',oldMode);await game.settings.set(ns,'doorPolicy',oldPolicy);a.document.sight=oldSight;CONFIG.Canvas.polygonBackends.sight.create=oldBackend;await game.settings.set(ns,'sharedVision',oldVision);await game.settings.set(ns,'memoryEnabled',oldMemoryEnabled);
  }
 });
+
+test('Automatic RPG region patrol performs a new game waypoint variant, records comparison in test journal and undoes it',async()=>{
+ const ns='cpr-horde-controller';
+ const oldRegions=canvas.regions,oldRect=canvas.dimensions.sceneRect,oldWalls=[...scene.walls],oldUsers=game.users,oldTargets=game.user.targets,oldScenes=game.scenes;
+ const oldFlags=new Map(sceneFlags),oldSettings=new Map(settings),oldParent=a.document.parent,oldSight=a.document.sight,oldBackend=CONFIG.Canvas.polygonBackends.sight.create,oldLit=lit,oldRandom=Math.random;
+ const flags=['patrolExcluded','npcRoleplayTask','roleplayPaused','regionPatrolCursor','regionPatrolWaypoint','regionLookPending','regionLookTravel'];
+ const saved=flags.map(k=>[k,a.document.getFlag(ns,k)]);
+ const positions=tokens.map(t=>[t,t.document.hidden,t.document.x,t.document.y,t.document.rotation]);
+ const restore=async(doc,k,v)=>v===undefined?doc.unsetFlag(ns,k):doc.setFlag(ns,k,v);
+ const journal=()=>JSON.parse(scene.getFlag(ns,'testPatrolTraversalJournal'));
+ const key='patrol:region-board:trial-room';
+ try{
+  for(const [t] of positions){t.document.hidden=t!==a;if(t!==a){t.document.x=900;t.document.y=900;}}
+  await a.document.update({x:100,y:100,rotation:0});for(const k of flags)await a.document.unsetFlag(ns,k);
+  a.document.parent=scene;game.scenes=Object.assign([scene],{get:id=>id===scene.id?scene:null});
+  game.users=[];game.user.targets=new Set();scene.walls.splice(0);sceneFlags.clear();lit=true;
+  a.document.sight={enabled:true,range:20,angle:360};Math.random=()=>0;
+  let boardLimit=300;CONFIG.Canvas.polygonBackends.sight.create=()=>({contains:(x)=>x<boardLimit});
+  canvas.dimensions.sceneRect={x:100,y:100,width:500,height:100};
+  canvas.regions={placeables:[{document:{id:'trial-room',name:'Test Room',getFlag:(_ns,k)=>k==='generatedRegion'?true:undefined},center:{x:350,y:150},bounds:{x:200,y:100,width:300,height:100},testPoint:p=>p.x>=200&&p.x<500&&p.y>=100&&p.y<200}]};
+  await game.settings.set(ns,'memoryEnabled',true);await game.settings.set(ns,'sharedVision',true);
+  await api.setProfile('auto');await api.setAlertOverride(null);await api.setRegionPatrolEnabled(true);await api.setRegionLookEnabled(false);await api.setOutcomeTestMode(true);
+  await api.observe();
+  const first=api.plan(6,false).find(q=>q.id==='a');assert.ok(first?.gameTrial);assert.equal(first.arrived,true);
+  await api.apply();const baseline=journal().members.a.trials[key];assert.equal(baseline.best.coverage,1);
+  assert.equal(scene.getFlag(ns,'patrolTraversalJournal'),undefined);
+  await a.document.update({x:100,y:100,rotation:0});boardLimit=500;
+  const second=api.plan(6,false).find(q=>q.id==='a');assert.ok(second?.gameTrial);assert.notDeepEqual(second.gameTrial.end,first.gameTrial.end);
+  await api.apply();const variant=journal().members.a.trials[key];
+  assert.equal(variant.last.kind,'variant');assert.equal(variant.last.delta,2);assert.equal(variant.best.coverage,3);
+  assert.equal(scene.getFlag(ns,'patrolTraversalJournal'),undefined);
+  await api.undo();assert.deepEqual(journal().members.a.trials[key],baseline);
+ }finally{
+  Math.random=oldRandom;game.scenes=oldScenes;game.users=oldUsers;game.user.targets=oldTargets;canvas.regions=oldRegions;canvas.dimensions.sceneRect=oldRect;scene.walls.splice(0,scene.walls.length,...oldWalls);
+  for(const [t,v,x,y,rotation] of positions){t.document.hidden=v;await t.document.update({x,y,rotation});}
+  for(const [k,v] of saved)await restore(a.document,k,v);
+  a.document.parent=oldParent;a.document.sight=oldSight;CONFIG.Canvas.polygonBackends.sight.create=oldBackend;lit=oldLit;
+  sceneFlags.clear();for(const [k,v] of oldFlags)sceneFlags.set(k,v);
+  settings.clear();for(const [k,v] of oldSettings)settings.set(k,v);
+ }
+});

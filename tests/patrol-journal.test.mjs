@@ -35,3 +35,39 @@ test('Distinct game observations at the same position still add only new tiles a
  const j=recordPatrolTraversals(emptyPatrolJournal(),[e],'a');
  assert.equal(j.members.npc.completed[0].visibleTiles,2);assert.equal(j.members.npc.completed[0].contactCount,2);assert.equal(j.members.npc.completed[0].pointsAwarded,22);
 });
+
+test('RPG waypoint trials compare measured tiles in the same room and preserve the better observation',()=>{
+ const make=(a,b,cells,stamp='map',missing=false)=>{
+   const e={id:'npc',name:'NPC',patrol:true,targetId:'patrol:region-board:r',targetName:'Room',patrolArrived:true,trial:{stamp,end:{x:b,y:0,elevation:0}}};
+   notePatrolPoint(e,point(a),[],[],[]);
+   notePatrolPoint(e,{...point(b),trialRegion:true},cells,[],missing?null:cells);return e;
+ };
+ let j=recordPatrolTraversals(emptyPatrolJournal(),[make(0,1,['x','y'])],'one');
+ const key='patrol:region-board:r';
+ assert.equal(j.members.npc.trials[key].best.coverage,2);
+ j=recordPatrolTraversals(j,[make(0,2,['x','y','z'])],'two');
+ assert.equal(j.members.npc.trials[key].best.x,2);
+ assert.equal(j.members.npc.trials[key].last.delta,1);
+ assert.equal(j.members.npc.trials[key].last.kind,'variant');
+ assert.match(patrolJournalMarkup(j),/poprawa do oceny MG/);
+ j=recordPatrolTraversals(j,[make(0,3,['x'])],'three');
+ assert.equal(j.members.npc.trials[key].best.x,2);
+ assert.equal(j.members.npc.trials[key].last.delta,-2);
+ assert.equal(j.members.npc.trials[key].improvement.delta,1);
+ assert.match(patrolJournalMarkup(j),/poprawa do oceny MG/);
+ j=recordPatrolTraversals(j,[make(0,4,['x','y','z','q'],'map',true)],'four');
+ assert.equal(j.members.npc.trials[key].best.x,2);
+ j=recordPatrolTraversals(j,[make(0,5,['x'],'edited-map')],'five');
+ assert.equal(j.members.npc.trials[key].last.kind,'baseline');
+ assert.equal(j.members.npc.trials[key].best.x,5);
+});
+test('RPG trial spanning steps retains actual observations without duplicate tiles',()=>{
+ const make=(a,b,cells,arrived)=>{
+   const e={id:'npc',patrol:true,targetId:'r',targetName:'Room',patrolArrived:arrived,trial:{stamp:'map',end:{x:3,y:0,elevation:0}}};
+   notePatrolPoint(e,point(a),cells,[],cells);notePatrolPoint(e,point(b),cells,[],cells);return e;
+ };
+ let j=recordPatrolTraversals(emptyPatrolJournal(),[make(0,1,['a'],false)],'a');
+ assert.equal(j.members.npc.trials.r,undefined);
+ j=recordPatrolTraversals(j,[make(1,3,['a','b'],true)],'b');
+ assert.equal(j.members.npc.trials.r.best.coverage,2);
+});
