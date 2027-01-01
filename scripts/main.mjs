@@ -455,7 +455,7 @@ async function noteRpgDoors(scene,state,ownDoor=null){
   const visible=ownDoor?[ownDoor]:Array.from(scene.walls).filter(ordinaryDoorGeometry).flatMap(w=>{
     const witness=(state.eyes??[]).find(e=>doorSurfaceSamples(w).some(p=>e.seesPoint(p,!e.lightOnly||Boolean(canvas.effects.testInsideLight(p,byId(e.id)?.document.elevation??0)))));
     const t=witness&&byId(witness.id);
-    return t?[{id:w.id,door:w.door,ds:w.ds,c:w.c,witness:{id:t.id,...t.getCenterPoint()}}]:[];
+    const p=t?.getCenterPoint();return t&&[p?.x,p?.y].every(Number.isFinite)?[{id:w.id,door:w.door,ds:w.ds,c:w.c,witness:{id:t.id,x:p.x,y:p.y}}]:[];
   });
   const next=noteDoorStates(before,visible,{own:Boolean(ownDoor)});
   await saveDoorFlag(scene,key,next,before);
@@ -468,7 +468,8 @@ function planRpgDoorClue({members,routes,obstacles,step,budget,bounds,canStep,pa
   for(const e of [...events].reverse()){
     if(e.status!=='pending'||e.to!==1||!e.witness||!Number.isInteger(e.key))continue;
     const wall=Array.from(canvas.scene.walls).find(w=>sameDoor(e,w));
-    if(!wall||wall.ds!==1)continue;
+    // The witnessed opening remains a clue even if the ordinary door later closes.
+    if(!wall||![CONST.WALL_DOOR_STATES?.OPEN??1,CONST.WALL_DOOR_STATES?.CLOSED??0].includes(wall.ds))continue;
     const point=oppositeDoorRegion(e.c,e.witness,points,step);
     if(!point)continue;
     const ordered=[...eligible].sort((a,b)=>Number(b.id===e.assignee)-Number(a.id===e.assignee)||Number(b.id===e.witness.id)-Number(a.id===e.witness.id)||String(a.id).localeCompare(String(b.id)));
@@ -1626,6 +1627,22 @@ function refresh() {
   root.find('[data-patrol-journal]').html(patrolJournalMarkup(patrolJournalSnapshot(),outcomeTestMode()));
   const doors=doorJournalSnapshot(),changes=doors.events??[],doorName=ds=>ds===1?'otwarte':ds===2?'zablokowane':'zamknięte';
   root.find('[data-door-observations]').text(changes.length?'Wykryto niezależną zmianę stanu drzwi: '+changes.slice(-3).map(r=>r.id+' ('+doorName(r.from)+' → '+doorName(r.to)+')').join('; ')+'. Ktoś działa na mapie. Nieznana pozycja.':'Brak zauważonych zmian stanu drzwi.');
+  const currentClue=changes.findLast(e=>e.to===1&&Number.isInteger(e.key));
+  let clueText='Brak nowej wskazówki do sprawdzenia.';
+  if(currentClue){
+    const planned=(draft??lastPlan)?.output?.find(p=>p.doorClueKey===currentClue.key);
+    const wall=Array.from(canvas.scene.walls).find(w=>sameDoor(currentClue,w));
+    const point=oppositeDoorRegion(currentClue.c,currentClue.witness,routes.get(regionPatrolRoute)??[],canvas.grid.size);
+    const actor=currentClue.assignee?labels.get(currentClue.assignee)??'NPC':null;
+    const pos='Drzwi '+currentClue.id+' · ';
+    if(currentClue.status==='checked')clueText=pos+'SPRAWDZONO: '+(currentClue.region??point?.name??'region')+(actor?' · '+actor:'')+'. Wznowiono patrol.';
+    else if(planned)clueText=pos+(draft?'ZAPLANOWANO: ':'W TRAKCIE: ')+planned.targetName+' · '+(labels.get(planned.id)??planned.name)+'.';
+    else if(!wall||wall.ds===2)clueText=pos+'OCZEKUJE: drzwi zablokowane lub niedostępne.';
+    else if(!point)clueText=pos+'OCZEKUJE: brak rozpoznanego regionu po drugiej stronie.';
+    else if(cfg()!=='auto'||alertOverride()===1)clueText=pos+'OCZEKUJE: włącz AUTO bez ręcznego wymuszania spokoju.';
+    else clueText=pos+'OCZEKUJE: '+point.name+' · następny krok AUTO przydzieli dostępnego NPC.';
+  }
+  root.find('[data-door-clue-status]').text(clueText);
   const pausedMembers=members.filter(roleplayPaused);
   root.find('[data-roleplay-pause-status]').text(pausedMembers.length?'Pauza MG: '+pausedMembers.map(t=>t.name).join(', ')+'. Trasa zachowana.':'Nikt nie został wstrzymany przez MG.');
   if(panelView()==='development'){

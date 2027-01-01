@@ -53,3 +53,12 @@ test('Virtual door clue points to the region on the opposite side of the actual 
  let j=noteDoorStates(null,[door]);j=noteDoorStates(j,[{...door,ds:1,witness:{id:'npc',x:250,y:150}}]);
  assert.equal(j.events[0].status,'pending');assert.equal(j.events[0].witness.id,'npc');j=updateDoorClue(j,j.events[0].key,{status:'checked'});assert.equal(j.events[0].status,'checked');
 });
+
+
+test('Door region lookup supports irregular RPG region margins and rejects invalid observer coordinates',async()=>{
+ const {oppositeDoorRegion}=await import('../scripts/doors.mjs');
+ const door=[200,100,200,200],right={id:'right',contains:p=>p.x>200&&p.x<400&&p.y>0&&p.y<400};
+ const partial={id:'partial',contains:p=>p.x<185&&p.x>100&&p.y>165&&p.y<195};
+ assert.equal(oppositeDoorRegion(door,{x:250,y:150},[right,partial],100),partial);
+ assert.equal(oppositeDoorRegion(door,{id:'npc'},[right,partial],100),null);
+});

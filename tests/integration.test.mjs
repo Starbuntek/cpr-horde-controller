@@ -1161,9 +1161,9 @@ test('GM-approved regional RPG patrol opens an ordinary door before crossing; lo
   await game.settings.set(ns,'memoryEnabled',true);await game.settings.set(ns,'sharedVision',true);
   a.document.sight={enabled:true,range:null,angle:360};CONFIG.Canvas.polygonBackends.sight.create=()=>({contains:()=>true});
   door.ds=0;await api.setProfile('auto');await api.setAlertOverride(null);await api.observe();
-  door.ds=1;await api.observe();
-  const clue=api.plan(3,false).find(q=>q.id==='a');assert.ok(clue.doorClueKey!==undefined);assert.equal(clue.arrived,true);assert.match(clue.targetName,/Sprawd/);
-  assert.equal(a.document.x,100);await api.apply();assert.equal(a.document.x,300);
+  door.ds=1;await api.observe();door.ds=0;await api.observe();
+  const clue=api.plan(3,false).find(q=>q.id==='a');assert.ok(clue.doorClueKey!==undefined);assert.equal(clue.arrived,false);assert.equal(clue.doorId,door.id);assert.match(clue.targetName,/Sprawd/);
+  assert.equal(a.document.x,100);await api.apply();assert.equal(door.ds,1);const continuation=api.plan(3,false).find(q=>q.id==='a');assert.equal(continuation.doorClueKey,clue.doorClueKey);assert.equal(continuation.arrived,true);await api.apply();assert.equal(a.document.x,300);
   assert.equal(api.doorJournalSnapshot().events.find(e=>e.key===clue.doorClueKey).status,'checked');
   assert.equal(api.plan(3,false).some(q=>q.doorClueKey===clue.doorClueKey),false);
  }finally{

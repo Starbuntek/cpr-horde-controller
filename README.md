@@ -429,3 +429,6 @@ W trakcie patrolu każdy faktycznie wykonywany krok ustawia obrót w stronę nas
 
 ### v0.3.76
 - In automatic RPG region patrol, a newly observed ordinary door opening can propose one temporary inspection of the adjacent region opposite the witnessing NPC. Existing patrols continue, GM still approves movement, and no player position or automatic attack is inferred. An inspected clue is not repeated; regular patrol cursors are retained.
+
+### v0.3.77
+- Display the latest door clue's pending / planned / in-progress / checked status in the GM panel. Improve region lookup near irregular doorway geometry, explicitly save observer coordinates, and keep a previously witnessed opening actionable when the ordinary door was subsequently closed.

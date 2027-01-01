@@ -75,19 +75,24 @@ export function noteDoorStates(journal,observations,{own=false}={}){
 // On a flat virtual RPG board, the region beyond a witnessed doorway is
 // the narrative place to inspect. This never uses any player token data.
 export function oppositeDoorRegion(c,witness,points,step){
-  if(!Array.isArray(c)||c.length!==4||!witness||!Number.isFinite(step)||step<=0)return null;
+  if(!Array.isArray(c)||c.length!==4||!witness||![witness.x,witness.y,step].every(Number.isFinite)||step<=0)return null;
   const [x,y,bx,by]=c,dx=bx-x,dy=by-y,len=Math.hypot(dx,dy);
   if(!len)return null;
   const mx=(x+bx)/2,my=(y+by)/2,nx=-dy/len,ny=dx/len;
   const side=Math.sign((witness.x-mx)*nx+(witness.y-my)*ny);
   if(!side)return null;
   const originRegion=new Set(points.filter(r=>r.contains(witness)).map(r=>r.id));
-  for(const distance of [.35,.55,.8,1.15]){
-    const before={x:mx+side*nx*step*distance,y:my+side*ny*step*distance};
-    const after={x:mx-side*nx*step*distance,y:my-side*ny*step*distance};
-    const here=new Set(points.filter(r=>r.contains(before)).map(r=>r.id));
-    const there=points.find(r=>!originRegion.has(r.id)&&!here.has(r.id)&&r.contains(after));
-    if(there)return there;
+  // Generated regions can stop short of the geometric door midpoint.
+  // Sample within the opening along its length, then a short distance either side.
+  for(const distance of [.15,.35,.55,.8,1.15,1.4]){
+    for(const offset of [0,-.25,.25,-.4,.4]){
+      const px=mx+dx*offset,py=my+dy*offset;
+      const before={x:px+side*nx*step*distance,y:py+side*ny*step*distance};
+      const after={x:px-side*nx*step*distance,y:py-side*ny*step*distance};
+      const here=new Set(points.filter(r=>r.contains(before)).map(r=>r.id));
+      const there=points.find(r=>!originRegion.has(r.id)&&!here.has(r.id)&&r.contains(after));
+      if(there)return there;
+    }
   }
   return null;
 }
