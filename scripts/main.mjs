@@ -1206,6 +1206,8 @@ async function applyParallel(current,entries){
     for(const {id,to,index} of batch){
       const token=byId(id),p=plans.find(q=>q.id===id);
       if(!token||token.document.x!==to.x||token.document.y!==to.y)throw new Error('Nie wykonano całego kroku grupowego.');
+      // The confirmed post-animation document position is authoritative for undo and look.
+      tracked.get(id).end={x:token.document.x,y:token.document.y};
       indices.set(id,index+1);
       if(p.mode==='patrol'&&p.arrived&&index+1===p.path.length)tracked.get(id).patrolArrived=true;
     }
@@ -1259,6 +1261,7 @@ async function apply() {
         entry.end = { x:token.document.x, y:token.document.y };
         await awaitVisualStep(current.playback,[token]);
         if(canvas.scene.id!==current.sceneId||byId(p.id)!==token||token.document.x!==to.x||token.document.y!==to.y)throw new Error('Zmieniono scenę lub token w czasie animacji.');
+        entry.end={x:token.document.x,y:token.document.y};
         const observed=visionState();capturePatrolPoint(entry,token,observed);
         if(p.mode==='patrol'&&p.arrived&&to===p.path.at(-1))entry.patrolArrived=true;
         const visible=observed.visible;
@@ -1291,7 +1294,7 @@ async function apply() {
           entry.start.rotation=entry.lookRotationBefore??t.document.rotation??0;
           const from=t.document.rotation??0;
           entry.end.rotation=from;
-          turns.push({t,entry,frames:rotationFrames(from,p.rotationAfter),index:0,expected:normalizeRotation(from)});
+          turns.push({id:t.id,entry,frames:rotationFrames(from,p.rotationAfter),index:0,expected:normalizeRotation(from)});
         }else{
           await t.document.setFlag(ID,'regionLookTravel',progress.travel);
           await t.document.setFlag(ID,'regionLookPending',progress.pending);
@@ -1303,35 +1306,39 @@ async function apply() {
       while(turns.some(turn=>turn.index<turn.frames.length)){
         const batch=turns.filter(turn=>turn.index<turn.frames.length);
         for(const turn of batch){
-          const {t,entry,expected}=turn;
-          if(canvas.scene.id!==current.sceneId||byId(t.id)!==t||t.document.x!==entry.end.x||t.document.y!==entry.end.y||Math.abs(normalizeRotation(t.document.rotation??0)-expected)>1e-6)throw new Error('Pozycja lub obrót tokenu zmieniły się podczas rozglądania.');
+          const {id,entry,expected}=turn,t=byId(id);
+          if(canvas.scene.id!==current.sceneId||!t||t.document.x!==entry.end.x||t.document.y!==entry.end.y||Math.abs(normalizeRotation(t.document.rotation??0)-expected)>1e-6)throw new Error('Pozycja lub obrót tokenu zmieniły się podczas rozglądania: '+(t?.name??id)+'.');
         }
         try{
-          await canvas.scene.updateEmbeddedDocuments('Token',batch.map(({t,frames,index})=>({_id:t.id,rotation:frames[index]})),presentation.options);
+          await canvas.scene.updateEmbeddedDocuments('Token',batch.map(({id,frames,index})=>({_id:id,rotation:frames[index]})),presentation.options);
         }finally{
-          for(const {t,entry} of batch)if(byId(t.id)===t&&canvas.scene.id===current.sceneId)entry.end.rotation=t.document.rotation??0;
+          for(const {id,entry} of batch){const t=byId(id);if(t&&canvas.scene.id===current.sceneId)entry.end.rotation=t.document.rotation??0;}
         }
-        await awaitVisualStep(presentation,batch.map(turn=>turn.t));
+        await awaitVisualStep(presentation,batch.map(turn=>byId(turn.id)));
         if(canvas.scene.id!==current.sceneId)throw new Error('Zmieniono scenę w czasie obrotu.');
         for(const turn of batch){
-          const {t,entry,frames,index}=turn,expected=frames[index];
-          if(byId(t.id)!==t||t.document.x!==entry.end.x||t.document.y!==entry.end.y||Math.abs(normalizeRotation(t.document.rotation??0)-expected)>1e-6)throw new Error('Nie wykonano całego obrotu RPG.');
+          const {id,entry,frames,index}=turn,t=byId(id),expected=frames[index];
+          if(!t||t.document.x!==entry.end.x||t.document.y!==entry.end.y||Math.abs(normalizeRotation(t.document.rotation??0)-expected)>1e-6)throw new Error('Nie wykonano całego obrotu RPG: '+(t?.name??id)+'.');
+          entry.end.rotation=t.document.rotation??0;
           turn.expected=expected;turn.index++;
         }
         visionCache=null;
         const observed=visionState();
-        for(const {t,entry} of batch)capturePatrolPoint(entry,t,observed);
+        for(const {id,entry} of batch)capturePatrolPoint(entry,byId(id),observed);
         const fresh=observed.visible.filter(t=>!noticed.has(t.id));
         if(fresh.length&&memoryEnabled()&&visionEnabled()){
           for(const t of fresh)noticed.add(t.id);
           await observe();
         }
       }
-      for(const {t,entry} of turns){
+      for(const {id,entry,expected} of turns){
+        const t=byId(id);
+        if(!t||canvas.scene.id!==current.sceneId)throw new Error('Zmieniła się scena po rozglądaniu.');
         await t.document.setFlag(ID,'regionLookPending',false);
         await t.document.setFlag(ID,'regionLookTravel',0);
-        if(byId(t.id)!==t||canvas.scene.id!==current.sceneId||t.document.x!==entry.end.x||t.document.y!==entry.end.y)throw new Error('Token zmienił się po rozglądaniu.');
-        entry.end.rotation=t.document.rotation??0;
+        const live=byId(id);
+        if(!live||canvas.scene.id!==current.sceneId||live.document.x!==entry.end.x||live.document.y!==entry.end.y||Math.abs(normalizeRotation(live.document.rotation??0)-expected)>1e-6)throw new Error('Token zmienił się po rozglądaniu.');
+        entry.end.rotation=live.document.rotation??0;
       }
     }
     if(current.adapting){

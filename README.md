@@ -413,3 +413,6 @@ Na scenie zachowywane są trzy ostatnie ukończone odcinki patrolu na każdego N
 
 ### Płynny obrót i obserwacja RPG (0.3.71)
 Po ukończeniu ruchu wszystkie NPC, które mają zaplanowane rozglądanie, wykonują obrót równocześnie, z animacją zależną od istniejącego suwaka tempa. Kąty pośrednie (co najwyżej 15°) są rzeczywiście stosowane na tokenie i mierzone przez to samo pole widzenia CPR. Dziennik uwzględnia unikalne kratki i kontakty widoczne w czasie obrotu, nie tylko końcowy kąt; nowy potwierdzony kontakt jest zapamiętany nawet gdy znika z końcowego pola widzenia. Nie dodaje osobnej tury, nie zmienia MOVE ani automatycznej agresji. Tryb natychmiastowy zachowuje pomiary kątów, pomijając czekanie na animację.
+
+### Potwierdzone położenie po animacji (0.3.72)
+Ruch i obrót są potwierdzane po zakończeniu animacji, a token ponownie odnajdywany po identyfikatorze w bieżącej scenie. Zabezpieczenie nadal wstrzymuje zmianę niezgodną z potwierdzonymi współrzędnymi lub kątem. Cofnięcie korzysta z rzeczywistego stanu po animacji.
