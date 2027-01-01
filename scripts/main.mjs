@@ -1,4 +1,4 @@
-import { buildSceneObjective, objectiveView } from './scene-objective.mjs';
+import { buildSceneObjective, objectiveView, buildProtectedRooms, protectedRoomView } from './scene-objective.mjs';
 import { openRegionEditor, previewMapRegions, createMapRegions } from './region-editor.mjs';
 import { planHorde, planSearch, overlaps, selectStepBatch, planNoise } from './planner.mjs';
 import { createObserver, sharedSight, tokenSamples, fullyOutsideSight, adjustedOrigin, nearWall, distanceToSegment } from './vision.mjs';
@@ -14,14 +14,14 @@ import { appendPattern, emptyPatterns, emptyInterpretations, reviewHypothesis, v
 import { limitBehavior, defaultDomains, normalizeDomains, domainCapabilities, appendExperience } from './development.mjs';
 import { emptyMemory, observeMemory, memoryView, forgetLastPositions, setHostility, checkMemory, updateRoomMemory, updateInspectionMemory, cameraSweep, nextCamera, aresBehavior, alertLevel, setNoise, mergedAlertLevel, localBroadcastLevel, networkBehavior } from './memory.mjs';
 import { collectRoutes, routeName, patrolWeight, regularRoutes, planPatrol, planAdaptivePatrol, advancePatrolHistory, autoAssignRoutes, planGuards, protectedPatrolIds } from './patrol.mjs';
-import { escape, panelMarkup, experienceMarkup, relationMarkup, outcomesMarkup, pendingOutcomeOptionsMarkup, regionReviewOptions, activeTaskMarkup, patternJournalMarkup, proposalMarkup, knowledgeMarkup, domainProgressMarkup, patrolEditorMarkup, objectiveMarkup, objectiveEditorMarkup, alertMeterMarkup, metricsMarkup, detectedMarkup, tokenLabels, stateMarkup, visibilityMarkup, membersMarkup, planMarkup, riskMarkup, memoryMarkup, patrolMarkup } from './panel.mjs';
+import { escape, panelMarkup, experienceMarkup, relationMarkup, outcomesMarkup, pendingOutcomeOptionsMarkup, regionReviewOptions, activeTaskMarkup, patternJournalMarkup, proposalMarkup, knowledgeMarkup, domainProgressMarkup, patrolEditorMarkup, objectiveMarkup, objectiveEditorMarkup, protectedRoomsMarkup, protectedRoomsEditorMarkup, alertMeterMarkup, metricsMarkup, detectedMarkup, tokenLabels, stateMarkup, visibilityMarkup, membersMarkup, planMarkup, riskMarkup, memoryMarkup, patrolMarkup } from './panel.mjs';
 
 // Identyfikator modułu jest również przestrzenią nazw dla flag i ustawień Foundry.
 const ID = 'cpr-horde-controller';
 const FLAG = 'role';
 let panel = null;
 let patrolEditor=null;
-let objectiveEditor=null;
+let objectiveEditor=null,protectedRoomsEditor=null;
 let draft = null; // plan czekający na akceptację MG
 let last = null; // pozycje pozwalające cofnąć ostatni ruch
 let lastPlan = null;
@@ -237,6 +237,50 @@ function openSceneObjectiveEditor(){
   },{width:540,resizable:true});
   objectiveEditor.render(true);
 }
+function currentProtectedRooms(){
+  const all=game.settings.get(ID,'protectedRooms')??{};
+  return Object.hasOwn(all,canvas.scene?.id)?all[canvas.scene.id]:[];
+}
+async function setProtectedRooms(ids,sceneId=canvas.scene?.id,expected){
+  gm();
+  if(canvas.scene.id!==sceneId)throw new Error('Scena została zmieniona. Otwórz ponownie edytor.');
+  const previous=currentProtectedRooms();
+  if(expected!==undefined&&JSON.stringify(previous)!==JSON.stringify(expected))throw new Error('Lista została zmieniona. Otwórz ponownie edytor.');
+  const next=buildProtectedRooms(ids,reviewRegions());
+  const all=game.settings.get(ID,'protectedRooms')??{};
+  await game.settings.set(ID,'protectedRooms',{...all,[sceneId]:next});
+  refresh();return next;
+}
+function protectedRoomsSnapshot(state){
+  const valid=Boolean(visionEnabled()&&state.enabled&&!state.errors.length);
+  const placeables=canvas.regions?.placeables??[];
+  const regions=reviewRegions().map(r=>{
+    const p=placeables.find(z=>(z.document?.id??z.id)===r.id);
+    return {...r,contains:typeof p?.testPoint==='function'?(point,e)=>p.testPoint(point,e??0):null};
+  });
+  const visible=valid?state.visible.map(t=>({name:t.name,point:t.center,elevation:t.document.elevation??0})).filter(t=>t.point):[];
+  return protectedRoomView(currentProtectedRooms(),regions,visible,valid);
+}
+function openProtectedRoomsEditor(){
+  gm();
+  if(protectedRoomsEditor?.rendered){protectedRoomsEditor.bringToTop();return;}
+  const sceneId=canvas.scene.id,previous=currentProtectedRooms();
+  let saving=false;
+  protectedRoomsEditor=new Dialog({
+    title:'Chronione pomieszczenia RPG',content:protectedRoomsEditorMarkup(canvas.scene.name??'Scena',previous,reviewRegions()),buttons:{close:{label:'Zamknij'}},
+    render:html=>{
+      html.closest('.window-app').addClass('cpr-horde-dialog');
+      html.on('click','[data-protected-save]',()=>{
+        if(saving)return;
+        saving=true;html.find('[data-protected-save]').prop('disabled',true);
+        setProtectedRooms(html.find('[data-protected-regions]').val()??[],sceneId,previous)
+          .then(()=>{info('Zapisano chronione pomieszczenia RPG.');protectedRoomsEditor?.close();})
+          .catch(error=>warn(error.message??String(error))).finally(()=>{saving=false;html.find('[data-protected-save]').prop('disabled',false);});
+      });
+    },close:()=>{protectedRoomsEditor=null;}
+  },{width:540,resizable:true});
+  protectedRoomsEditor.render(true);
+}
 function aresKnowledge(state=visionState(),view=memoryViewFor(state),behavior=behaviorFor(state)){
   gm();
   const shared=visionEnabled(),enabled=memoryEnabled(),profile=cfg(),network=sharedLevel(),override=profile==='auto'?alertOverride():null;
@@ -247,7 +291,7 @@ function aresKnowledge(state=visionState(),view=memoryViewFor(state),behavior=be
     visible:valid?state.visible.map(t=>({id:t.id,name:t.name})):[],
     memory:view,expected:game.settings.get(ID,'expectedTargets'),
     // Rejestr wyłącznie geometrii zaakceptowanej przez MG, nie pozycji postaci.
-    mapRegions:reviewRegions(),sceneId:canvas.scene.id,sceneObjective:objectiveView(currentSceneObjective(),reviewRegions()),
+    mapRegions:reviewRegions(),sceneId:canvas.scene.id,sceneObjective:objectiveView(currentSceneObjective(),reviewRegions()),protectedRooms:protectedRoomsSnapshot(state),
     profile,behavior,local,network,override,effective:valid&&enabled?mergedAlertLevel(view,override,network):0,
     initialKnowledge:game.settings.get(ID,'initialKnowledge'),relation:relationAssessment(),outcomes:activeOutcomes(),outcomeTest:outcomeTestMode(),patterns:game.settings.get(ID,'patternJournal'),interpretations:game.settings.get(ID,'patternInterpretations')
   });
@@ -1157,6 +1201,7 @@ function refresh() {
   root.find('[data-outcome-mode-status]').toggleClass('hc-test-active',outcomeTestMode());
   root.find('[data-active-task]').html(activeTaskMarkup(outcomeState));
   root.find('[data-scene-objective]').html(objectiveMarkup(objectiveView(currentSceneObjective(),reviewRegions())));
+  root.find('[data-protected-rooms]').html(protectedRoomsMarkup(protectedRoomsSnapshot(state)));
   if(panelView()==='development'){
     const initialField=root.find('[data-initial-knowledge]'),savedInitial=game.settings.get(ID,'initialKnowledge')??'';
     const loadedInitial=initialField.data('loadedInitial');
@@ -1317,6 +1362,7 @@ function open() {
       html.on('change','[data-domain]',ev=>run(()=>setDevelopmentStat(ev.currentTarget.dataset.domain,Number(ev.currentTarget.value))));
       html.on('click','[data-action]', ev => {
         const name=ev.currentTarget.dataset.action;
+        if(name==='protected-rooms-editor'){if(!busy)openProtectedRoomsEditor();return;}
         if(name==='scene-objective-editor'){
           if(!busy)openSceneObjectiveEditor();return;
         }
@@ -1441,6 +1487,7 @@ Hooks.once('init', () => {
   game.settings.register(ID,'autoProposals',{name:'Propozycje obserwacji RPG',scope:'client',config:false,type:Boolean,default:false,onChange:()=>{visibilityBaseline=null;}});
   game.settings.register(ID,'patternJournal',{name:'Wzorce obserwacji Aresa',scope:'world',config:false,type:Object,default:emptyPatterns(),onChange:()=>{if(canvas?.ready)refresh();}});
   game.settings.register(ID,'relationJournal',{name:'Obserwacje relacji Aresa',scope:'world',config:false,type:Object,default:emptyRelations(),onChange:()=>{if(canvas?.ready)refresh();}});
+  game.settings.register(ID,'protectedRooms',{name:'Chronione pomieszczenia RPG',scope:'world',config:false,type:Object,default:{},onChange:()=>{if(canvas?.ready)refresh();}});
   game.settings.register(ID,'sceneObjectives',{name:'Cele scen RPG',scope:'world',config:false,type:Object,default:{},onChange:()=>{if(canvas?.ready)refresh();}});
   game.settings.register(ID,'initialKnowledge',{name:'Wiedza początkowa RPG',scope:'world',config:false,type:String,default:'',onChange:()=>{if(canvas?.ready)refresh();}});
   game.settings.register(ID,'developmentJournal',{name:'Dziennik doświadczeń Aresa',scope:'world',config:false,type:Object,default:{entries:[]},onChange:()=>{if(canvas?.ready)refresh();}});
@@ -1465,7 +1512,7 @@ Hooks.once('init', () => {
   });
 });
 Hooks.once('ready', () => {
-  if (game.user.isGM) game.modules.get(ID).api = { open, openPatrolEditor, openSceneObjectiveEditor, setSceneObjective, openRegionEditor, previewMapRegions, createMapRegions, autoAssignPatrols, includePatrol, reportAggression, reportNoise, clearNoise, setAlertOverride, setDevelopmentStat, setInitialKnowledge, addExperience, recordRelation, recordPattern, resolveHypothesis, setAutoProposals, resolveObservationProposal, relationAssessment, resolveRelation, recordOutcome, skipOutcome, finishTask, setOutcomeTestMode, resolveOutcomeLesson, decisionReport, aresKnowledge, setAlertGroup, resetAlertNetwork, broadcastAlertNetwork, mark, plan, apply, undo, initiative, autoTargets, visionState, markZone, setThreat, observe, stepObservation, stepAres, configureCamera, resetMemory, clearLastPositions, markPatrolPoints, createPatrolPointAt, setPatrolWeight, setProfile, setPanelView, assignPatrol, clearPatrol };
+  if (game.user.isGM) game.modules.get(ID).api = { open, openPatrolEditor, openSceneObjectiveEditor, setSceneObjective, openProtectedRoomsEditor, setProtectedRooms, openRegionEditor, previewMapRegions, createMapRegions, autoAssignPatrols, includePatrol, reportAggression, reportNoise, clearNoise, setAlertOverride, setDevelopmentStat, setInitialKnowledge, addExperience, recordRelation, recordPattern, resolveHypothesis, setAutoProposals, resolveObservationProposal, relationAssessment, resolveRelation, recordOutcome, skipOutcome, finishTask, setOutcomeTestMode, resolveOutcomeLesson, decisionReport, aresKnowledge, setAlertGroup, resetAlertNetwork, broadcastAlertNetwork, mark, plan, apply, undo, initiative, autoTargets, visionState, markZone, setThreat, observe, stepObservation, stepAres, configureCamera, resetMemory, clearLastPositions, markPatrolPoints, createPatrolPointAt, setPatrolWeight, setProfile, setPanelView, assignPatrol, clearPatrol };
 });
 Hooks.on('getSceneControlButtons', controls => {
   if (!game.user.isGM) return;
@@ -1476,7 +1523,7 @@ Hooks.on('getSceneControlButtons', controls => {
   const regions=controls.find(c=>['region','regions'].includes(c.name)||c.layer==='regions');
   if(regions)regions.tools.push({name:'cpr-region-editor',title:'Automatyczne Regiony RPG',icon:'fas fa-draw-polygon',button:true,onClick:openRegionEditor});
 });
-Hooks.on('canvasReady', () => { if(objectiveEditor?.rendered)objectiveEditor.close();visibilityBaseline=null; cancelPatrolPlacement();draft=null; last=null; lastPlan=null; priorityId=null; targetMode='auto'; visionCache=null; refresh();queueObservation(); });
+Hooks.on('canvasReady', () => { if(objectiveEditor?.rendered)objectiveEditor.close();if(protectedRoomsEditor?.rendered)protectedRoomsEditor.close();visibilityBaseline=null; cancelPatrolPlacement();draft=null; last=null; lastPlan=null; priorityId=null; targetMode='auto'; visionCache=null; refresh();queueObservation(); });
 Hooks.on('updateToken', () => { if (!busy) { draft=null; refresh();queueObservation(); } });
 Hooks.on('createToken', () => { draft=null; refresh();queueObservation(); });
 Hooks.on('deleteToken', () => { draft=null; refresh();queueObservation(); });

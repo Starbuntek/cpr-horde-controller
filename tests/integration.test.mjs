@@ -1027,3 +1027,22 @@ test('Scene RPG objective is GM-authored metadata, stays scene-local and cannot 
   assert.deepEqual(tokens.map(t=>[t.id,t.document.x,t.document.y]),coords);
  }finally{canvas.scene=scene;scene.regions=original;await game.settings.set(ns,'sceneObjectives',old);}
 });
+
+test('Protected RPG rooms persist per scene without changing objectives or game state',async()=>{
+ const ns='cpr-horde-controller',old=game.settings.get(ns,'protectedRooms'),original=scene.regions;
+ const doc={id:'protected-room',name:'Example RPG region',getFlag:(_ns,k)=>k==='generatedRegion'?true:undefined};
+ scene.regions={contents:[doc]};
+ const memory=JSON.stringify(scene.getFlag(ns,'memory')),coords=tokens.map(t=>[t.id,t.document.x,t.document.y]);
+ const keys=['sceneObjectives','developmentStats','outcomeJournal','relationJournal','patternJournal'],values=keys.map(k=>JSON.stringify(game.settings.get(ns,k)));
+ try{
+  game.user.isGM=false;try{await assert.rejects(api.setProtectedRooms([doc.id]),/Tylko MG/);}finally{game.user.isGM=true;}
+  await assert.rejects(api.setProtectedRooms([doc.id],'wrong-scene'),/Scena/);
+  await api.setProtectedRooms([doc.id],scene.id,[]);
+  assert.equal(api.aresKnowledge().protectedRooms[0].name,doc.name);
+  await assert.rejects(api.setProtectedRooms([],scene.id,[]),/zmieniona/);
+  canvas.scene={...scene,id:'separate-test-scene'};
+  try{assert.deepEqual(api.aresKnowledge().protectedRooms,[]);}finally{canvas.scene=scene;}
+  assert.deepEqual(keys.map(k=>JSON.stringify(game.settings.get(ns,k))),values);
+  assert.equal(JSON.stringify(scene.getFlag(ns,'memory')),memory);assert.deepEqual(tokens.map(t=>[t.id,t.document.x,t.document.y]),coords);
+ }finally{canvas.scene=scene;scene.regions=original;await game.settings.set(ns,'protectedRooms',old);}
+});

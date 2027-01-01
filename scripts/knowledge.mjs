@@ -26,7 +26,7 @@ export function normalizeInitialKnowledge(value){
   if(text.length>initialKnowledgeLimit)throw new Error('Wiedza początkowa: maksymalnie 4000 znaków.');
   return text;
 }
-export function knowledgeSnapshot({shared=false,observers=0,errors=0,memoryEnabled=false,visible=[],memory={},expected=0,profile='auto',behavior={},local=1,network=1,override=null,effective=0,relation={},outcomes={},patterns={},interpretations={},mapRegions=[],sceneId=null,outcomeTest=false,initialKnowledge='',sceneObjective=null}={}){
+export function knowledgeSnapshot({shared=false,observers=0,errors=0,memoryEnabled=false,visible=[],memory={},expected=0,profile='auto',behavior={},local=1,network=1,override=null,effective=0,relation={},outcomes={},patterns={},interpretations={},mapRegions=[],sceneId=null,outcomeTest=false,initialKnowledge='',sceneObjective=null,protectedRooms=[]}={}){
   const valid=Boolean(shared&&observers>0&&!errors);
   const seen=valid?visible:[];
   const knownIds=new Set(seen.map(t=>t.id));
@@ -41,7 +41,7 @@ export function knowledgeSnapshot({shared=false,observers=0,errors=0,memoryEnabl
   const taskReview=taskReviewJournal(outcomes);
   return {
     initialKnowledge:typeof initialKnowledge==='string'?initialKnowledge:'',
-    sceneObjective,
+    sceneObjective,protectedRooms,
     observation:{
       available:valid,reason:!shared?'disabled':errors?'error':!observers?'noObservers':null,observers:Math.max(0,Number(observers)||0),
       contacts:valid?seen.map(t=>({name:String(t.name??'Kontakt')})):null

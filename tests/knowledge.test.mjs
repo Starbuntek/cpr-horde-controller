@@ -113,3 +113,19 @@ test('Narrative scene goals validate region references and display unavailable z
  assert.match(objectiveEditorMarkup('Scene',o,regions),/&lt;Room&gt;/);
  assert.equal(knowledgeSnapshot({sceneObjective:view}).sceneObjective,view);
 });
+
+test('Protected RPG rooms are distinct designations and report only supplied observed contacts',async()=>{
+ const {buildProtectedRooms,protectedRoomView}=await import('../scripts/scene-objective.mjs');
+ const {protectedRoomsMarkup,protectedRoomsEditorMarkup}=await import('../scripts/panel.mjs');
+ const regions=[{id:'one',name:'<Room>',contains:(p,e)=>p.x===1&&e===0},{id:'two',name:'Other'}];
+ const saved=buildProtectedRooms(['one','one','two'],regions);
+ assert.equal(saved.length,2);assert.throws(()=>buildProtectedRooms(['missing'],regions),/region/);
+ const contacts=[{name:'<Visible token>',point:{x:1},elevation:0},{name:'Outside',point:{x:2},elevation:0},{name:'Other level',point:{x:1},elevation:1}];
+ const view=protectedRoomView(saved,regions,contacts,true);
+ assert.deepEqual(view[0].contacts,['<Visible token>']);assert.equal(view[1].contacts,null);
+ assert.equal(protectedRoomView(saved,regions,contacts,false)[0].contacts,null);
+ assert.equal(protectedRoomView(saved,[],contacts,true)[0].available,false);
+ assert.match(protectedRoomsMarkup(view),/&lt;Visible token&gt;/);assert.doesNotMatch(protectedRoomsMarkup(view),/Outside|Other level/);
+ assert.match(protectedRoomsEditorMarkup('Scene',saved,regions),/&lt;Room&gt;/);
+ assert.deepEqual(buildProtectedRooms([],regions),[]);
+});

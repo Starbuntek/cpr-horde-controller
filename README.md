@@ -358,3 +358,7 @@ Przycisk wyboru jednej propozycji jest nieaktywny, gdy nie ma dokładnie jednej 
 ### 0.3.54 - Cele sceny RPG
 - W Sesji przycisk Cele sceny RPG otwiera edytor aktualnego celu, warunku ukończenia, priorytetu, stanu i opcjonalnych oznaczonych regionów bieżącej sceny. Zapis osobny dla każdej sceny; edycja nie usuwa regionów ani nie zmienia NPC.
 - Analiza pokazuje zadeklarowany przez MG cel, istniejące oraz niedostępne regiony. Tylko metadane fabularne, bez automatycznej zmiany planera, alarmu lub stanu zadania.
+
+### 0.3.55 - Chronione pomieszczenia RPG
+- W Sesji osobny edytor wyboru istniejących regionów bieżącej sceny, bez tworzenia Tile i bez zmiany tras patrolu. Lista zapisywana niezależnie od celu fabularnego.
+- Sesja i Analiza pokazują wyłącznie kontakty, które są już widoczne dla Aresa i których środek tokena znajduje się w wybranym regionie. Brak kontaktu nie oznacza pustego pomieszczenia. Nie zmienia ruchu tokenów, drzwi ani alarmu; MG określa reakcję w grze.
