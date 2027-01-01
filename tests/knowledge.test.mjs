@@ -149,3 +149,17 @@ test('Structured observe-and-protect RPG goal reports only confirmed contacts in
  assert.match(objectiveEditorMarkup('Scene',saved,regions),/data-objective-purpose/);
  assert.equal(objectiveView({title:'Legacy',status:'active',priority:'normal',regions:[]}).purpose,'narrative');
 });
+
+test('Individual RPG task roster distinguishes GM assignment, scene goal and actual plan history',async()=>{
+ const {buildNpcTask,npcTaskRoster,holdingNpcTask}=await import('../scripts/npc-tasks.mjs');
+ const {npcTaskRosterMarkup,npcTaskEditorMarkup}=await import('../scripts/panel.mjs');
+ const regions=[{id:'room',name:'<Room>'}],goal={title:'Example goal',purpose:'protect',status:'active',regions:[{id:'room'}]};
+ const task=buildNpcTask('observe','room',regions,'scene');
+ assert.ok(holdingNpcTask(task,'scene'));assert.equal(holdingNpcTask(task,'other'),false);
+ assert.throws(()=>buildNpcTask('wait','room',regions,'scene'),/Region/);assert.throws(()=>buildNpcTask('observe','missing',regions,'scene'),/region/);
+ assert.equal(buildNpcTask('patrol',null,regions,'scene'),null);
+ const roster=npcTaskRoster([{id:'a',name:'<NPC>',task,paused:true},{id:'b',name:'B',paused:false},{id:'c',name:'C',paused:true},{id:'d',name:'D',route:'R'}],[{id:'b',mode:'patrol',targetName:'Room B'}],regions,goal,'scene','draft');
+ assert.equal(roster[0].goal,'Example goal');assert.equal(roster[1].reason,'Podgląd planu MG');assert.equal(roster[2].label,'Pauza MG');assert.equal(roster[3].reason,'Zachowana trasa patrolu');
+ assert.equal(npcTaskRoster([{id:'a',task}],[],[],goal,'scene')[0].regionAvailable,false);
+ assert.match(npcTaskRosterMarkup(roster),/&lt;NPC&gt;/);assert.match(npcTaskEditorMarkup('Scene',roster,regions,['a']),/data-npc-task-members/);
+});

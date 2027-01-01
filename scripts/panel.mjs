@@ -1,4 +1,5 @@
 /* Warstwa prezentacji. Nie steruje tokenami ani nie zmienia mechaniki gry. */
+import { npcTaskKinds } from './npc-tasks.mjs';
 import { objectiveStates, objectivePriorities, objectivePurposes } from './scene-objective.mjs';
 import { domainNames, normalizeDomains, defaultDomains, domainProgress } from './development.mjs';
 import { outcomeKinds, outcomeResults, outcomeSummary, pendingOutcomes, executionLabels, activeOutcomeTask, confirmedRegionChecks, outcomeReasons, signalVerdicts } from './outcomes.mjs';
@@ -23,7 +24,7 @@ function domainCardMarkup(key){
 export function panelMarkup({hasMembers=false,debug=false}={}) {
   const view=debug?'debug':'session';
   return `<section class="cpr-horde" data-view="${view}">
-    <header class="hc-header"><div><span class="hc-eyebrow">NARZĘDZIA MISTRZA GRY</span><h2>Sterowanie grupą NPC</h2><p>Planowanie ruchu na aktualnej scenie</p></div><span class="hc-version">v0.3.66 · CPR</span></header>
+    <header class="hc-header"><div><span class="hc-eyebrow">NARZĘDZIA MISTRZA GRY</span><h2>Sterowanie grupą NPC</h2><p>Planowanie ruchu na aktualnej scenie</p></div><span class="hc-version">v0.3.67 · CPR</span></header>
     <div class="hc-outcome-mode"><strong data-outcome-mode-status>Dziennik kampanii</strong><button type="button" data-action="outcome-mode-toggle" aria-pressed="false">Włącz testowe oceny</button></div>
     <nav class="hc-view-switch" aria-label="Widok panelu">
       <button type="button" data-action="view-session" aria-pressed="${!debug}"><i class="fas fa-dice" aria-hidden="true"></i> Sesja</button>
@@ -138,6 +139,7 @@ export function panelMarkup({hasMembers=false,debug=false}={}) {
         <div class="hc-experience"><div data-scene-objective aria-live="polite"></div>${button('scene-objective-editor','Cele sceny RPG','flag','hc-subtle')}</div>
         <div class="hc-experience"><div data-protected-rooms aria-live="polite"></div>${button('protected-rooms-editor','Chronione pomieszczenia RPG','shield-alt','hc-subtle')}</div>
         <div class="hc-experience"><strong>Interakcja RPG (MG)</strong><div data-roleplay-pause-status aria-live="polite"></div>${help('Zaznacz NPC, aby zatrzymać jego ruch na czas rozmowy lub sceny fabularnej. Wznowienie zachowuje trasę i punkt patrolu; pozostałe NPC działają normalnie.')}${button('roleplay-pause','Wstrzymaj zaznaczonych NPC','pause','hc-subtle')}${button('roleplay-resume','Wznów zaznaczonych NPC','play','hc-subtle')}</div>
+        <div class="hc-experience"><strong>Zadania NPC RPG</strong><div data-npc-task-roster aria-live="polite"></div>${button('npc-task-editor','Przydziel zadania NPC','list','hc-subtle')}</div>
         <div class="hc-experience"><div data-region-patrol-status aria-live="polite"></div>${button('region-patrol-toggle','Włącz patrole po regionach RPG','route','hc-subtle')}${button('region-look-toggle','Włącz obrót podczas patrolu','sync','hc-subtle')}${help('Losowy punkt regionu: preferowany środek lub pole przy drzwiach. Obrót na końcu ruchu po dotarciu i pokonaniu łącznie przynajmniej pełnego MOVE (minimum 3 pola). Bez osobnej tury.')}</div>
         <div class="hc-fields hc-session-fields"><label>Profil<select data-mode><option value="rush">Wręcz — koordynacja</option><option value="cover">Wręcz + osłony</option><option value="retreat">Wycofanie — bieg (2× MOVE)</option><option value="charge">Szarża — 2× MOVE + atak</option><option value="search">Poszukiwanie ostatniej pozycji</option><option value="patrol">Patrol po trasie</option><option value="auto">Ares — automatyczna reakcja</option></select></label><label>Reakcja Aresa na alarm <select data-alarm-response><option value="hold">Czekaj na MG</option><option value="rush">Wręcz</option><option value="cover">Wręcz + osłony</option><option value="retreat">Wycofanie</option><option value="charge">Szarża (reguła kampanii)</option></select></label></div>
         <div class="hc-playback"><label><span>Tempo animacji NPC</span><strong data-playback-label aria-live="polite">5 / 11 · Chód</strong><input data-playback-pace type="range" min="1" max="11" step="1" value="5" aria-label="Tempo animacji NPC"></label><div class="hc-playback-scale"><span>Spokojny chód</span><span>Bieg</span><span>Natychmiast</span></div>${help('Wizualna prędkość w Foundry; nie zmienia MOVE ani wybranej trasy.')}</div>
@@ -192,7 +194,7 @@ export function panelMarkup({hasMembers=false,debug=false}={}) {
 
 export function patrolEditorMarkup(){
   return `<section class="cpr-horde hc-patrol-editor">
-    <header class="hc-header"><div><span class="hc-eyebrow">TILE CONTROLS</span><h2>Edytor patroli Aresa</h2><p>Waga 0: punkt poszukiwania. Wagi 1–5: patrol.</p></div><span class="hc-version">v0.3.66 · CPR</span></header>
+    <header class="hc-header"><div><span class="hc-eyebrow">TILE CONTROLS</span><h2>Edytor patroli Aresa</h2><p>Waga 0: punkt poszukiwania. Wagi 1–5: patrol.</p></div><span class="hc-version">v0.3.67 · CPR</span></header>
     <div class="hc-section"><h3>Punkty patrolowe</h3><div class="hc-section-body">
       <div class="hc-fields"><label>Trasa<input data-patrol-name list="hc-patrol-route-options" type="text" maxlength="40" value="Patrol A"><datalist id="hc-patrol-route-options" data-patrol-options></datalist></label><label>Waga (0–5; 0 = szukanie)<input type="number" data-patrol-weight min="0" max="5" value="3"></label><label>Nr istniejącego Tile (0 = następny)<input type="number" data-patrol-order min="0" max="9999" value="0"></label><label>Losowe pole wokół punktu (0–2)<input type="number" data-point-tolerance min="0" max="2" value="1"></label><label>Strategia<select data-patrol-strategy><option value="ordered">Stała kolejność</option><option value="adaptive">Zmienne priorytety</option></select></label></div>
       <div class="hc-action-grid">${button('patrol-create','Umieść punkty patrolu','map-marker-alt','hc-primary')}${button('search-create','Umieść punkty poszukiwań','search','hc-primary')}${button('patrol-point','Oznacz istniejący Tile','map-pin')}${button('patrol-weight','Zmień wagę','sliders-h')}${button('patrol-unpoint','Usuń oznaczenie Tile','eraser')}</div>
@@ -386,6 +388,19 @@ export function protectedRoomsEditorMarkup(sceneName,stored=[],regions=[]){
   return '<section class="cpr-horde"><h3>'+escape(sceneName)+'</h3>'+help('Wybierz pomieszczenia, których wejście przez obce postacie ma być ograniczone fabularnie. To oznaczenie RPG i informacja o widocznych kontaktach, nie blokada ruchu ani automatyczna reakcja.')+
     '<label>Chronione regiony (Ctrl + klik)<select data-protected-regions multiple size="8">'+options.map(r=>'<option value="'+escape(r.id)+'" '+(selected.has(r.id)?'selected':'')+'>'+escape(r.name)+'</option>').join('')+'</select></label>'+
     '<button type="button" class="hc-primary" data-protected-save>Zapisz chronione pomieszczenia</button></section>';
+}
+export function npcTaskRosterMarkup(roster=[]){
+  if(!roster.length)return help('Brak dostępnych NPC hordy.');
+  return '<ul class="hc-npc-task-list">'+roster.map(r=>'<li><strong>'+escape(r.name)+'</strong><span>'+escape(r.label)+(r.region?' — '+escape(r.region)+(r.regionAvailable?'':' (niedostępny)'):'')+(r.destination?' — '+escape(r.destination):'')+'</span><small>'+escape(r.reason)+(r.goal?' · Cel: '+escape(r.goal):'')+'</small></li>').join('')+'</ul>';
+}
+export function npcTaskEditorMarkup(sceneName,roster=[],regions=[],selected=[]){
+  const selection=new Set(selected);
+  return '<section class="cpr-horde"><h3>'+escape(sceneName)+'</h3>'+npcTaskRosterMarkup(roster)+
+    help('Wybierz NPC. Obserwacja w miejscu, oczekiwanie i rozmowa wstrzymują automatyczny ruch wybranych tokenów, zachowując trasę. Region to odniesienie do celu RPG, nie rozkaz przemieszczenia się.')+
+    '<label>NPC (Ctrl + klik)<select data-npc-task-members multiple size="6">'+roster.map(r=>'<option value="'+escape(r.id)+'" '+(selection.has(r.id)?'selected':'')+'>'+escape(r.name)+'</option>').join('')+'</select></label>'+
+    '<label>Zadanie<select data-npc-task-kind>'+Object.entries(npcTaskKinds).map(([id,label])=>'<option value="'+id+'">'+escape(label)+'</option>').join('')+'</select></label>'+
+    '<label>Region obserwacji (opcjonalny)<select data-npc-task-region disabled><option value="">Bez wskazanego regionu</option>'+regions.map(r=>'<option value="'+escape(r.id)+'">'+escape(r.name)+'</option>').join('')+'</select></label>'+
+    '<button type="button" class="hc-primary" data-npc-task-save '+(!roster.length?'disabled':'')+'>Zapisz przydział</button></section>';
 }
 export function rollQueueMarkup(sceneName,roster=[],supported=false){
   return '<section class="cpr-horde"><h3>'+escape(sceneName)+'</h3>'+help('Wybierz po jednym zwykłym rzucie RPG dla wybranych NPC. To kolejka natywnych dialogów CPR, nie automatyczna walka. Każdy dialog zatwierdza MG. System może zużyć amunicję; obrażenia rozliczasz sam. Nie wybiera celów ani nie zmienia inicjatywy.')+

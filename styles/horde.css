@@ -285,3 +285,8 @@
 .cpr-horde .hc-objective-report {margin:6px 0;padding:8px;border:1px solid var(--hc-line);border-radius:7px;background:#10252c;}
 .cpr-horde .hc-objective-report.hc-objective-contact {border-color:#e4bb70;color:#f5d399;}
 .cpr-horde .hc-objective-report ul {margin:5px 0;padding-left:17px;}
+
+.cpr-horde .hc-npc-task-list {list-style:none;padding:0;margin:6px 0;max-height:200px;overflow:auto;}
+.cpr-horde .hc-npc-task-list li {display:grid;grid-template-columns:1fr 1.6fr;gap:2px 6px;padding:5px;border-bottom:1px solid var(--hc-line);}
+.cpr-horde .hc-npc-task-list li small {grid-column:1/-1;color:var(--hc-muted);}
+.cpr-horde select[data-npc-task-members][multiple] {height:155px;min-height:155px;}

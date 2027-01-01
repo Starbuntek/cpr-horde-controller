@@ -1,3 +1,4 @@
+import { buildNpcTask, holdingNpcTask, npcTaskRoster } from './npc-tasks.mjs';
 import { defaultPlaybackPace, normalizePlaybackPace, playbackPaceLabel, movementPresentation, awaitVisualStep } from './playback.mjs';
 import { nativeQueueItems, executeNativeQueue, isSupportedCpr } from './rpg-roll-queue.mjs';
 import { buildSceneObjective, objectiveView, buildProtectedRooms, protectedRoomView } from './scene-objective.mjs';
@@ -16,14 +17,14 @@ import { appendPattern, emptyPatterns, emptyInterpretations, reviewHypothesis, v
 import { limitBehavior, defaultDomains, normalizeDomains, domainCapabilities, appendExperience } from './development.mjs';
 import { emptyMemory, observeMemory, memoryView, forgetLastPositions, setHostility, checkMemory, updateRoomMemory, updateInspectionMemory, cameraSweep, nextCamera, aresBehavior, alertLevel, setNoise, mergedAlertLevel, localBroadcastLevel, nextSharedAlert, networkBehavior } from './memory.mjs';
 import { collectRoutes, collectRegionPatrolRoutes, regionPatrolRoute, routeName, patrolWeight, regularRoutes, planPatrol, planRegionPatrolWithPause, regionLookDistance, regionLookAfterMove, planAdaptivePatrol, advancePatrolHistory, autoAssignRoutes, planGuards, protectedPatrolIds } from './patrol.mjs';
-import { escape, panelMarkup, experienceMarkup, relationMarkup, outcomesMarkup, pendingOutcomeOptionsMarkup, regionReviewOptions, activeTaskMarkup, patternJournalMarkup, proposalMarkup, knowledgeMarkup, domainProgressMarkup, patrolEditorMarkup, objectiveMarkup, objectiveEditorMarkup, protectedRoomsMarkup, protectedRoomsEditorMarkup, rollQueueMarkup, alertMeterMarkup, metricsMarkup, detectedMarkup, tokenLabels, stateMarkup, visibilityMarkup, membersMarkup, planMarkup, riskMarkup, memoryMarkup, patrolMarkup } from './panel.mjs';
+import { escape, panelMarkup, experienceMarkup, relationMarkup, outcomesMarkup, pendingOutcomeOptionsMarkup, regionReviewOptions, activeTaskMarkup, patternJournalMarkup, proposalMarkup, knowledgeMarkup, domainProgressMarkup, patrolEditorMarkup, objectiveMarkup, objectiveEditorMarkup, protectedRoomsMarkup, protectedRoomsEditorMarkup, rollQueueMarkup, npcTaskEditorMarkup, npcTaskRosterMarkup, alertMeterMarkup, metricsMarkup, detectedMarkup, tokenLabels, stateMarkup, visibilityMarkup, membersMarkup, planMarkup, riskMarkup, memoryMarkup, patrolMarkup } from './panel.mjs';
 
 // Identyfikator modułu jest również przestrzenią nazw dla flag i ustawień Foundry.
 const ID = 'cpr-horde-controller';
 const FLAG = 'role';
 let panel = null;
 let patrolEditor=null;
-let objectiveEditor=null,protectedRoomsEditor=null,rollQueueEditor=null;
+let objectiveEditor=null,protectedRoomsEditor=null,rollQueueEditor=null,npcTaskEditor=null;
 let draft = null; // plan czekający na akceptację MG
 let last = null; // pozycje pozwalające cofnąć ostatni ruch
 let lastPlan = null;
@@ -112,14 +113,18 @@ const covers = () => all().filter(t => isCover(t) && active(t));
 const sensors = () => all().filter(t => role(t) === 'sensor' && active(t));
 const patrolRoutes=()=>collectRoutes(canvas.tiles?.placeables??[],ID);
 const regionPatrolEnabled=()=>canvas.scene.getFlag?.(ID,'regionPatrolEnabled')===true;
-const roleplayPaused=t=>t.document.getFlag(ID,'roleplayPaused')===true;
+const npcTask=t=>t.document.getFlag(ID,'npcRoleplayTask')??null;
+const roleplayPaused=t=>t.document.getFlag(ID,'roleplayPaused')===true||holdingNpcTask(npcTask(t),canvas.scene.id);
 async function setRoleplayPause(paused){
   gm();if(typeof paused!=='boolean')throw new Error('Wybierz pauzę lub wznowienie NPC.');
   const allowed=new Set(rollQueueMembers().map(t=>t.id));
   const selected=canvas.tokens.controlled.filter(t=>allowed.has(t.id));
   if(!selected.length)return warn('Zaznacz NPC hordy bez przypisania do gracza.');
   draft=null;lastPlan=null;
-  for(const t of selected){if(roleplayPaused(t)!==paused)await t.document.setFlag(ID,'roleplayPaused',paused);}
+  for(const t of selected){
+    if(!paused&&npcTask(t))await t.document.unsetFlag(ID,'npcRoleplayTask');
+    if(t.document.getFlag(ID,'roleplayPaused')===true!==paused)await t.document.setFlag(ID,'roleplayPaused',paused);
+  }
   refresh();info(paused?'NPC wstrzymani przez MG. Trasa i pamięć pozostają bez zmian.':'NPC mogą wznowić poprzednie zadanie.');
 }
 const regionLookEnabled=()=>canvas.scene.getFlag?.(ID,'regionLookEnabled')===true;
@@ -321,6 +326,48 @@ function rollQueueMembers(){
   gm();
   const pcIds=new Set((game.users??[]).filter(u=>!u.isGM&&u.character).map(u=>u.character.id));
   return horde().filter(t=>!pcIds.has(t.document.actorId)&&!t.actor.hasPlayerOwner);
+}
+function npcTasksSnapshot(){
+  gm();
+  const sceneId=canvas.scene.id,planned=draft?.sceneId===sceneId?draft:lastPlan?.sceneId===sceneId?lastPlan:null;
+  const members=rollQueueMembers().map(t=>({id:t.id,name:t.name,task:npcTask(t),paused:roleplayPaused(t),route:activePatrolRoute(t)}));
+  return npcTaskRoster(members,planned?.output??[],reviewRegions(),currentSceneObjective(),sceneId,planned===draft?'draft':planned?'last':'none');
+}
+async function setNpcTask(input,sceneId=canvas.scene?.id){
+  gm();if(canvas.scene.id!==sceneId)throw new Error('Zmieniono scenę. Otwórz ponownie zadania NPC.');
+  const ids=input?.npcIds;
+  if(!Array.isArray(ids)||!ids.length||ids.length>50||ids.some(id=>typeof id!=='string')||new Set(ids).size!==ids.length)throw new Error('Wybierz od 1 do 50 różnych NPC.');
+  const available=new Map(rollQueueMembers().map(t=>[t.id,t]));
+  if(ids.some(id=>!available.has(id)))throw new Error('Co najmniej jeden NPC nie jest dostępny albo należy do gracza.');
+  const task=buildNpcTask(input.kind,input.regionId??null,reviewRegions(),sceneId);
+  draft=null;lastPlan=null;
+  for(const id of ids){
+    const t=available.get(id);
+    if(canvas.scene.id!==sceneId||byId(id)!==t)throw new Error('Zmieniono scenę lub token.');
+    if(task){await t.document.setFlag(ID,'roleplayPaused',true);await t.document.setFlag(ID,'npcRoleplayTask',task);}
+    else{await t.document.unsetFlag(ID,'npcRoleplayTask');await t.document.setFlag(ID,'roleplayPaused',false);}
+  }
+  refresh();return task;
+}
+function openNpcTaskEditor(){
+  gm();if(npcTaskEditor?.rendered){npcTaskEditor.bringToTop();return;}
+  const sceneId=canvas.scene.id,selected=canvas.tokens.controlled.map(t=>t.id);
+  let saving=false;
+  npcTaskEditor=new Dialog({
+    title:'Zadania NPC RPG',content:npcTaskEditorMarkup(canvas.scene.name??'Scena',npcTasksSnapshot(),reviewRegions(),selected),buttons:{close:{label:'Zamknij'}},
+    render:html=>{
+      html.closest('.window-app').addClass('cpr-horde-dialog');
+      const toggleRegion=()=>html.find('[data-npc-task-region]').prop('disabled',html.find('[data-npc-task-kind]').val()!=='observe');
+      html.on('change','[data-npc-task-kind]',toggleRegion);toggleRegion();
+      html.on('click','[data-npc-task-save]',()=>{
+        if(saving||busy)return;
+        saving=true;html.find('[data-npc-task-save]').prop('disabled',true);
+        const kind=html.find('[data-npc-task-kind]').val();
+        run(async()=>{try{await setNpcTask({npcIds:html.find('[data-npc-task-members]').val()??[],kind,regionId:kind==='observe'?(html.find('[data-npc-task-region]').val()||null):null},sceneId);info('Zapisano zadania NPC RPG.');npcTaskEditor?.close();}finally{saving=false;html.find('[data-npc-task-save]').prop('disabled',false);}}, {observeAfter:false});
+      });
+    },close:()=>{npcTaskEditor=null;}
+  },{width:540,resizable:true});
+  npcTaskEditor.render(true);
 }
 function nativeQueueRoster(){
   return rollQueueMembers().map(t=>({id:t.id,name:t.name,items:nativeQueueItems(t.actor)}));
@@ -1342,6 +1389,7 @@ function refresh() {
   const pace=playbackPace();
   root.find('[data-playback-pace]').val(pace).prop('disabled',busy);
   root.find('[data-playback-label]').text(playbackPaceLabel(pace));
+  root.find('[data-npc-task-roster]').html(npcTaskRosterMarkup(npcTasksSnapshot()));
   const pausedMembers=members.filter(roleplayPaused);
   root.find('[data-roleplay-pause-status]').text(pausedMembers.length?'Pauza MG: '+pausedMembers.map(t=>t.name).join(', ')+'. Trasa zachowana.':'Nikt nie został wstrzymany przez MG.');
   if(panelView()==='development'){
@@ -1597,7 +1645,7 @@ function open() {
             info('Zapisano doświadczenie. Poziomy pozostają decyzją MG.');
           },
           'network-save':()=>setAlertGroup(html.find('[data-network-name]').val()),'network-off':()=>setAlertGroup(false),'network-reset':resetAlertNetwork,'network-broadcast':broadcastAlertNetwork,
-          'roleplay-pause':()=>setRoleplayPause(true),'roleplay-resume':()=>setRoleplayPause(false),'region-look-toggle':()=>setRegionLookEnabled(!regionLookEnabled()),'region-patrol-toggle':()=>setRegionPatrolEnabled(!regionPatrolEnabled()),'alert-reset':resetSceneAlert,'alert-auto':()=>setAlertOverride(null),'alert-level-1':()=>setAlertOverride(1),'alert-level-2':()=>setAlertOverride(2),'alert-level-3':()=>setAlertOverride(3),'alert-level-4':()=>setAlertOverride(4),
+          'npc-task-editor':openNpcTaskEditor,'roleplay-pause':()=>setRoleplayPause(true),'roleplay-resume':()=>setRoleplayPause(false),'region-look-toggle':()=>setRegionLookEnabled(!regionLookEnabled()),'region-patrol-toggle':()=>setRegionPatrolEnabled(!regionPatrolEnabled()),'alert-reset':resetSceneAlert,'alert-auto':()=>setAlertOverride(null),'alert-level-1':()=>setAlertOverride(1),'alert-level-2':()=>setAlertOverride(2),'alert-level-3':()=>setAlertOverride(3),'alert-level-4':()=>setAlertOverride(4),
           'open-patrol-editor':openPatrolEditor,'noise-placement':()=>toggleNoisePlacement(Number(html.find('[data-noise-ttl]').val())),'clear-noise':clearNoise,'clear-last-positions':clearLastPositions,
           'report-aggression':async()=>{await reportAggression(true);if(cfg()==='auto')plan(Number(html.find('[data-budget]').val()),html.find('[data-auto-move]').prop('checked'));},'clear-aggression':()=>reportAggression(false),
           'select-auto':()=>setProfile('auto'),'step-observe':stepObservation,'step-ares':()=>stepAres(Number(html.find('[data-budget]').val()),html.find('[data-auto-move]').prop('checked')),'capture-observe':()=>observe(),'reset-memory':resetMemory,'camera-sweep':()=>configureCamera(Number(html.find('[data-camera-span]').val()),Number(html.find('[data-camera-step]').val())),'camera-static':()=>configureCamera(180,45,false),
@@ -1658,7 +1706,7 @@ Hooks.once('init', () => {
   });
 });
 Hooks.once('ready', () => {
-  if (game.user.isGM) game.modules.get(ID).api = { open, openPatrolEditor, openSceneObjectiveEditor, setSceneObjective, openProtectedRoomsEditor, setProtectedRooms, openNativeRollQueue, nativeQueueRoster, setRegionPatrolEnabled, setRegionLookEnabled, setRoleplayPause, setPlaybackPace, openRegionEditor, previewMapRegions, createMapRegions, autoAssignPatrols, includePatrol, reportAggression, reportNoise, clearNoise, setAlertOverride, setDevelopmentStat, setInitialKnowledge, addExperience, recordRelation, recordPattern, resolveHypothesis, setAutoProposals, resolveObservationProposal, relationAssessment, resolveRelation, recordOutcome, skipOutcome, finishTask, setOutcomeTestMode, resolveOutcomeLesson, decisionReport, aresKnowledge, setAlertGroup, resetSceneAlert, resetAlertNetwork, broadcastAlertNetwork, mark, plan, apply, undo, initiative, autoTargets, visionState, markZone, setThreat, observe, stepObservation, stepAres, configureCamera, resetMemory, clearLastPositions, markPatrolPoints, createPatrolPointAt, setPatrolWeight, setProfile, setPanelView, assignPatrol, clearPatrol };
+  if (game.user.isGM) game.modules.get(ID).api = { open, openPatrolEditor, openSceneObjectiveEditor, setSceneObjective, openProtectedRoomsEditor, setProtectedRooms, openNativeRollQueue, nativeQueueRoster, setRegionPatrolEnabled, setRegionLookEnabled, setRoleplayPause, setNpcTask, npcTasksSnapshot, openNpcTaskEditor, setPlaybackPace, openRegionEditor, previewMapRegions, createMapRegions, autoAssignPatrols, includePatrol, reportAggression, reportNoise, clearNoise, setAlertOverride, setDevelopmentStat, setInitialKnowledge, addExperience, recordRelation, recordPattern, resolveHypothesis, setAutoProposals, resolveObservationProposal, relationAssessment, resolveRelation, recordOutcome, skipOutcome, finishTask, setOutcomeTestMode, resolveOutcomeLesson, decisionReport, aresKnowledge, setAlertGroup, resetSceneAlert, resetAlertNetwork, broadcastAlertNetwork, mark, plan, apply, undo, initiative, autoTargets, visionState, markZone, setThreat, observe, stepObservation, stepAres, configureCamera, resetMemory, clearLastPositions, markPatrolPoints, createPatrolPointAt, setPatrolWeight, setProfile, setPanelView, assignPatrol, clearPatrol };
 });
 Hooks.on('getSceneControlButtons', controls => {
   if (!game.user.isGM) return;
@@ -1669,7 +1717,7 @@ Hooks.on('getSceneControlButtons', controls => {
   const regions=controls.find(c=>['region','regions'].includes(c.name)||c.layer==='regions');
   if(regions)regions.tools.push({name:'cpr-region-editor',title:'Automatyczne Regiony RPG',icon:'fas fa-draw-polygon',button:true,onClick:openRegionEditor});
 });
-Hooks.on('canvasReady', () => { if(objectiveEditor?.rendered)objectiveEditor.close();if(protectedRoomsEditor?.rendered)protectedRoomsEditor.close();if(rollQueueEditor?.rendered)rollQueueEditor.close();visibilityBaseline=null; cancelPatrolPlacement();draft=null; last=null; lastPlan=null; priorityId=null; targetMode='auto'; visionCache=null; refresh();queueObservation(); });
+Hooks.on('canvasReady', () => { if(objectiveEditor?.rendered)objectiveEditor.close();if(protectedRoomsEditor?.rendered)protectedRoomsEditor.close();if(rollQueueEditor?.rendered)rollQueueEditor.close();if(npcTaskEditor?.rendered)npcTaskEditor.close();visibilityBaseline=null; cancelPatrolPlacement();draft=null; last=null; lastPlan=null; priorityId=null; targetMode='auto'; visionCache=null; refresh();queueObservation(); });
 Hooks.on('updateToken', () => { if (!busy) { draft=null; refresh();queueObservation(); } });
 Hooks.on('createToken', () => { draft=null; refresh();queueObservation(); });
 Hooks.on('deleteToken', () => { draft=null; refresh();queueObservation(); });

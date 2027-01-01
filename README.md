@@ -398,3 +398,6 @@ W zakładce Sesja suwak 1–11 steruje wyłącznie wizualną prędkością zatwi
 
 ### Cel sceny: obserwuj i chroń region RPG (0.3.66)
 W **Cele sceny RPG** wybierz typ **Obserwuj i chroń region (RPG)** i co najmniej jeden region. Tytuł i warunek ukończenia mogą pozostać puste. Panel Sesja i Analiza zgłaszają wyłącznie potwierdzone widoczne kontakty w regionach tego aktywnego celu; brak kontaktu nie oznacza pustego pokoju. Cel nie zmienia alarmu, ruchu tokenów, kart postaci ani zasad gry. MG rozstrzyga reakcję i wynik zadania. Wcześniejsze cele tekstowe pozostają fabularne.
+
+### Indywidualne zadania NPC RPG (0.3.67)
+W sekcji Zadania NPC RPG panelu Sesja widać ręczne przydziały i podgląd lub ostatni wykonany plan. W edytorze **Przydziel zadania NPC** wybierz jednego lub kilka NPC. Obserwacja w miejscu (opcjonalnie z regionem fabularnym), oczekiwanie i rozmowa wstrzymują automatyczny ruch, zachowują trasę i punkt patrolu. Powrót do planu lub dotychczasowe Wznów NPC zdejmują zadanie. Powiązanie z celem sceny ma charakter informacyjny; nie przesuwa NPC ani nie zmienia kart postaci.
