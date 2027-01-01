@@ -17,3 +17,14 @@ test('Visual wait runs once per parallel group, with no delay in instant mode',a
  await awaitVisualStep(movementPresentation(11),[{},{}],wait);
  assert.deepEqual(waits,[674]);
 });
+
+test('Native game rotation covers intermediate angles including crossing zero, with independent pacing',async()=>{
+ const {rotationFrames,rotationPresentation}=await import('../scripts/playback.mjs');
+ assert.deepEqual(rotationFrames(270,0),[285,300,315,330,345,0]);
+ assert.deepEqual(rotationFrames(20,350),[5,350]);
+ assert.deepEqual(rotationFrames(0,0),[]);
+ assert.deepEqual(rotationFrames(0,90),[15,30,45,60,75,90]);
+ assert.ok(rotationPresentation(3).duration>rotationPresentation(10).duration);
+ assert.equal(rotationPresentation(11).duration,0);
+ assert.equal(rotationPresentation(3).options.animate,true);
+});

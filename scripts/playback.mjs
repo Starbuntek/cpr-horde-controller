@@ -25,3 +25,20 @@ export async function awaitVisualStep(presentation,tokens,wait=delay){
   if(!active.length){await frameDelay;return;}
   await Promise.all([frameDelay,Promise.race([Promise.allSettled(active),wait(presentation.duration+1000)])]);
 }
+
+// RPG token rotations share the visual pace but use angular samples, not movement squares.
+export const normalizeRotation=angle=>((angle%360)+360)%360;
+export function rotationFrames(from,to,maxAngle=15){
+  if(![from,to,maxAngle].every(Number.isFinite)||maxAngle<=0)throw new Error('Nieprawidłowy obrót tokenu.');
+  const start=normalizeRotation(from),end=normalizeRotation(to);
+  let delta=normalizeRotation(end-start+180)-180;
+  if(delta===-180)delta=180;
+  if(!delta)return [];
+  const count=Math.ceil(Math.abs(delta)/maxAngle);
+  return Array.from({length:count},(_,i)=>i===count-1?end:normalizeRotation(start+delta*(i+1)/count));
+}
+export function rotationPresentation(value){
+  const pace=normalizePlaybackPace(value),move=movementPresentation(pace);
+  const duration=move.duration?Math.max(35,Math.min(140,Math.round(move.duration/3))):0;
+  return {pace,duration,options:duration?{animate:true,animation:{duration}}:{animate:false}};
+}

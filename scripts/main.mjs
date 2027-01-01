@@ -1,7 +1,7 @@
 import { buildNpcTask, holdingNpcTask, npcTaskRoster } from './npc-tasks.mjs';
 import { cprNpcProfile } from './npc-profile.mjs';
 import { emptyPatrolJournal, roomGridCells, notePatrolPoint, recordPatrolTraversals } from './patrol-journal.mjs';
-import { defaultPlaybackPace, normalizePlaybackPace, playbackPaceLabel, movementPresentation, awaitVisualStep } from './playback.mjs';
+import { defaultPlaybackPace, normalizePlaybackPace, playbackPaceLabel, movementPresentation, awaitVisualStep, rotationFrames, rotationPresentation, normalizeRotation } from './playback.mjs';
 import { nativeQueueItems, executeNativeQueue, isSupportedCpr } from './rpg-roll-queue.mjs';
 import { buildSceneObjective, objectiveView, buildProtectedRooms, protectedRoomView } from './scene-objective.mjs';
 import { openRegionEditor, previewMapRegions, createMapRegions } from './region-editor.mjs';
@@ -1278,8 +1278,9 @@ async function apply() {
       }
       if(p.mode==='patrol'){await token.document.setFlag(ID,p.patrolCursorFlag??'patrolCursor',p.patrolCursor);if(p.patrolCursorFlag==='regionPatrolCursor'){if(p.regionWaypointAfter)await token.document.setFlag(ID,'regionPatrolWaypoint',p.regionWaypointAfter);else await token.document.unsetFlag(ID,'regionPatrolWaypoint');}entry.patrolArrived=p.arrived===true;}
     }
-    // Finish the approved RPG movement first, then apply optional visual rotation.
+    // Finish all approved RPG movement, then turn the fictional tokens together.
     if(regionPatrolEnabled()&&regionLookEnabled()){
+      const turns=[];
       for(const p of current.output.filter(p=>p.mode==='patrol'&&p.path.length)){
         const t=byId(p.id),entry=entries.find(e=>e.id===p.id);
         if(!t||canvas.scene.id!==current.sceneId||!entry||t.document.x!==p.end.x||t.document.y!==p.end.y)throw new Error('Scena lub token zostały zmienione.');
@@ -1288,16 +1289,49 @@ async function apply() {
         const progress=regionLookAfterMove(entry.lookTravelBefore,p);
         if(p.lookAfterMove){
           entry.start.rotation=entry.lookRotationBefore??t.document.rotation??0;
-          try{await t.document.update({rotation:p.rotationAfter},{animate:false});}
-          finally{entry.end.rotation=t.document.rotation??0;}
-          await t.document.setFlag(ID,'regionLookPending',false);
-          await t.document.setFlag(ID,'regionLookTravel',0);
-          visionCache=null;
-          capturePatrolPoint(entry,t);
+          const from=t.document.rotation??0;
+          entry.end.rotation=from;
+          turns.push({t,entry,frames:rotationFrames(from,p.rotationAfter),index:0,expected:normalizeRotation(from)});
         }else{
           await t.document.setFlag(ID,'regionLookTravel',progress.travel);
           await t.document.setFlag(ID,'regionLookPending',progress.pending);
         }
+      }
+      const presentation=rotationPresentation(current.playback.pace),noticed=new Set(current.visibleAtPlan??[]);
+      // Each accepted orientation is a genuine virtual board-game observation.
+      // Intermediate detections update memory even if no longer visible at the end.
+      while(turns.some(turn=>turn.index<turn.frames.length)){
+        const batch=turns.filter(turn=>turn.index<turn.frames.length);
+        for(const turn of batch){
+          const {t,entry,expected}=turn;
+          if(canvas.scene.id!==current.sceneId||byId(t.id)!==t||t.document.x!==entry.end.x||t.document.y!==entry.end.y||Math.abs(normalizeRotation(t.document.rotation??0)-expected)>1e-6)throw new Error('Pozycja lub obrót tokenu zmieniły się podczas rozglądania.');
+        }
+        try{
+          await canvas.scene.updateEmbeddedDocuments('Token',batch.map(({t,frames,index})=>({_id:t.id,rotation:frames[index]})),presentation.options);
+        }finally{
+          for(const {t,entry} of batch)if(byId(t.id)===t&&canvas.scene.id===current.sceneId)entry.end.rotation=t.document.rotation??0;
+        }
+        await awaitVisualStep(presentation,batch.map(turn=>turn.t));
+        if(canvas.scene.id!==current.sceneId)throw new Error('Zmieniono scenę w czasie obrotu.');
+        for(const turn of batch){
+          const {t,entry,frames,index}=turn,expected=frames[index];
+          if(byId(t.id)!==t||t.document.x!==entry.end.x||t.document.y!==entry.end.y||Math.abs(normalizeRotation(t.document.rotation??0)-expected)>1e-6)throw new Error('Nie wykonano całego obrotu RPG.');
+          turn.expected=expected;turn.index++;
+        }
+        visionCache=null;
+        const observed=visionState();
+        for(const {t,entry} of batch)capturePatrolPoint(entry,t,observed);
+        const fresh=observed.visible.filter(t=>!noticed.has(t.id));
+        if(fresh.length&&memoryEnabled()&&visionEnabled()){
+          for(const t of fresh)noticed.add(t.id);
+          await observe();
+        }
+      }
+      for(const {t,entry} of turns){
+        await t.document.setFlag(ID,'regionLookPending',false);
+        await t.document.setFlag(ID,'regionLookTravel',0);
+        if(byId(t.id)!==t||canvas.scene.id!==current.sceneId||t.document.x!==entry.end.x||t.document.y!==entry.end.y)throw new Error('Token zmienił się po rozglądaniu.');
+        entry.end.rotation=t.document.rotation??0;
       }
     }
     if(current.adapting){
