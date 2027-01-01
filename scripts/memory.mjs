@@ -45,7 +45,7 @@ export function alertLevel(view,override=null){
 // Oddzielne, ręcznie zgłoszone zdarzenie gry: nigdy nie udaje gracza.
 export function setNoise(memory,point,ttl=8){
   const m=memory??emptyMemory();
-  return {...m,noise:point?{x:point.x,y:point.y,w:point.w,h:point.h,until:m.tick+Math.max(1,Math.min(60,Math.floor(Number(ttl)||8)))}:null};
+  return {...m,noise:point?{x:point.x,y:point.y,w:point.w,h:point.h,until:m.tick+Math.max(1,Math.min(60,Math.floor(Number(ttl)||8))),...(point.gameSignal?{gameSignal:point.gameSignal}:{})}:null};
 }
 export function setHostility(memory,hostile){
   const m=memory??emptyMemory();

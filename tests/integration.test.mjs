@@ -1224,3 +1224,58 @@ test('Automatic RPG region patrol performs a new game waypoint variant, records 
   settings.clear();for(const [k,v] of oldSettings)settings.set(k,v);
  }
 });
+
+test('RPG signal-card reviews affect only future game signals of that type, separately in test mode',async()=>{
+ const ns='cpr-horde-controller';
+ const oldRegions=canvas.regions,oldRect=canvas.dimensions.sceneRect,oldWalls=[...scene.walls],oldUsers=game.users,oldTargets=game.user.targets;
+ const oldFlags=new Map(sceneFlags),oldSettings=new Map(settings),oldSight=a.document.sight,oldBackend=CONFIG.Canvas.polygonBackends.sight.create,oldLit=lit,oldRandom=Math.random;
+ const flags=['patrolExcluded','npcRoleplayTask','roleplayPaused','regionPatrolCursor','regionPatrolWaypoint','regionLookPending','regionLookTravel'];
+ const saved=flags.map(k=>[k,a.document.getFlag(ns,k)]);
+ const positions=tokens.map(t=>[t,t.document.hidden,t.document.x,t.document.y,t.document.rotation]);
+ const restore=async(doc,k,v)=>v===undefined?doc.unsetFlag(ns,k):doc.setFlag(ns,k,v);
+ const read=()=>JSON.parse(scene.getFlag(ns,'testRpgSignalJournal'));
+ try{
+  for(const [t] of positions){t.document.hidden=t!==a;if(t!==a){t.document.x=900;t.document.y=900;}}
+  await a.document.update({x:100,y:100,rotation:0});for(const k of flags)await a.document.unsetFlag(ns,k);
+  game.users=[];game.user.targets=new Set();scene.walls.splice(0);sceneFlags.clear();lit=true;
+  a.document.sight={enabled:true,range:20,angle:360};Math.random=()=>0;
+  CONFIG.Canvas.polygonBackends.sight.create=()=>({contains:()=>true});
+  canvas.dimensions.sceneRect={x:100,y:100,width:500,height:300};
+  canvas.regions={placeables:[{document:{id:'signal-room',name:'Test Room',getFlag:(_ns,k)=>k==='generatedRegion'?true:undefined},center:{x:350,y:250},bounds:{x:300,y:200,width:200,height:100},testPoint:p=>p.x>=300&&p.x<500&&p.y>=200&&p.y<300}]};
+  await game.settings.set(ns,'memoryEnabled',true);await game.settings.set(ns,'sharedVision',true);
+  await api.setProfile('auto');await api.setAlertOverride(null);await api.setRegionPatrolEnabled(true);await api.setRegionLookEnabled(false);await api.setOutcomeTestMode(true);
+  await api.observe();
+  for(let i=0;i<2;i++){
+    await a.document.update({x:100,y:100,rotation:0});
+    await api.reportNoise({x:450,y:150},12,'sound');
+    const signal=scene.getFlag(ns,'memory').noise.gameSignal;
+    assert.equal(signal.skip,false);
+    const plan=api.plan(6,false).find(q=>q.noise);assert.ok(plan?.arrived);
+    await api.apply();assert.equal(read().pending.at(-1).id,signal.id);
+    await api.reviewGameSignal(signal.id,'falseAlarm');
+  }
+  assert.equal(read().entries.length,2);
+  assert.equal(scene.getFlag(ns,'rpgSignalJournal'),undefined);
+  await a.document.update({x:100,y:100,rotation:0});
+  await api.reportNoise({x:450,y:150},12,'sound');
+  assert.equal(scene.getFlag(ns,'memory').noise.gameSignal.skip,true);
+  assert.ok(api.plan(6,false).every(q=>q.mode==='patrol'));
+  await api.forceActiveGameSignal();assert.equal(scene.getFlag(ns,'memory').noise.gameSignal.forced,true);
+  const forced=api.plan(6,false).find(q=>q.noise);assert.ok(forced?.arrived);
+  await api.apply();await api.reviewGameSignal(read().pending.at(-1).id,'real');
+  await a.document.update({x:100,y:100,rotation:0});
+  await api.reportNoise({x:450,y:150},12,'sound');assert.equal(scene.getFlag(ns,'memory').noise.gameSignal.skip,false);
+  await api.reportNoise({x:450,y:150},12,'digital');assert.equal(scene.getFlag(ns,'memory').noise.gameSignal.skip,false);
+  await api.clearNoise();assert.equal(read().pending.length,0);
+  assert.equal(scene.getFlag(ns,'rpgSignalJournal'),undefined);
+  await api.setOutcomeTestMode(false);
+  await api.reportNoise({x:450,y:150},12,'sound');assert.equal(scene.getFlag(ns,'memory').noise.gameSignal.skip,false);
+ }finally{
+  Math.random=oldRandom;game.users=oldUsers;game.user.targets=oldTargets;canvas.regions=oldRegions;canvas.dimensions.sceneRect=oldRect;scene.walls.splice(0,scene.walls.length,...oldWalls);
+  for(const [t,v,x,y,rotation] of positions){t.document.hidden=v;await t.document.update({x,y,rotation});}
+  for(const [k,v] of saved)await restore(a.document,k,v);
+  a.document.sight=oldSight;CONFIG.Canvas.polygonBackends.sight.create=oldBackend;lit=oldLit;
+  sceneFlags.clear();for(const [k,v] of oldFlags)sceneFlags.set(k,v);
+  settings.clear();for(const [k,v] of oldSettings)settings.set(k,v);
+ }
+});

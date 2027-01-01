@@ -2,7 +2,7 @@
   "id": "cpr-horde-controller",
   "title": "CPR Horde Controller",
   "description": "Panel MG do grupowego zarządzania tokenami, planowania ruchu i osłon w Cyberpunk RED.",
-  "version": "0.3.79",
+  "version": "0.3.80",
   "compatibility": {
     "minimum": "12",
     "maximum": "12"
@@ -23,5 +23,5 @@
   },
   "url": "https://github.com/Starbuntek/cpr-horde-controller",
   "manifest": "https://github.com/Starbuntek/cpr-horde-controller/releases/latest/download/module.json",
-  "download": "https://github.com/Starbuntek/cpr-horde-controller/releases/download/v0.3.79/module.zip"
+  "download": "https://github.com/Starbuntek/cpr-horde-controller/releases/download/v0.3.80/module.zip"
 }

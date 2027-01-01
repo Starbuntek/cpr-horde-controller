@@ -1,3 +1,4 @@
+import { signalJournal, gameSignal, queueGameSignal, resolveGameSignal, gameSignalBehavior } from './rpg-signals.mjs';
 import { buildNpcTask, holdingNpcTask, npcTaskRoster } from './npc-tasks.mjs';
 import { cprNpcProfile } from './npc-profile.mjs';
 import { emptyPatrolJournal, roomGridCells, notePatrolPoint, recordPatrolTraversals, patrolTrialStamp } from './patrol-journal.mjs';
@@ -19,7 +20,7 @@ import { appendPattern, emptyPatterns, emptyInterpretations, reviewHypothesis, v
 import { limitBehavior, defaultDomains, normalizeDomains, domainCapabilities, appendExperience } from './development.mjs';
 import { emptyMemory, observeMemory, memoryView, forgetLastPositions, setHostility, checkMemory, updateRoomMemory, updateInspectionMemory, cameraSweep, nextCamera, aresBehavior, alertLevel, setNoise, mergedAlertLevel, localBroadcastLevel, nextSharedAlert, networkBehavior } from './memory.mjs';
 import { collectRoutes, collectRegionPatrolRoutes, regionPatrolRoute, routeName, patrolWeight, regularRoutes, planPatrol, planRegionPatrolWithPause, regionLookDistance, regionLookAfterMove, planAdaptivePatrol, advancePatrolHistory, autoAssignRoutes, planGuards, protectedPatrolIds } from './patrol.mjs';
-import { escape, panelMarkup, experienceMarkup, relationMarkup, outcomesMarkup, pendingOutcomeOptionsMarkup, regionReviewOptions, activeTaskMarkup, patternJournalMarkup, proposalMarkup, knowledgeMarkup, domainProgressMarkup, patrolEditorMarkup, objectiveMarkup, objectiveEditorMarkup, protectedRoomsMarkup, protectedRoomsEditorMarkup, rollQueueMarkup, npcTaskEditorMarkup, npcTaskRosterMarkup, patrolJournalMarkup, alertMeterMarkup, metricsMarkup, detectedMarkup, tokenLabels, stateMarkup, visibilityMarkup, membersMarkup, planMarkup, riskMarkup, memoryMarkup, patrolMarkup } from './panel.mjs';
+import { escape, panelMarkup, experienceMarkup, relationMarkup, outcomesMarkup, pendingOutcomeOptionsMarkup, regionReviewOptions, activeTaskMarkup, patternJournalMarkup, proposalMarkup, knowledgeMarkup, domainProgressMarkup, patrolEditorMarkup, objectiveMarkup, objectiveEditorMarkup, protectedRoomsMarkup, protectedRoomsEditorMarkup, rollQueueMarkup, npcTaskEditorMarkup, npcTaskRosterMarkup, patrolJournalMarkup, signalLearningMarkup, alertMeterMarkup, metricsMarkup, detectedMarkup, tokenLabels, stateMarkup, visibilityMarkup, membersMarkup, planMarkup, riskMarkup, memoryMarkup, patrolMarkup } from './panel.mjs';
 
 // Identyfikator modułu jest również przestrzenią nazw dla flag i ustawień Foundry.
 const ID = 'cpr-horde-controller';
@@ -215,9 +216,10 @@ const memoryViewFor=state=>memoryView(currentMemory(),memoryEnabled()&&visionEna
 const behaviorFor=(state=visionState(),routes=activePatrolRoutes())=>{
   const regular=regularRoutes(routes),view=memoryViewFor(state);
   const assigned=horde().filter(t=>regular.has(activePatrolRoute(t))).length;
-  return limitBehavior(networkBehavior({
+  const ordinary=limitBehavior(networkBehavior({
     view,shared:visionEnabled(),memory:memoryEnabled(),eyes:state.enabled,errors:state.errors.length,alarmResponse:alarmResponse(),alarmTrigger:alarmTrigger(),override:alertOverride(),assigned
   },sharedLevel()),development(),view,{assigned});
+  return gameSignalBehavior(ordinary,view,{assigned,override:alertOverride(),testMode:outcomeTestMode()});
 };
 // Raport lokalny, bez kroku obserwacji, ruchu i ujawniania ukrytych współrzędnych.
 function decisionReport(){
@@ -525,7 +527,7 @@ async function finishRpgDoors(scene,run){
   await saveDoorFlag(scene,'rpgDoorQueue',next,before);
 }
 // Zapisujemy tylko zmianę obserwacji na aktualnej scenie. Nigdy przy wyłączonej wspólnej wizji.
-function observe({advance=false,checked=[],roomStart=[],roomVisited=[],roomDone=[],inspectionVisited=[],hostility=null,noiseEvent=undefined,noiseChecked=false,noiseResponder=null}={}){
+function observe({advance=false,checked=[],roomStart=[],roomVisited=[],roomDone=[],inspectionVisited=[],hostility=null,noiseEvent=undefined,noiseChecked=false,noiseResponder=null,forceGameSignal=false}={}){
   const scene=canvas.scene;
   const job=memoryQueue.catch(()=>{}).then(async()=>{
     if(!game.user.isGM||!canvas.ready||canvas.scene.id!==scene.id||!memoryEnabled()||!visionEnabled()){visibilityBaseline=null;return;}
@@ -538,6 +540,7 @@ function observe({advance=false,checked=[],roomStart=[],roomVisited=[],roomDone=
     next=updateRoomMemory(next,{start:roomStart.filter(id=>lost.has(id)),visited:roomVisited.filter(p=>lost.has(p.goalId)),done:roomDone.filter(id=>lost.has(id))});
     next=updateInspectionMemory(next,inspectionVisited);
     if(noiseEvent!==undefined)next=setNoise(next,noiseEvent,noiseEvent?.ttl);
+    if(forceGameSignal&&next.noise?.gameSignal)next={...next,noise:{...next.noise,gameSignal:{...next.noise.gameSignal,forced:true}}};
     if(noiseResponder&&next.noise)next={...next,noise:{...next.noise,responder:noiseResponder}};
     if(noiseChecked)next=setNoise(next,null);
     if(JSON.stringify(old)!==JSON.stringify(next))await scene.setFlag(ID,'memory',next);
@@ -714,20 +717,40 @@ function togglePatrolPlacement(raw,weight){
   refresh();info('Klikaj pola mapy, aby dodawać punkty. Esc kończy umieszczanie.');
 }
 // Tymczasowy punkt gry zapisany w pamięci, bez tworzenia Tokenów lub Tile.
-async function reportNoise(point,ttl=8){
+const signalJournalKey=(testMode=outcomeTestMode())=>testMode?'testRpgSignalJournal':'rpgSignalJournal';
+const sceneSignalJournal=(scene=canvas.scene,key=signalJournalKey())=>signalJournal(scene?.getFlag(ID,key));
+async function reviewGameSignal(id,result){
+  gm();const scene=canvas.scene,key=signalJournalKey(),before=sceneSignalJournal(scene,key);
+  const next=resolveGameSignal(before,id,result);await scene.setFlag(ID,key,JSON.stringify(next));draft=null;lastPlan=null;refresh();return next;
+}
+async function forceActiveGameSignal(){
+  gm();if(!currentMemory().noise?.gameSignal)throw new Error('Brak aktywnego sygnału RPG.');
+  draft=null;lastPlan=null;await observe({forceGameSignal:true});info('MG wymusił sprawdzenie sygnału RPG.');
+}
+async function retainGameSignal(run,current){
+  if(current.mode!=='noise'||!current.output.some(p=>p.noise&&p.arrived))return;
+  const scene=canvas.scene,signal=currentMemory().noise?.gameSignal;
+  if(!signal||signal.id!==current.noiseSignalId||signal.testMode!==run.signalTestMode)return;
+  const key=signalJournalKey(run.signalTestMode),before=sceneSignalJournal(scene,key);
+  const next=queueGameSignal(before,signal,new Date().toISOString());
+  if(JSON.stringify(before)===JSON.stringify(next))return;
+  await scene.setFlag(ID,key,JSON.stringify(next));run.gameSignalJournal={key,before,after:next};
+}
+async function reportNoise(point,ttl=8,kind='generic'){
   gm();if(!memoryEnabled()||!visionEnabled())throw new Error('Najpierw włącz zbieranie obserwacji i wspólny wzrok.');
   const {step,bounds}=physical();
   if(!Number.isFinite(point?.x)||!Number.isFinite(point?.y))throw new Error('Wskaż pole planszy.');
   const pos=canvas.grid.getTopLeftPoint?.(point)??{x:bounds.x+Math.floor((point.x-bounds.x)/step)*step,y:bounds.y+Math.floor((point.y-bounds.y)/step)*step};
   if(pos.x<bounds.x||pos.y<bounds.y||pos.x+step>bounds.x+bounds.w||pos.y+step>bounds.y+bounds.h)throw new Error('Wskaż pole wewnątrz sceny.');
-  draft=null;lastPlan=null;await observe({noiseEvent:{...pos,w:step,h:step,ttl}});
+  const signal=gameSignal(sceneSignalJournal(),kind,globalThis.crypto?.randomUUID?.()??String(Date.now())+'-'+String(Math.random()),1+Math.floor(Math.random()*6),outcomeTestMode());
+  draft=null;lastPlan=null;await observe({noiseEvent:{...pos,w:step,h:step,ttl,gameSignal:signal}});
   info('Zgłoszono punkt dywersji. Ares nie otrzymuje pozycji postaci.');
 }
 async function clearNoise(){
   gm();if(!memoryEnabled()||!visionEnabled())throw new Error('Włącz pamięć i wspólny wzrok.');
   draft=null;lastPlan=null;await observe({noiseEvent:null});
 }
-function toggleNoisePlacement(ttl){
+function toggleNoisePlacement(ttl,kind='generic'){
   gm();if(patrolPlacement){const same=patrolPlacement.kind==='noise';cancelPatrolPlacement();if(same)return;}
   if(!memoryEnabled()||!visionEnabled())throw new Error('Najpierw włącz pamięć i wspólny wzrok.');
   physical();const element=canvas.app?.view;
@@ -738,7 +761,7 @@ function toggleNoisePlacement(ttl){
     if(!canvas.ready||canvas.scene.id!==placement.sceneId){cancelPatrolPlacement();return;}
     event.preventDefault();event.stopImmediatePropagation();
     const point=canvas.canvasCoordinatesFromClient({x:event.clientX,y:event.clientY});
-    cancelPatrolPlacement();run(()=>reportNoise(point,ttl));
+    cancelPatrolPlacement();run(()=>reportNoise(point,ttl,kind));
   };
   placement.key=event=>{if(event.key==='Escape'){event.preventDefault();event.stopImmediatePropagation();cancelPatrolPlacement();}};
   patrolPlacement=placement;
@@ -1215,7 +1238,7 @@ function plan(budget, autoMove = false) {
     })
   }));
   const output=[...guards,...(clue?[clue]:[]),...tasks].map(p=>regionRoutine&&p.mode==='patrol'?{...p,patrolCursorFlag:'regionPatrolCursor'}:p);
-  draft = { sceneId:canvas.scene.id, stamp:snap(), output, mode, auto, adapting,forcedCalm,visibleAtPlan:marked.map(t=>t.id), roomDone:roomPlan?.done?[roomGoal.id]:[], searchRooms:searching&&!noiseMode&&!investigating&&!marked.length&&searchZones.length>0 };
+  draft = { sceneId:canvas.scene.id, stamp:snap(), output, mode, auto, adapting,forcedCalm,noiseSignalId:noise?.gameSignal?.id??null,visibleAtPlan:marked.map(t=>t.id), roomDone:roomPlan?.done?[roomGoal.id]:[], searchRooms:searching&&!noiseMode&&!investigating&&!marked.length&&searchZones.length>0 };
   refresh();
   if(noiseMode&&!noiseTasks.length)info(noiseCandidates.some(t=>t.budget>0)?'Brak dostępnej drogi do punktu dywersji.':'Dostępni NPC są zajęci ważnymi punktami. Patrole kontynuowane.');
   if(roomPlan?.done)info('Brak dalszych osiągalnych Regionów. Zatwierdź zakończenie poszukiwania.');
@@ -1364,7 +1387,7 @@ async function apply() {
   lastPlan = null;
   const outcomeStats=developmentStats();
   const entries = [];
-  last = { sceneId:canvas.scene.id, entries,outcomeJournalKey:outcomeJournalKey(),patrolJournalKey:patrolJournalKey(),doorChanges:[],doorCrossings:[],doorQueueBefore:doorQueue(canvas.scene), ...(current.adapting?{historyBefore:patrolHistory()}:{} ) };
+  last = { sceneId:canvas.scene.id, entries,outcomeJournalKey:outcomeJournalKey(),patrolJournalKey:patrolJournalKey(),signalTestMode:outcomeTestMode(),doorChanges:[],doorCrossings:[],doorQueueBefore:doorQueue(canvas.scene), ...(current.adapting?{historyBefore:patrolHistory()}:{} ) };
   const outcomeRun=last;
   try {
     // Otwarcie drzwi pozostaje działaniem osobnym; pozostałe kroki są grupowane.
@@ -1483,6 +1506,7 @@ async function apply() {
     await retainRpgDoorClue(canvas.scene,current,outcomeRun);
     lastPlan = { sceneId:canvas.scene.id, output:current.output };
     let regionProposals=[];
+    try{await retainGameSignal(outcomeRun,current);}catch(error){warn('Sygnał RPG sprawdzono, ale nie zapisano do oceny.');console.error(ID,error);}
     if(memoryEnabled()&&visionEnabled()&&canvas.scene.id===current.sceneId){
       const reached=current.output.filter(p=>p.mode==='search'&&p.arrived&&!p.room&&!p.investigate&&!p.noise).map(p=>p.goalId);
       regionProposals=await observe({checked:current.searchRooms?[]:reached,roomStart:current.searchRooms?reached:[],roomVisited:current.output.filter(p=>p.room&&p.arrived&&!p.investigate),inspectionVisited:current.output.filter(p=>p.room&&p.arrived&&p.investigate),roomDone:current.roomDone,noiseChecked:current.output.some(p=>p.noise&&p.arrived),noiseResponder:current.output.find(p=>p.noise)?.id??null});
@@ -1529,6 +1553,7 @@ async function undo() {
   for(const entry of last.entries)if(Object.hasOwn(entry,'lookBefore')){const t=byId(entry.id);if(entry.lookBefore===null)await t.document.unsetFlag(ID,'regionLookPending');else await t.document.setFlag(ID,'regionLookPending',entry.lookBefore);}
   for(const entry of last.entries)if(Object.hasOwn(entry,'lookTravelBefore')){const t=byId(entry.id);if(entry.lookTravelBefore===null)await t.document.unsetFlag(ID,'regionLookTravel');else await t.document.setFlag(ID,'regionLookTravel',entry.lookTravelBefore);}
   if(last.historyAfter&&JSON.stringify(patrolHistory())===JSON.stringify(last.historyAfter))await canvas.scene.setFlag(ID,'patrolHistory',last.historyBefore);
+  if(last.gameSignalJournal){const {key,before,after}=last.gameSignalJournal;if(canvas.scene.getFlag(ID,key)===JSON.stringify(after))await canvas.scene.setFlag(ID,key,JSON.stringify(before));else warn('Oceny sygnału RPG już się zmieniły. Cofnięto tylko ruch.');}
   const undoneStep=last.taskStep;
   if(last.traversalAfter)try{
     if(canvas.scene.getFlag(ID,last.patrolJournalKey)===JSON.stringify(last.traversalAfter))await canvas.scene.setFlag(ID,last.patrolJournalKey,JSON.stringify(last.traversalBefore));
@@ -1598,6 +1623,7 @@ function refresh() {
   const view=memoryViewFor(state);
   root.find('[data-noise-status]').text(patrolPlacement?.kind==='noise'?'Kliknij pole dywersji na mapie (Esc anuluje).':view.noise?'Dywersja aktywna · '+Math.max(0,view.noise.until-view.tick)+' kroków do wygaśnięcia':'Brak aktywnej dywersji');
   root.find('[data-action="clear-noise"]').toggle(Boolean(view.noise));
+  root.find('[data-rpg-signal-learning]').html(signalLearningMarkup(sceneSignalJournal(),view.noise?.gameSignal,outcomeTestMode()));
   root.find('[data-detected]').html(detectedMarkup(state.visible,labels,visionEnabled(),memoryEnabled()&&visionEnabled()?view.lost:[]));
   const relation=relationAssessment();
   root.find('[data-relation]').html(relationMarkup(relation,game.settings.get(ID,'relationJournal')));
@@ -1913,7 +1939,7 @@ function open() {
           },
           'network-save':()=>setAlertGroup(html.find('[data-network-name]').val()),'network-off':()=>setAlertGroup(false),'network-reset':resetAlertNetwork,'network-broadcast':broadcastAlertNetwork,
           'npc-task-editor':openNpcTaskEditor,'roleplay-pause':()=>setRoleplayPause(true),'roleplay-resume':()=>setRoleplayPause(false),'region-look-toggle':()=>setRegionLookEnabled(!regionLookEnabled()),'region-patrol-toggle':()=>setRegionPatrolEnabled(!regionPatrolEnabled()),'alert-reset':resetSceneAlert,'alert-auto':()=>setAlertOverride(null),'alert-level-1':()=>setAlertOverride(1),'alert-level-2':()=>setAlertOverride(2),'alert-level-3':()=>setAlertOverride(3),'alert-level-4':()=>setAlertOverride(4),
-          'open-patrol-editor':openPatrolEditor,'noise-placement':()=>toggleNoisePlacement(Number(html.find('[data-noise-ttl]').val())),'clear-noise':clearNoise,'clear-last-positions':clearLastPositions,
+          'open-patrol-editor':openPatrolEditor,'noise-placement':()=>toggleNoisePlacement(Number(html.find('[data-noise-ttl]').val()),html.find('[data-noise-kind]').val()??'generic'),'clear-noise':clearNoise,'rpg-signal-force':forceActiveGameSignal,'rpg-signal-real':()=>reviewGameSignal(ev.currentTarget.dataset.signalId,'real'),'rpg-signal-false':()=>reviewGameSignal(ev.currentTarget.dataset.signalId,'falseAlarm'),'rpg-signal-unknown':()=>reviewGameSignal(ev.currentTarget.dataset.signalId,'unknown'),'clear-last-positions':clearLastPositions,
           'report-aggression':async()=>{await reportAggression(true);if(cfg()==='auto')plan(Number(html.find('[data-budget]').val()),html.find('[data-auto-move]').prop('checked'));},'clear-aggression':()=>reportAggression(false),
           'select-auto':()=>setProfile('auto'),'step-observe':stepObservation,'step-ares':()=>stepAres(Number(html.find('[data-budget]').val()),html.find('[data-auto-move]').prop('checked')),'capture-observe':()=>observe(),'reset-memory':resetMemory,'camera-sweep':()=>configureCamera(Number(html.find('[data-camera-span]').val()),Number(html.find('[data-camera-step]').val())),'camera-static':()=>configureCamera(180,45,false),
           reveal, initiative, plan:()=>plan(Number(html.find('[data-budget]').val()),html.find('[data-auto-move]').prop('checked')), apply, undo };
@@ -1973,7 +1999,7 @@ Hooks.once('init', () => {
   });
 });
 Hooks.once('ready', () => {
-  if (game.user.isGM) game.modules.get(ID).api = { open, openPatrolEditor, openSceneObjectiveEditor, setSceneObjective, openProtectedRoomsEditor, setProtectedRooms, openNativeRollQueue, nativeQueueRoster, setRegionPatrolEnabled, setRegionLookEnabled, setRoleplayPause, setNpcTask, npcTasksSnapshot, openNpcTaskEditor, setPlaybackPace, openRegionEditor, previewMapRegions, createMapRegions, autoAssignPatrols, includePatrol, reportAggression, reportNoise, clearNoise, setAlertOverride, setDevelopmentStat, setInitialKnowledge, addExperience, recordRelation, recordPattern, resolveHypothesis, setAutoProposals, resolveObservationProposal, relationAssessment, resolveRelation, recordOutcome, skipOutcome, finishTask, setOutcomeTestMode, resolveOutcomeLesson, decisionReport, aresKnowledge, setAlertGroup, resetSceneAlert, resetAlertNetwork, broadcastAlertNetwork, mark, plan, apply, undo, initiative, autoTargets, visionState, doorJournalSnapshot, markZone, setThreat, observe, stepObservation, stepAres, configureCamera, resetMemory, clearLastPositions, markPatrolPoints, createPatrolPointAt, setPatrolWeight, setProfile, setPanelView, assignPatrol, clearPatrol };
+  if (game.user.isGM) game.modules.get(ID).api = { open, openPatrolEditor, openSceneObjectiveEditor, setSceneObjective, openProtectedRoomsEditor, setProtectedRooms, openNativeRollQueue, nativeQueueRoster, setRegionPatrolEnabled, setRegionLookEnabled, setRoleplayPause, setNpcTask, npcTasksSnapshot, openNpcTaskEditor, setPlaybackPace, openRegionEditor, previewMapRegions, createMapRegions, autoAssignPatrols, includePatrol, reportAggression, reportNoise, clearNoise, reviewGameSignal, forceActiveGameSignal, setAlertOverride, setDevelopmentStat, setInitialKnowledge, addExperience, recordRelation, recordPattern, resolveHypothesis, setAutoProposals, resolveObservationProposal, relationAssessment, resolveRelation, recordOutcome, skipOutcome, finishTask, setOutcomeTestMode, resolveOutcomeLesson, decisionReport, aresKnowledge, setAlertGroup, resetSceneAlert, resetAlertNetwork, broadcastAlertNetwork, mark, plan, apply, undo, initiative, autoTargets, visionState, doorJournalSnapshot, markZone, setThreat, observe, stepObservation, stepAres, configureCamera, resetMemory, clearLastPositions, markPatrolPoints, createPatrolPointAt, setPatrolWeight, setProfile, setPanelView, assignPatrol, clearPatrol };
 });
 Hooks.on('getSceneControlButtons', controls => {
   if (!game.user.isGM) return;

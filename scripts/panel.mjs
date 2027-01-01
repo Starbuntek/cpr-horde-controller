@@ -1,4 +1,5 @@
 /* Warstwa prezentacji. Nie steruje tokenami ani nie zmienia mechaniki gry. */
+import {signalKinds,signalConfidence} from './rpg-signals.mjs';
 import { npcTaskKinds } from './npc-tasks.mjs';
 import { objectiveStates, objectivePriorities, objectivePurposes } from './scene-objective.mjs';
 import { domainNames, normalizeDomains, defaultDomains, domainProgress } from './development.mjs';
@@ -9,6 +10,12 @@ export const escape = text => String(text ?? '').replace(/[&<>"']/g,
   c => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[c]));
 const button=(action,label,icon,cls='')=>`<button type="button" class="${cls}" data-action="${action}"><i class="fas fa-${icon}" aria-hidden="true"></i> ${label}</button>`;
 const help=(s)=>`<p class="hc-help">${s}</p>`;
+export function signalLearningMarkup(journal,active,testMode=false){
+  const rows=Object.entries(signalKinds).map(([kind,label])=>{const c=signalConfidence(journal,kind);return help(escape(label)+': '+c.falseAlarm+' fałszywych, '+c.real+' potwierdzonych; pominięcie '+c.skipFaces+'/6');}).join('');
+  const live=active&&active.testMode===Boolean(testMode)?help('Obecny sygnał: '+escape(signalKinds[active.kind])+' · k6 = '+escape(active.roll)+' · '+(active.forced?'MG wymusił sprawdzenie':active.skip?'wynik: pominięcie':'wynik: sprawdzenie'))+(active.skip&&!active.forced?button('rpg-signal-force','Sprawdź mimo oceny','check','hc-subtle'):''):'';
+  const review=(journal?.pending??[]).slice(-5).reverse().map(p=>'<div class="hc-experience-entry">'+help('Do oceny po sprawdzeniu: '+escape(signalKinds[p.kind]))+'<div class="hc-command-buttons">'+['real','false','unknown'].map((k,i)=>'<button type="button" class="hc-subtle" data-action="rpg-signal-'+k+'" data-signal-id="'+escape(p.id)+'">'+['Potwierdzony','Fałszywy','Nie wiadomo'][i]+'</button>').join('')+'</div></div>').join('');
+  return '<details'+(live||review?' open':'')+'><summary>Wiarygodność sygnałów RPG ('+(testMode?'test':'kampania')+')</summary>'+help('Wyłącznie oceny MG po wykonanych zadaniach. Rzut k6 raz na zdarzenie; powtarzające się fałszywe oceny zwiększają szansę pominięcia do 3/6. Inne rodzaje i alarm pozostają niezależne.')+rows+live+review+'</details>';
+}
 export function domainProgressMarkup(key,stats=defaultDomains()){
   const entry=domainProgress(stats)[key];if(!entry)return '';
   const bar=`<div class="hc-domain-meter" role="progressbar" aria-valuemin="0" aria-valuemax="10" aria-valuenow="${entry.level}" aria-label="${escape(domainNames[key])}">${Array.from({length:10},(_,i)=>`<span class="${i<entry.level?'filled':''}"></span>`).join('')}</div>`;
@@ -24,7 +31,7 @@ function domainCardMarkup(key){
 export function panelMarkup({hasMembers=false,debug=false}={}) {
   const view=debug?'debug':'session';
   return `<section class="cpr-horde" data-view="${view}">
-    <header class="hc-header"><div><span class="hc-eyebrow">NARZĘDZIA MISTRZA GRY</span><h2>Sterowanie grupą NPC</h2><p>Planowanie ruchu na aktualnej scenie</p></div><span class="hc-version">v0.3.79 · CPR</span></header>
+    <header class="hc-header"><div><span class="hc-eyebrow">NARZĘDZIA MISTRZA GRY</span><h2>Sterowanie grupą NPC</h2><p>Planowanie ruchu na aktualnej scenie</p></div><span class="hc-version">v0.3.80 · CPR</span></header>
     <div class="hc-outcome-mode"><strong data-outcome-mode-status>Dziennik kampanii</strong><button type="button" data-action="outcome-mode-toggle" aria-pressed="false">Włącz testowe oceny</button></div>
     <nav class="hc-view-switch" aria-label="Widok panelu">
       <button type="button" data-action="view-session" aria-pressed="${!debug}"><i class="fas fa-dice" aria-hidden="true"></i> Sesja</button>
@@ -155,7 +162,7 @@ export function panelMarkup({hasMembers=false,debug=false}={}) {
           ${button('relation-record','Zapisz obserwację','book','hc-subtle')}
           ${help('Ocena fabularna opiera się wyłącznie na obserwacjach potwierdzonych przez MG. Nie zmienia alarmu samodzielnie.')}
         </details>
-        <div class="hc-noise-controls"><label>Dywersja (kroki) <input data-noise-ttl type="number" min="1" max="60" value="8" aria-label="Czas dywersji"></label>${button('noise-placement','Wskaż dywersję','map-marker-alt','hc-subtle')}${button('clear-noise','Anuluj sygnał','times','hc-subtle')}<span data-noise-status class="hc-help" aria-live="polite"></span></div>
+        <div class="hc-noise-controls"><label>Rodzaj zdarzenia RPG <select data-noise-kind>${Object.entries(signalKinds).map(([k,label])=>`<option value="${k}">${escape(label)}</option>`).join('')}</select></label><label>Dywersja (kroki) <input data-noise-ttl type="number" min="1" max="60" value="8" aria-label="Czas dywersji"></label>${button('noise-placement','Wskaż dywersję','map-marker-alt','hc-subtle')}${button('clear-noise','Anuluj sygnał','times','hc-subtle')}<span data-noise-status class="hc-help" aria-live="polite"></span></div><div class="hc-experience" data-rpg-signal-learning aria-live="polite"></div>
         <div data-plan aria-live="polite"></div>
       </div>
     </section>
@@ -194,7 +201,7 @@ export function panelMarkup({hasMembers=false,debug=false}={}) {
 
 export function patrolEditorMarkup(){
   return `<section class="cpr-horde hc-patrol-editor">
-    <header class="hc-header"><div><span class="hc-eyebrow">TILE CONTROLS</span><h2>Edytor patroli Aresa</h2><p>Waga 0: punkt poszukiwania. Wagi 1–5: patrol.</p></div><span class="hc-version">v0.3.79 · CPR</span></header>
+    <header class="hc-header"><div><span class="hc-eyebrow">TILE CONTROLS</span><h2>Edytor patroli Aresa</h2><p>Waga 0: punkt poszukiwania. Wagi 1–5: patrol.</p></div><span class="hc-version">v0.3.80 · CPR</span></header>
     <div class="hc-section"><h3>Punkty patrolowe</h3><div class="hc-section-body">
       <div class="hc-fields"><label>Trasa<input data-patrol-name list="hc-patrol-route-options" type="text" maxlength="40" value="Patrol A"><datalist id="hc-patrol-route-options" data-patrol-options></datalist></label><label>Waga (0–5; 0 = szukanie)<input type="number" data-patrol-weight min="0" max="5" value="3"></label><label>Nr istniejącego Tile (0 = następny)<input type="number" data-patrol-order min="0" max="9999" value="0"></label><label>Losowe pole wokół punktu (0–2)<input type="number" data-point-tolerance min="0" max="2" value="1"></label><label>Strategia<select data-patrol-strategy><option value="ordered">Stała kolejność</option><option value="adaptive">Zmienne priorytety</option></select></label></div>
       <div class="hc-action-grid">${button('patrol-create','Umieść punkty patrolu','map-marker-alt','hc-primary')}${button('search-create','Umieść punkty poszukiwań','search','hc-primary')}${button('patrol-point','Oznacz istniejący Tile','map-pin')}${button('patrol-weight','Zmień wagę','sliders-h')}${button('patrol-unpoint','Usuń oznaczenie Tile','eraser')}</div>

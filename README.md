@@ -438,3 +438,6 @@ W trakcie patrolu każdy faktycznie wykonywany krok ustawia obrót w stronę nas
 
 ### v0.3.79
 - Share previously observed fictional RPG region waypoints between NPCs on the same scene. A new NPC may try a peer's reachable game waypoint, but measures its own region tile coverage from scratch; no scores or hidden contacts are inherited. Existing personal experiments take precedence. Incompatible changed map geometry invalidates borrowed candidates; test and campaign journals remain separate.
+
+### v0.3.80
+- Abstract tabletop RPG signal-card credibility: explicitly mark completed fictional events as confirmed, false or unresolved. Each new game signal rolls a d6 once; repeated false results can increase the chance to skip a game signal, with GM override and independent type histories. Campaign/test game ledgers are separate. No contact or hostility is inferred from this mechanic.
