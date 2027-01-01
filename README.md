@@ -383,3 +383,6 @@ Przycisk wyboru jednej propozycji jest nieaktywny, gdy nie ma dokładnie jednej 
 
 ### 0.3.61 - Zgodność z manifestem CPR
 - Akceptuje zapis wersji v0.92.4 z opublikowanego manifestu systemu, obok 0.92.4; nadal blokuje inne wersje. Bez zmian rzutów.
+
+### Pauza fabularna NPC (0.3.62)
+W zakładce Sesja zaznacz tokeny NPC hordy i wybierz **Wstrzymaj zaznaczonych NPC** (np. na czas rozmowy). Pozostają na mapie i zachowują trasę, punkt patrolu i oczekujące rozglądanie; pozostałe NPC mogą kontynuować działania. **Wznów zaznaczonych NPC** pozwala ponownie uwzględnić je w planie. Wymaga decyzji MG, nie zmienia kart postaci ani dzienników.

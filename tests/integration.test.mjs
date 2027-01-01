@@ -1102,3 +1102,27 @@ test('Native RPG queue roster excludes assigned PCs and player-owned actors',asy
   game.user.isGM=false;try{assert.throws(()=>api.nativeQueueRoster(),/Tylko MG/);}finally{game.user.isGM=true;}
  }finally{game.users=oldUsers;a.actor.items=oldItems;a.actor.hasPlayerOwner=oldOwner;b.actor.items=oldBItems;b.actor.hasPlayerOwner=oldBOwner;}
 });
+
+test('GM roleplay pause preserves patrol cursor and allows other NPCs to continue',async()=>{
+ const ns='cpr-horde-controller',oldRegions=canvas.regions,oldMode=game.settings.get(ns,'mode'),oldOverride=scene.getFlag(ns,'alertOverride'),oldRegion=scene.getFlag(ns,'regionPatrolEnabled'),oldLook=scene.getFlag(ns,'regionLookEnabled'),oldControl=canvas.tokens.controlled,oldUsers=game.users;
+ const tracked=['roleplayPaused','patrolExcluded','regionPatrolCursor','regionLookPending','patrolCursor','patrolRoute'];
+ const oldFlags=[a,b].map(t=>tracked.map(k=>t.document.getFlag(ns,k)));
+ const originalPositions=[a,b].map(t=>({x:t.document.x,y:t.document.y}));
+ const px=a.document.x+50,py=a.document.y+50;
+ canvas.regions={placeables:[{document:{id:'rp-room',name:'Room',getFlag:(_ns,k)=>k==='generatedRegion'?true:undefined},center:{x:px,y:py},testPoint:p=>Math.abs(p.x-px)<50&&Math.abs(p.y-py)<50}]};
+ const restore=async(doc,k,v)=>{if(v===undefined)await doc.unsetFlag(ns,k);else await doc.setFlag(ns,k,v);};
+ try{
+  game.users=[];canvas.tokens.controlled=[a];await a.document.unsetFlag(ns,'patrolExcluded');await b.document.unsetFlag(ns,'patrolExcluded');await a.document.setFlag(ns,'regionPatrolCursor','region-board:rp-room');await a.document.setFlag(ns,'regionLookPending',true);
+  await api.setAlertOverride(1);await api.setRegionPatrolEnabled(true);await api.setRegionLookEnabled(true);
+  game.user.isGM=false;try{await assert.rejects(api.setRoleplayPause(true),/Tylko MG/);}finally{game.user.isGM=true;}
+  api.plan(2,false);await api.setRoleplayPause(true);assert.equal(a.document.getFlag(ns,'roleplayPaused'),true);await assert.rejects(api.apply(),/Najpierw/);
+  assert.equal(a.document.getFlag(ns,'regionPatrolCursor'),'region-board:rp-room');assert.equal(a.document.getFlag(ns,'regionLookPending'),true);
+  const partial=api.plan(2,false);assert.ok(partial.some(q=>q.id==='b'));assert.ok(!partial.some(q=>q.id==='a'));assert.deepEqual({x:a.document.x,y:a.document.y},originalPositions[0]);
+  canvas.tokens.controlled=[b];await api.setRoleplayPause(true);assert.deepEqual(api.plan(2,false),[]);await assert.rejects(api.apply(),/Najpierw/);
+  canvas.tokens.controlled=[a];await api.setRoleplayPause(false);const resumed=api.plan(2,false).find(q=>q.id==='a');assert.ok(resumed.lookPause);assert.equal(resumed.patrolCursor,'region-board:rp-room');
+  canvas.tokens.controlled=[p];await api.setRoleplayPause(true);assert.notEqual(p.document.getFlag(ns,'roleplayPaused'),true);
+ }finally{
+  canvas.tokens.controlled=oldControl;game.users=oldUsers;canvas.regions=oldRegions;await restore(scene,'regionPatrolEnabled',oldRegion);await restore(scene,'regionLookEnabled',oldLook);await restore(scene,'alertOverride',oldOverride);
+  for(const [i,t] of [a,b].entries())for(const [j,k] of tracked.entries())await restore(t.document,k,oldFlags[i][j]);await game.settings.set(ns,'mode',oldMode);
+ }
+});
