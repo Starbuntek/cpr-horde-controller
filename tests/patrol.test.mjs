@@ -126,7 +126,7 @@ test('Optional RPG patrol look rotates after movement and never consumes a separ
  const b={id:'b',name:'B',route:regionPatrolRoute,x:100,y:100,w:100,h:100,budget:3};
  const points=[{id:'room',order:1,weight:3,point:{x:350,y:150},contains:p=>p.x>=300&&p.x<400&&p.y>=100&&p.y<200}];
  const plans=planRegionPatrolWithPause({members:[paused,b],routes:new Map([[regionPatrolRoute,points]]),obstacles:[paused,b],step:100,budget:3,bounds:{x:0,y:0,w:500,h:300},canStep:()=>true});
- const p=plans.find(p=>p.id==='a');assert.ok(p.lookAfterMove);assert.equal(p.rotationAfter,45);assert.notDeepEqual(p.start,p.end);assert.ok(p.path.length>0);assert.ok(plans.find(p=>p.id==='b').path.length>0);
+ const p=plans.find(p=>p.id==='a');assert.ok(p.lookAfterMove);assert.equal(p.rotationAfter,((Math.atan2(-(p.end.x-(p.path.at(-2)??p.start).x),p.end.y-(p.path.at(-2)??p.start).y)*180/Math.PI+90)%360+360)%360);assert.notDeepEqual(p.start,p.end);assert.ok(p.path.length>0);assert.ok(plans.find(p=>p.id==='b').path.length>0);
 });
 
 test('RPG region leg continues inside the room until reaching its interior waypoint',async()=>{
@@ -182,6 +182,6 @@ test('Two moving RPG NPCs can both rotate at the end of one turn; a stationary N
  const c={id:'c',route:regionPatrolRoute,cursor:'b-room',x:0,y:400,w:100,h:100,budget:0,lookPending:true,lookTravel:7,rotation:180};
  const points=[{id:'a-room',weight:3,point:{x:250,y:50},contains:p=>p.x===250&&p.y===50},{id:'b-room',weight:3,point:{x:250,y:250},contains:p=>p.x===250&&p.y===250}];
  const plans=planRegionPatrolWithPause({members:[a,b,c],obstacles:[a,b,c],routes:new Map([[regionPatrolRoute,points]]),step:100,budget:2,bounds:{x:0,y:0,w:600,h:600},canStep:()=>true});
- for(const [id,angle] of [['a',90],['b',180]]){const plan=plans.find(p=>p.id===id);assert.equal(plan.path.length,2);assert.equal(plan.lookAfterMove,true);assert.equal(plan.rotationAfter,angle);}
+ for(const id of ['a','b']){const plan=plans.find(p=>p.id===id);assert.equal(plan.path.length,2);assert.equal(plan.lookAfterMove,true);const prev=plan.path.at(-2)??plan.start;assert.equal(plan.rotationAfter,((Math.atan2(-(plan.end.x-prev.x),plan.end.y-prev.y)*180/Math.PI+90)%360+360)%360);}
  const stationary=plans.find(p=>p.id==='c');assert.equal(stationary.path.length,0);assert.equal(stationary.lookAfterMove,undefined);
 });

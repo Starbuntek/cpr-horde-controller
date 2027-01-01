@@ -1,7 +1,7 @@
 import { buildNpcTask, holdingNpcTask, npcTaskRoster } from './npc-tasks.mjs';
 import { cprNpcProfile } from './npc-profile.mjs';
 import { emptyPatrolJournal, roomGridCells, notePatrolPoint, recordPatrolTraversals } from './patrol-journal.mjs';
-import { defaultPlaybackPace, normalizePlaybackPace, playbackPaceLabel, movementPresentation, awaitVisualStep, rotationFrames, rotationPresentation, normalizeRotation } from './playback.mjs';
+import { defaultPlaybackPace, normalizePlaybackPace, playbackPaceLabel, movementPresentation, awaitVisualStep, rotationFrames, rotationPresentation, normalizeRotation, movementFacing } from './playback.mjs';
 import { nativeQueueItems, executeNativeQueue, isSupportedCpr } from './rpg-roll-queue.mjs';
 import { buildSceneObjective, objectiveView, buildProtectedRooms, protectedRoomView } from './scene-objective.mjs';
 import { openRegionEditor, previewMapRegions, createMapRegions } from './region-editor.mjs';
@@ -1189,16 +1189,21 @@ async function applyParallel(current,entries){
     for(const step of batch){
       if(tracked.has(step.id))continue;
       const p=plans.find(q=>q.id===step.id),token=byId(step.id);
-      const start={x:token.document.x,y:token.document.y};
-      const entry={id:step.id,start,end:start,...(p.lookAfterMove?{lookRotationBefore:token.document.rotation??0}:{}),...(p.mode==='patrol'?{patrolBefore:token.document.getFlag(ID,p.patrolCursorFlag??'patrolCursor')??null,patrolFlag:p.patrolCursorFlag??'patrolCursor',...(p.patrolCursorFlag==='regionPatrolCursor'?{waypointBefore:token.document.getFlag(ID,'regionPatrolWaypoint')??null}:{})}:{})};
+      const start={x:token.document.x,y:token.document.y,...(p.mode==='patrol'?{rotation:token.document.rotation??0}:{})};
+      const entry={id:step.id,start,end:{...start},...(p.lookAfterMove?{lookRotationBefore:token.document.rotation??0}:{}),...(p.mode==='patrol'?{patrolBefore:token.document.getFlag(ID,p.patrolCursorFlag??'patrolCursor')??null,patrolFlag:p.patrolCursorFlag??'patrolCursor',...(p.patrolCursorFlag==='regionPatrolCursor'?{waypointBefore:token.document.getFlag(ID,'regionPatrolWaypoint')??null}:{})}:{})};
       startPatrolTrace(entry,p,token,current.sceneId);tracked.set(step.id,entry);entries.push(entry);
     }
+    const updates=batch.map(({id,to})=>{
+      const t=byId(id),p=plans.find(q=>q.id===id);
+      const rotation=p.mode==='patrol'?movementFacing({x:t.document.x,y:t.document.y},to):null;
+      return {_id:id,x:to.x,y:to.y,...(rotation===null?{}:{rotation})};
+    });
     try{
-      await canvas.scene.updateEmbeddedDocuments('Token',batch.map(({id,to})=>({_id:id,x:to.x,y:to.y})),current.playback.options);
+      await canvas.scene.updateEmbeddedDocuments('Token',updates,current.playback.options);
     }finally{
       for(const {id} of batch){
         const token=byId(id);
-        if(token)tracked.get(id).end={x:token.document.x,y:token.document.y};
+        if(token)tracked.get(id).end={x:token.document.x,y:token.document.y,...(tracked.get(id).patrol?{rotation:token.document.rotation??0}:{})};
       }
     }
     await awaitVisualStep(current.playback,batch.map(({id})=>byId(id)));
@@ -1207,7 +1212,7 @@ async function applyParallel(current,entries){
       const token=byId(id),p=plans.find(q=>q.id===id);
       if(!token||token.document.x!==to.x||token.document.y!==to.y)throw new Error('Nie wykonano całego kroku grupowego.');
       // The confirmed post-animation document position is authoritative for undo and look.
-      tracked.get(id).end={x:token.document.x,y:token.document.y};
+      tracked.get(id).end={x:token.document.x,y:token.document.y,...(tracked.get(id).patrol?{rotation:token.document.rotation??0}:{})};
       indices.set(id,index+1);
       if(p.mode==='patrol'&&p.arrived&&index+1===p.path.length)tracked.get(id).patrolArrived=true;
     }
@@ -1248,8 +1253,8 @@ async function apply() {
     else for (const p of current.output) {
       const token = byId(p.id);
       if (!token || (!p.path.length&&!p.doorId)) continue;
-      const start = { x:token.document.x, y:token.document.y };
-      const entry = { id:p.id, start, end:start, ...(p.lookAfterMove?{lookRotationBefore:token.document.rotation??0}:{}), ...(p.mode==='patrol'?{patrolBefore:token.document.getFlag(ID,p.patrolCursorFlag??'patrolCursor')??null,patrolFlag:p.patrolCursorFlag??'patrolCursor',...(p.patrolCursorFlag==='regionPatrolCursor'?{waypointBefore:token.document.getFlag(ID,'regionPatrolWaypoint')??null}:{})}:{}) };
+      const start = { x:token.document.x, y:token.document.y,...(p.mode==='patrol'?{rotation:token.document.rotation??0}:{}) };
+      const entry = { id:p.id, start, end:{...start}, ...(p.lookAfterMove?{lookRotationBefore:token.document.rotation??0}:{}), ...(p.mode==='patrol'?{patrolBefore:token.document.getFlag(ID,p.patrolCursorFlag??'patrolCursor')??null,patrolFlag:p.patrolCursorFlag??'patrolCursor',...(p.patrolCursorFlag==='regionPatrolCursor'?{waypointBefore:token.document.getFlag(ID,'regionPatrolWaypoint')??null}:{})}:{}) };
       startPatrolTrace(entry,p,token,current.sceneId);entries.push(entry);
       for (const to of p.path) {
         if (canvas.scene.id !== current.sceneId) throw new Error('Zmieniła się scena. Wstrzymano ruch.');
@@ -1257,11 +1262,12 @@ async function apply() {
         const occupied = all().filter(t => t.id !== token.id && impassableToken(t)).some(t => overlaps({...rect(token),...to},rect(t)));
         const wall = movementBlocked(token,pos,to);
         if (occupied || wall) throw new Error(`Ruch ${token.name} zablokowany; zatrzymano wykonanie.`);
-        await token.document.update({ x:to.x, y:to.y }, current.playback.options);
-        entry.end = { x:token.document.x, y:token.document.y };
+        const rotation=p.mode==='patrol'?movementFacing(pos,to):null;
+        await token.document.update({ x:to.x, y:to.y,...(rotation===null?{}:{rotation}) }, current.playback.options);
+        entry.end = { x:token.document.x, y:token.document.y,...(entry.patrol?{rotation:token.document.rotation??0}:{}) };
         await awaitVisualStep(current.playback,[token]);
         if(canvas.scene.id!==current.sceneId||byId(p.id)!==token||token.document.x!==to.x||token.document.y!==to.y)throw new Error('Zmieniono scenę lub token w czasie animacji.');
-        entry.end={x:token.document.x,y:token.document.y};
+        entry.end={x:token.document.x,y:token.document.y,...(entry.patrol?{rotation:token.document.rotation??0}:{})};
         const observed=visionState();capturePatrolPoint(entry,token,observed);
         if(p.mode==='patrol'&&p.arrived&&to===p.path.at(-1))entry.patrolArrived=true;
         const visible=observed.visible;
@@ -1294,7 +1300,7 @@ async function apply() {
           entry.start.rotation=entry.lookRotationBefore??t.document.rotation??0;
           const from=t.document.rotation??0;
           entry.end.rotation=from;
-          turns.push({id:t.id,entry,frames:rotationFrames(from,p.rotationAfter),index:0,expected:normalizeRotation(from)});
+          turns.push({id:t.id,entry,frames:rotationFrames(from,normalizeRotation(from+90)),index:0,expected:normalizeRotation(from)});
         }else{
           await t.document.setFlag(ID,'regionLookTravel',progress.travel);
           await t.document.setFlag(ID,'regionLookPending',progress.pending);

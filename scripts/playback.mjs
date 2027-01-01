@@ -42,3 +42,10 @@ export function rotationPresentation(value){
   const duration=move.duration?Math.max(35,Math.min(140,Math.round(move.duration/3))):0;
   return {pace,duration,options:duration?{animate:true,animation:{duration}}:{animate:false}};
 }
+
+// Foundry V12: zero faces south; clockwise rotation in screen coordinates.
+export function movementFacing(from,to){
+  if(![from?.x,from?.y,to?.x,to?.y].every(Number.isFinite))return null;
+  const dx=to.x-from.x,dy=to.y-from.y;
+  return dx||dy?normalizeRotation(Math.atan2(-dx,dy)*180/Math.PI):null;
+}

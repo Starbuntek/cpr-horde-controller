@@ -416,3 +416,6 @@ Po ukończeniu ruchu wszystkie NPC, które mają zaplanowane rozglądanie, wykon
 
 ### Potwierdzone położenie po animacji (0.3.72)
 Ruch i obrót są potwierdzane po zakończeniu animacji, a token ponownie odnajdywany po identyfikatorze w bieżącej scenie. Zabezpieczenie nadal wstrzymuje zmianę niezgodną z potwierdzonymi współrzędnymi lub kątem. Cofnięcie korzysta z rzeczywistego stanu po animacji.
+
+### Kierunek chodzenia NPC (0.3.73)
+W trakcie patrolu każdy faktycznie wykonywany krok ustawia obrót w stronę następnej kratki, równocześnie z ruchem animowanym. Po dotarciu rozglądanie obraca token o 90° względem kierunku ostatniego kroku, a kąty pośrednie uwzględnia dziennik RPG. Cofnięcie przywraca również kierunek początkowy. Dotyczy ruchu patrolowego, nie zmienia zachowania bojowego ani parametrów wzroku.

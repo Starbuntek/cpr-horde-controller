@@ -28,3 +28,10 @@ test('Native game rotation covers intermediate angles including crossing zero, w
  assert.equal(rotationPresentation(11).duration,0);
  assert.equal(rotationPresentation(3).options.animate,true);
 });
+
+test('Foundry south-zero orientation follows cardinal and diagonal walking direction',async()=>{
+ const {movementFacing}=await import('../scripts/playback.mjs'),o={x:0,y:0};
+ assert.equal(movementFacing(o,{x:0,y:1}),0);assert.equal(movementFacing(o,{x:1,y:0}),270);
+ assert.equal(movementFacing(o,{x:0,y:-1}),180);assert.equal(movementFacing(o,{x:-1,y:0}),90);
+ assert.equal(movementFacing(o,{x:1,y:1}),315);assert.equal(movementFacing(o,o),null);
+});

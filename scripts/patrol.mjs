@@ -1,6 +1,7 @@
 /* Ręcznie oznaczone trasy patroli NPC na planszy Foundry. */
 import {shortestPaths,center,overlaps} from './planner.mjs';
 import {pointInTile} from './zones.mjs';
+import {movementFacing,normalizeRotation} from './playback.mjs';
 export function routeName(raw){const name=String(raw??'').trim();if(!name||name.length>40)throw new Error('Nazwa trasy: od 1 do 40 znaków.');return name;}
 export const patrolWeight=value=>value===undefined||value===null||value===''||!Number.isFinite(Number(value))?3:Math.max(0,Math.min(5,Math.round(Number(value))));
 export const regularRoutes=routes=>new Map([...routes].map(([name,points])=>[name,points.filter(p=>patrolWeight(p.weight)>0)]).filter(([,points])=>points.length));
@@ -121,7 +122,8 @@ export function planRegionPatrolWithPause(options){
     if(token?.route!==regionPatrolRoute||!p.path.length)return p;
     const progress=regionLookAfterMove(token.lookTravel,p);
     if(!token.lookPending&&!progress.pending)return p;
-    return {...p,lookAfterMove:true,rotationAfter:((Number(token.rotation)||0)+90)%360};
+    const heading=movementFacing(p.path.at(-2)??p.start,p.path.at(-1))??Number(token.rotation??0);
+    return {...p,lookAfterMove:true,rotationAfter:normalizeRotation(heading+90)};
   });
 }
 export function planAdaptivePatrol({members,routes,obstacles,step,budget,bounds,canStep,history={},recent=[],tick=0,tolerance=0,random=Math.random}){
