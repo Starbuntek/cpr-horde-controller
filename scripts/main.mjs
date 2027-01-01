@@ -976,11 +976,11 @@ async function initiative() {
 }
 
 // Natywne kolizje ścian + niezależny test zamkniętych i zablokowanych drzwi.
-function movementBlocked(token, from, to) {
+function movementBlocked(token, from, to, planUnlockedDoor=false) {
   const origin=token.getCenterPoint(from), destination=token.getCenterPoint(to);
   const walls=Array.from(canvas.scene.walls),open=CONST.WALL_DOOR_STATES?.OPEN??1;
   const doorStates={normal:CONST.WALL_DOOR_TYPES?.DOOR??1,closed:CONST.WALL_DOOR_STATES?.CLOSED??0};
-  const pass=doorPolicy()==='pass';
+  const pass=doorPolicy()==='pass'||planUnlockedDoor;
   const through=pass?walls.filter(w=>passableClosedDoor(w,doorStates)):[];
   const rest=pass?walls.filter(w=>!passableClosedDoor(w,doorStates)):walls;
   if(nearWall(destination,rest,canvas.grid.size,{type:'move',open})||closedDoorBlocks(origin,destination,rest,open))return true;
@@ -1073,7 +1073,22 @@ function plan(budget, autoMove = false) {
   const roomPlan=roomGoal?planRoomSearch({members,goal:roomGoal,zones:searchZones,searchPoints,walls:canvas.scene.walls,obstacles:searchObstacles,step,bounds,budget,canStep:collision,doorStates:{normal:CONST.WALL_DOOR_TYPES?.DOOR??1,closed:CONST.WALL_DOOR_STATES?.CLOSED??0,open:CONST.WALL_DOOR_STATES?.OPEN??1},allowDoorOpen:doorPolicy()==='open',tolerance:pointTolerance()}):null;
   const contactPlan=investigating?planContactInvestigation({members,goals:marked.map(t=>({...rect(t),elevation:t.document.elevation??0,inspected:currentMemory().records.find(r=>r.id===t.id)?.inspected??[]})),zones:searchZones,searchPoints,walls:canvas.scene.walls,obstacles:searchObstacles,step,bounds,budget,canStep:collision,canContact,missing:auto&&!caps.analysis?0:Math.max(0,expectedCount(state)-marked.length),radius:Number(game.settings.get(ID,'riskRadius'))||12,doorStates:{normal:CONST.WALL_DOOR_TYPES?.DOOR??1,closed:CONST.WALL_DOOR_STATES?.CLOSED??0,open:CONST.WALL_DOOR_STATES?.OPEN??1},allowDoorOpen:doorPolicy()==='open',tolerance:pointTolerance()}):null;
   const adapting=!regionRoutine&&(patrolling||noiseMode)&&adaptivePatrol()&&(!auto||caps.adaptivePatrol);
-  const patrolPlanner=regionRoutine&&regionLookEnabled()?planRegionPatrolWithPause:adapting?planAdaptivePatrol:planPatrol;
+  const basePatrolPlanner=regionRoutine&&regionLookEnabled()?planRegionPatrolWithPause:adapting?planAdaptivePatrol:planPatrol;
+  const rpgDoor=(token,from,to)=>{
+    const t=byId(token.id);
+    return ordinaryDoor(t.getCenterPoint(from),t.getCenterPoint(to),canvas.scene.walls,{normal:CONST.WALL_DOOR_TYPES?.DOOR??1,closed:CONST.WALL_DOOR_STATES?.CLOSED??0,open:CONST.WALL_DOOR_STATES?.OPEN??1});
+  };
+  // Only ordinary unlocked doors are valid as an RPG board interaction.
+  // Never authorize crossing a locked, secret, or ambiguous overlapping door.
+  const patrolPlanner=options=>basePatrolPlanner(regionRoutine&&doorPolicy()==='open'?{
+    ...options,
+    canStep:(token,from,to)=>{
+      const t=byId(token.id),a=t.getCenterPoint(from),b=t.getCenterPoint(to);
+      const closed=closedDoorBlocks(a,b,canvas.scene.walls,CONST.WALL_DOOR_STATES?.OPEN??1);
+      return (!closed||Boolean(rpgDoor(token,from,to)))&&!movementBlocked(t,from,to,true);
+    },
+    doorAtStep:rpgDoor
+  }:options);
   const noise=noiseMode?memoryViewFor(state).noise:null;
   const keepers=noiseMode&&caps.guards?protectedPatrolIds(members,routes,step,pointTolerance()):new Set();
   // Jeśli nikt nie zastępuje patrolu ważnego punktu, nie odrywamy go.
@@ -1290,8 +1305,14 @@ async function apply() {
     // Finish all approved RPG movement, then turn the fictional tokens together.
     if(regionPatrolEnabled()&&regionLookEnabled()){
       const turns=[];
-      for(const p of current.output.filter(p=>p.mode==='patrol'&&p.path.length)){
-        const t=byId(p.id),entry=entries.find(e=>e.id===p.id);
+      for(const p of current.output.filter(p=>p.mode==='patrol'&&(p.path.length||p.lookAfterMove))){
+        const t=byId(p.id);
+        let entry=entries.find(e=>e.id===p.id);
+        if(!entry&&t&&p.lookAfterMove&&!p.path.length){
+          const start={x:t.document.x,y:t.document.y,rotation:t.document.rotation??0};
+          entry={id:p.id,start,end:{...start},lookRotationBefore:start.rotation};
+          entries.push(entry);
+        }
         if(!t||canvas.scene.id!==current.sceneId||!entry||t.document.x!==p.end.x||t.document.y!==p.end.y)throw new Error('Scena lub token zostały zmienione.');
         entry.lookBefore=t.document.getFlag(ID,'regionLookPending')??null;
         entry.lookTravelBefore=t.document.getFlag(ID,'regionLookTravel')??null;
@@ -1303,7 +1324,7 @@ async function apply() {
           turns.push({id:t.id,entry,frames:rotationFrames(from,normalizeRotation(from+90)),index:0,expected:normalizeRotation(from)});
         }else{
           await t.document.setFlag(ID,'regionLookTravel',progress.travel);
-          await t.document.setFlag(ID,'regionLookPending',progress.pending);
+          await t.document.setFlag(ID,'regionLookPending',Boolean(p.lookDeferred||progress.pending||(entry.lookBefore===true&&regionLookDistance(entry.lookTravelBefore)>0)));
         }
       }
       const presentation=rotationPresentation(current.playback.pace),noticed=new Set(current.visibleAtPlan??[]);

@@ -1087,9 +1087,10 @@ test('Approved RPG patrol move then rotates and undo restores position, rotation
  try{
   await a.document.unsetFlag(ns,'patrolExcluded');await b.document.setFlag(ns,'patrolExcluded',true);await a.document.setFlag(ns,'regionLookPending',true);await a.document.setFlag(ns,'regionLookTravel',7);await a.document.update({rotation:315});
   await api.setAlertOverride(1);await api.setRegionPatrolEnabled(true);await api.setRegionLookEnabled(true);
-  const plan=api.plan(2,false),pause=plan.find(p=>p.id==='a');assert.ok(pause.lookAfterMove);assert.ok(pause.path.length>0);assert.equal(pause.rotationAfter,((Math.atan2(-(pause.end.x-(pause.path.at(-2)??pause.start).x),pause.end.y-(pause.path.at(-2)??pause.start).y)*180/Math.PI+90)%360+360)%360);assert.equal(a.document.rotation,315);
+  const plan=api.plan(2,false),pause=plan.find(p=>p.id==='a');assert.ok(pause.lookAfterMove);assert.equal(pause.lookCost,1);assert.equal(pause.path.length,1);assert.equal(pause.path.length+pause.lookCost,pause.budget);assert.equal(pause.rotationAfter,((Math.atan2(-(pause.end.x-(pause.path.at(-2)??pause.start).x),pause.end.y-(pause.path.at(-2)??pause.start).y)*180/Math.PI+90)%360+360)%360);assert.equal(a.document.rotation,315);
   await api.apply();assert.equal(a.document.rotation,pause.rotationAfter);assert.deepEqual([a.document.x,a.document.y],[pause.end.x,pause.end.y]);assert.notDeepEqual([a.document.x,a.document.y],position);assert.equal(a.document.getFlag(ns,'regionLookPending'),false);assert.equal(a.document.getFlag(ns,'regionLookTravel'),0);assert.equal(a.document.getFlag(ns,'patrolCursor'),oldCursor);
   await api.undo();assert.equal(a.document.rotation,315);assert.equal(a.document.getFlag(ns,'regionLookPending'),true);assert.equal(a.document.getFlag(ns,'regionLookTravel'),7);assert.deepEqual([a.document.x,a.document.y],position);
+   const only=api.plan(1,false).find(p=>p.id==='a');assert.equal(only.path.length,0);assert.equal(only.lookCost,1);assert.equal(only.rotationAfter,45);await api.apply();assert.equal(a.document.rotation,45);assert.deepEqual([a.document.x,a.document.y],position);assert.equal(a.document.getFlag(ns,'regionLookPending'),false);await api.undo();assert.equal(a.document.rotation,315);assert.equal(a.document.getFlag(ns,'regionLookPending'),true);
  }finally{canvas.regions=oldRegions;await restore(scene,'regionPatrolEnabled',oldRegion);await restore(scene,'regionLookEnabled',oldLook);await restore(scene,'alertOverride',oldOverride);await restore(a.document,'regionLookPending',oldPending);await restore(a.document,'regionLookTravel',oldTravel);await restore(a.document,'patrolExcluded',oldExcluded);await restore(b.document,'patrolExcluded',oldBExcluded);await a.document.update({rotation:oldRotation});await game.settings.set(ns,'mode',oldMode);}
 });
 
@@ -1125,5 +1126,37 @@ test('GM roleplay pause preserves patrol cursor and allows other NPCs to continu
  }finally{
   canvas.tokens.controlled=oldControl;game.users=oldUsers;canvas.regions=oldRegions;await restore(scene,'regionPatrolEnabled',oldRegion);await restore(scene,'regionLookEnabled',oldLook);await restore(scene,'alertOverride',oldOverride);
   for(const [i,t] of [a,b].entries())for(const [j,k] of tracked.entries())await restore(t.document,k,oldFlags[i][j]);await game.settings.set(ns,'mode',oldMode);
+ }
+});
+
+
+test('GM-approved regional RPG patrol opens an ordinary door before crossing; locked door stays shut',async()=>{
+ const ns='cpr-horde-controller';
+ const oldRegions=canvas.regions,oldRect=canvas.dimensions.sceneRect,oldWalls=[...scene.walls],oldCollision=a.checkCollision,oldMode=game.settings.get(ns,'mode'),oldPolicy=game.settings.get(ns,'doorPolicy'),oldUsers=game.users,oldTargets=game.user.targets;
+ const flags=['patrolExcluded','npcRoleplayTask','roleplayPaused','regionPatrolCursor','regionPatrolWaypoint','regionLookPending','regionLookTravel'];
+ const saved=flags.map(k=>[k,a.document.getFlag(ns,k)]),oldB=b.document.getFlag(ns,'patrolExcluded');
+ const sceneKeys=['regionPatrolEnabled','regionLookEnabled','alertOverride','memory'];
+ const savedScene=sceneKeys.map(k=>[k,scene.getFlag(ns,k)]);
+ const oldPos={x:a.document.x,y:a.document.y,rotation:a.document.rotation};
+ const hidden=tokens.map(t=>[t,t.document.hidden,t.document.x,t.document.y]);
+ const restore=async(doc,k,v)=>v===undefined?doc.unsetFlag(ns,k):doc.setFlag(ns,k,v);
+ const door={id:'virtual-rpg-door',door:1,ds:2,move:20,sight:20,c:[200,100,200,200],update:async(ch)=>Object.assign(door,ch)};
+ try{
+  for(const [t] of hidden){t.document.hidden=t!==a;if(t!==a){t.document.x=900;t.document.y=900;}}
+  await a.document.update({x:100,y:100,rotation:0});
+  for(const k of flags)await a.document.unsetFlag(ns,k);await b.document.setFlag(ns,'patrolExcluded',true);
+  game.users=[];game.user.targets=new Set();await game.settings.set(ns,'doorPolicy','open');await api.setAlertOverride(1);
+  canvas.dimensions.sceneRect={x:100,y:100,width:300,height:100};scene.walls.splice(0,scene.walls.length,door);
+  canvas.regions={placeables:[{document:{id:'beyond-virtual-door',name:'Room',getFlag:(_ns,k)=>k==='generatedRegion'?true:undefined},center:{x:350,y:150},testPoint:p=>p.x>=300&&p.x<400&&p.y>=100&&p.y<200}]};
+  a.checkCollision=(p,{origin,type})=>type==='move'&&door.ds!==1&&origin.x<200&&p.x>=200;
+  await api.setRegionPatrolEnabled(true);await api.setRegionLookEnabled(false);
+  let plan=api.plan(3,false).find(q=>q.id==='a');assert.ok(plan);assert.equal(plan.doorId,undefined);assert.equal(plan.path.length,0);assert.equal(door.ds,2);
+  door.ds=0;plan=api.plan(3,false).find(q=>q.id==='a');assert.equal(plan.doorId,door.id);assert.equal(plan.path.length,0);assert.equal(a.document.x,100);assert.equal(door.ds,0);
+  await api.apply();assert.equal(door.ds,1);assert.equal(a.document.x,100);
+  const next=api.plan(3,false).find(q=>q.id==='a');assert.equal(next.arrived,true);assert.equal(next.end.x,300);
+  await api.apply();assert.equal(a.document.x,300);assert.equal(door.ds,1);
+ }finally{
+  scene.walls.splice(0,scene.walls.length,...oldWalls);canvas.regions=oldRegions;canvas.dimensions.sceneRect=oldRect;a.checkCollision=oldCollision;game.users=oldUsers;game.user.targets=oldTargets;
+  for(const [t,v,x,y] of hidden){t.document.hidden=v;t.document.x=x;t.document.y=y;}await a.document.update(oldPos);for(const [k,v] of saved)await restore(a.document,k,v);await restore(b.document,'patrolExcluded',oldB);for(const [k,v] of savedScene)await restore(scene,k,v);await game.settings.set(ns,'mode',oldMode);await game.settings.set(ns,'doorPolicy',oldPolicy);
  }
 });

@@ -68,7 +68,7 @@ function nextPoint(points,cursor,pos,step,tolerance){
   if(points.length>1&&(!points[i].regionWaypoint||!knownCursor)&&pointReached(points[i],pos,step,tolerance))i=(i+1)%points.length;
   return {point:points[i],next:points[(i+1)%points.length]};
 }
-export function planPatrol({members,routes,obstacles,step,budget,bounds,canStep,tolerance=0,random=Math.random}){
+export function planPatrol({members,routes,obstacles,step,budget,bounds,canStep,doorAtStep=()=>null,tolerance=0,random=Math.random}){
   const occupied=new Map(obstacles.map(o=>[o.id,o])),claimed=new Set(),result=[];
   for(const token of [...members].sort((a,b)=>String(a.id).localeCompare(String(b.id)))){
     const points=(routes.get(token.route)??[]).filter(p=>patrolWeight(p.weight)>0);if(!points.length)continue;
@@ -100,16 +100,23 @@ export function planPatrol({members,routes,obstacles,step,budget,bounds,canStep,
     const possible=choices.filter(c=>c.path.length<=cap);
     const best=direct??possible.sort((a,b)=>closest(center({...token,...a}),point.point)-closest(center({...token,...b}),point.point)||a.path.length-b.path.length)[0];
     if(best.path.length)claimed.add(point.id);
-    const path=best.path.slice(0,cap),end=path.at(-1)??{x:token.x,y:token.y};
-    const arrived=point.regionWaypoint?Boolean(direct&&path.length===direct.path.length):pointReached(point,center({...token,...end}),step,tolerance);
+    let path=best.path.slice(0,cap),door=null,doorTo=null;
+    // On the virtual board an unlocked closed door is a separate interaction.
+    // Stop before crossing, preserve the waypoint, and reserve the real endpoint.
+    for(let i=0;i<path.length;i++){
+      const candidate=doorAtStep(token,path[i-1]??token,path[i]);
+      if(candidate){door=candidate;doorTo=path[i];path=path.slice(0,i);break;}
+    }
+    const end=path.at(-1)??{x:token.x,y:token.y};
+    const arrived=!door&&(point.regionWaypoint?Boolean(direct&&path.length===direct.path.length):pointReached(point,center({...token,...end}),step,tolerance));
     occupied.set(token.id,{...token,...end});
-    result.push({id:token.id,name:token.name,start:{x:token.x,y:token.y},end,path,budget:cap,targetId:`patrol:${point.id}`,targetName:point.name??`${token.route} · pkt ${point.order}`,mode:'patrol',adjacent:false,arrived,patrolCursor:arrived?next.id:point.id,...(point.regionWaypoint?{regionWaypointAfter:!arrived&&direct?{id:point.id,x:direct.x,y:direct.y}:null}:{}),coverName:null});
+    result.push({id:token.id,name:token.name,start:{x:token.x,y:token.y},end,path,budget:cap,...(door?{doorId:door.id,doorTo}:{}),targetId:`patrol:${point.id}`,targetName:point.name??`${token.route} · pkt ${point.order}`,mode:'patrol',adjacent:false,arrived,patrolCursor:arrived?next.id:point.id,...(point.regionWaypoint?{regionWaypointAfter:!arrived&&direct?{id:point.id,x:direct.x,y:direct.y}:null}:{}),coverName:null});
   }
   return result;
 }
 
 // Alternatywna mechanika gry: wybór punktów z ręcznie nadaną wagą, zamiast kolejki.
-// Optional visual RPG token rotation at the end of a movement, never a separate turn.
+// Optional RPG board look: a separate 90-degree glance costs one MOVE point.
 export const regionLookDistance=value=>Number.isFinite(value)?Math.max(0,Math.min(24,Math.trunc(value))):0;
 export function regionLookAfterMove(previous,plan){
   const travel=regionLookDistance(regionLookDistance(previous)+plan.path.length);
@@ -117,13 +124,21 @@ export function regionLookAfterMove(previous,plan){
   return {travel,pending:plan.arrived===true&&travel>=minimum};
 }
 export function planRegionPatrolWithPause(options){
-  return planPatrol({...options,tolerance:0}).map(p=>{
+  const cap=token=>Number.isInteger(token.budget)?Math.min(24,Math.max(0,token.budget)):options.budget;
+  // Reserve the point before path planning, so other NPCs never plan around a
+  // position that the first NPC cannot actually reach within its MOVE.
+  const members=options.members.map(token=>token.route===regionPatrolRoute&&token.lookPending&&cap(token)>0?{...token,budget:cap(token)-1}:token);
+  return planPatrol({...options,members,tolerance:0}).map(p=>{
     const token=options.members.find(t=>t.id===p.id);
-    if(token?.route!==regionPatrolRoute||!p.path.length)return p;
-    const progress=regionLookAfterMove(token.lookTravel,p);
-    if(!token.lookPending&&!progress.pending)return p;
-    const heading=movementFacing(p.path.at(-2)??p.start,p.path.at(-1))??Number(token.rotation??0);
-    return {...p,lookAfterMove:true,rotationAfter:normalizeRotation(heading+90)};
+    if(token?.route!==regionPatrolRoute)return p;
+    const budget=cap(token),plan={...p,budget};
+    const progress=regionLookAfterMove(token.lookTravel,plan);
+    const due=token.lookPending||progress.pending;
+    if(!due||budget<=0)return plan;
+    if(!p.path.length&&!(token.lookPending&&budget===1))return plan;
+    if(p.path.length+1>budget)return {...plan,lookDeferred:true};
+    const heading=p.path.length?movementFacing(p.path.at(-2)??p.start,p.path.at(-1)):null;
+    return {...plan,...(!p.path.length?{arrived:false,patrolCursor:token.cursor,regionWaypointAfter:token.regionWaypoint}:{}),lookAfterMove:true,lookCost:1,rotationAfter:normalizeRotation((heading??Number(token.rotation??0))+90)};
   });
 }
 export function planAdaptivePatrol({members,routes,obstacles,step,budget,bounds,canStep,history={},recent=[],tick=0,tolerance=0,random=Math.random}){

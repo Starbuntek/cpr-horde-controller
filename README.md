@@ -419,3 +419,7 @@ Ruch i obrót są potwierdzane po zakończeniu animacji, a token ponownie odnajd
 
 ### Kierunek chodzenia NPC (0.3.73)
 W trakcie patrolu każdy faktycznie wykonywany krok ustawia obrót w stronę następnej kratki, równocześnie z ruchem animowanym. Po dotarciu rozglądanie obraca token o 90° względem kierunku ostatniego kroku, a kąty pośrednie uwzględnia dziennik RPG. Cofnięcie przywraca również kierunek początkowy. Dotyczy ruchu patrolowego, nie zmienia zachowania bojowego ani parametrów wzroku.
+
+### v0.3.74
+- Optional tabletop RPG patrol look costs one MOVE per 90-degree glance. Movement-facing animation remains part of walking; an extra glance is deferred when the movement budget is exhausted. Pending glances reserve one point before planning, including a rotation-only turn with MOVE 1.
+- Region patrols respect the open-door policy: stop on the near side of an ordinary unlocked closed door, open it after GM approval, and continue the saved waypoint next step. Locked and secret doors remain blocked.

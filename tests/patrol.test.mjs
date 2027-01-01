@@ -120,13 +120,13 @@ test('Ordinary region RPG route uses marked/generated regions without Tiles',asy
  assert.equal(p.targetId,'patrol:region-board:r2');assert.equal(p.targetName,'Room B');assert.equal(p.arrived,true);
 });
 
-test('Optional RPG patrol look rotates after movement and never consumes a separate turn',async()=>{
+test('Pending RPG patrol look spends one MOVE in the same budget',async()=>{
  const {planRegionPatrolWithPause,regionPatrolRoute}=await import('../scripts/patrol.mjs');
  const paused={id:'a',name:'A',route:regionPatrolRoute,x:0,y:0,w:100,h:100,budget:3,lookPending:true,rotation:315,cursor:'r'};
  const b={id:'b',name:'B',route:regionPatrolRoute,x:100,y:100,w:100,h:100,budget:3};
  const points=[{id:'room',order:1,weight:3,point:{x:350,y:150},contains:p=>p.x>=300&&p.x<400&&p.y>=100&&p.y<200}];
  const plans=planRegionPatrolWithPause({members:[paused,b],routes:new Map([[regionPatrolRoute,points]]),obstacles:[paused,b],step:100,budget:3,bounds:{x:0,y:0,w:500,h:300},canStep:()=>true});
- const p=plans.find(p=>p.id==='a');assert.ok(p.lookAfterMove);assert.equal(p.rotationAfter,((Math.atan2(-(p.end.x-(p.path.at(-2)??p.start).x),p.end.y-(p.path.at(-2)??p.start).y)*180/Math.PI+90)%360+360)%360);assert.notDeepEqual(p.start,p.end);assert.ok(p.path.length>0);assert.ok(plans.find(p=>p.id==='b').path.length>0);
+ const p=plans.find(p=>p.id==='a');assert.ok(p.lookAfterMove);assert.equal(p.rotationAfter,((Math.atan2(-(p.end.x-(p.path.at(-2)??p.start).x),p.end.y-(p.path.at(-2)??p.start).y)*180/Math.PI+90)%360+360)%360);assert.notDeepEqual(p.start,p.end);assert.ok(p.path.length>0);assert.equal(p.lookCost,1);assert.ok(p.path.length+p.lookCost<=3);assert.ok(plans.find(p=>p.id==='b').path.length>0);
 });
 
 test('RPG region leg continues inside the room until reaching its interior waypoint',async()=>{
@@ -175,13 +175,35 @@ test('Ordinary RPG doorway marker gives an eligible adjacent grid cell a greater
  assert.ok(withDoor.filter(x=>x===300).length>withDoor.filter(x=>x===100).length);
 });
 
-test('Two moving RPG NPCs can both rotate at the end of one turn; a stationary NPC never rotates',async()=>{
+test('Two full-budget RPG patrols defer their look and a zero-MOVE NPC cannot rotate',async()=>{
  const {planRegionPatrolWithPause,regionPatrolRoute}=await import('../scripts/patrol.mjs');
  const a={id:'a',route:regionPatrolRoute,cursor:'a-room',x:0,y:0,w:100,h:100,budget:2,lookTravel:1,rotation:0};
  const b={id:'b',route:regionPatrolRoute,cursor:'b-room',x:0,y:200,w:100,h:100,budget:2,lookTravel:1,rotation:90};
  const c={id:'c',route:regionPatrolRoute,cursor:'b-room',x:0,y:400,w:100,h:100,budget:0,lookPending:true,lookTravel:7,rotation:180};
  const points=[{id:'a-room',weight:3,point:{x:250,y:50},contains:p=>p.x===250&&p.y===50},{id:'b-room',weight:3,point:{x:250,y:250},contains:p=>p.x===250&&p.y===250}];
  const plans=planRegionPatrolWithPause({members:[a,b,c],obstacles:[a,b,c],routes:new Map([[regionPatrolRoute,points]]),step:100,budget:2,bounds:{x:0,y:0,w:600,h:600},canStep:()=>true});
- for(const id of ['a','b']){const plan=plans.find(p=>p.id===id);assert.equal(plan.path.length,2);assert.equal(plan.lookAfterMove,true);const prev=plan.path.at(-2)??plan.start;assert.equal(plan.rotationAfter,((Math.atan2(-(plan.end.x-prev.x),plan.end.y-prev.y)*180/Math.PI+90)%360+360)%360);}
+ for(const id of ['a','b']){const plan=plans.find(p=>p.id===id);assert.equal(plan.path.length,2);assert.equal(plan.lookAfterMove,undefined);assert.equal(plan.lookDeferred,true);assert.equal(plan.budget,2);}
  const stationary=plans.find(p=>p.id==='c');assert.equal(stationary.path.length,0);assert.equal(stationary.lookAfterMove,undefined);
+});
+
+
+test('A pending RPG glance can spend the sole MOVE without changing cell; zero cannot',async()=>{
+ const {planRegionPatrolWithPause,regionPatrolRoute}=await import('../scripts/patrol.mjs');
+ const token={id:'a',route:regionPatrolRoute,cursor:'r',x:0,y:0,w:100,h:100,budget:1,lookPending:true,lookTravel:7,rotation:270};
+ const point={id:'r',regionWaypoint:true,weight:3,point:{x:350,y:50},contains:p=>p.x===350&&p.y===50};
+ const make=member=>planRegionPatrolWithPause({members:[member],obstacles:[member],routes:new Map([[regionPatrolRoute,[point]]]),step:100,budget:1,bounds:{x:0,y:0,w:500,h:100},canStep:()=>true})[0];
+ const p=make(token);assert.equal(p.path.length,0);assert.equal(p.lookCost,1);assert.equal(p.rotationAfter,0);assert.equal(p.arrived,false);assert.equal(p.patrolCursor,'r');
+ assert.equal(make({...token,budget:0}).lookAfterMove,undefined);
+});
+
+
+test('Region patrol stops before an unlocked RPG door and preserves its selected cell',async()=>{
+ const {planPatrol,regionPatrolRoute}=await import('../scripts/patrol.mjs');
+ const token={id:'a',route:regionPatrolRoute,cursor:'r',x:0,y:0,w:100,h:100,budget:5};
+ const point={id:'r',regionWaypoint:true,weight:3,point:{x:350,y:50},contains:p=>p.x===350&&p.y===50};
+ const options={members:[token],obstacles:[token],routes:new Map([[regionPatrolRoute,[point]]]),step:100,budget:5,bounds:{x:0,y:0,w:500,h:100},canStep:()=>true};
+ const p=planPatrol({...options,doorAtStep:(_t,from,to)=>from.x===100&&to.x===200?{id:'door'}:null})[0];
+ assert.equal(p.doorId,'door');assert.deepEqual(p.doorTo,{x:200,y:0});assert.equal(p.path.length,1);assert.equal(p.end.x,100);assert.equal(p.arrived,false);assert.equal(p.patrolCursor,'r');assert.deepEqual(p.regionWaypointAfter,{id:'r',x:300,y:0});
+ const next={...token,...p.end,regionWaypoint:p.regionWaypointAfter};
+ const open=planPatrol({...options,members:[next],obstacles:[next]})[0];assert.equal(open.arrived,true);assert.equal(open.end.x,300);
 });
