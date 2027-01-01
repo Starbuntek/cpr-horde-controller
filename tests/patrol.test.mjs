@@ -128,3 +128,49 @@ test('Optional RPG patrol pause turns a token one step in place and leaves other
  const plans=planRegionPatrolWithPause({members:[paused,b],routes:new Map([[regionPatrolRoute,points]]),obstacles:[paused,b],step:100,budget:3,bounds:{x:0,y:0,w:500,h:300},canStep:()=>true});
  const p=plans.find(p=>p.id==='a');assert.ok(p.lookPause);assert.equal(p.rotationAfter,45);assert.deepEqual(p.start,p.end);assert.equal(p.path.length,0);assert.equal(plans.find(p=>p.id==='b').path.length,2);
 });
+
+test('RPG region leg continues inside the room until reaching its interior waypoint',async()=>{
+ const {collectRegionPatrolRoutes,regionPatrolRoute,planPatrol}=await import('../scripts/patrol.mjs');
+ const room={document:{id:'big',name:'Room',getFlag:(_ns,k)=>k==='generatedRegion'?true:undefined},center:{x:450,y:50},testPoint:p=>p.x>=100&&p.x<600&&p.y>=0&&p.y<100};
+ const another={document:{id:'next',name:'Next',getFlag:(_ns,k)=>k==='generatedRegion'?true:undefined},center:{x:750,y:50},testPoint:p=>p.x>=700&&p.x<800&&p.y>=0&&p.y<100};
+ const routes=collectRegionPatrolRoutes([room,another],'test'),first={id:'a',route:regionPatrolRoute,cursor:'region-board:big',x:0,y:0,w:100,h:100,budget:2};
+ const make=(member,random=()=>0)=>planPatrol({members:[member],routes,obstacles:[member],step:100,budget:2,bounds:{x:0,y:0,w:900,h:200},canStep:()=>true,random})[0];
+ const leg=make(first);assert.equal(leg.path.length,2);assert.equal(leg.arrived,false);assert.equal(leg.patrolCursor,'region-board:big');
+ assert.deepEqual(leg.regionWaypointAfter,{id:'region-board:big',x:400,y:0});
+ const continuation=make({...first,...leg.end,cursor:leg.patrolCursor,regionWaypoint:leg.regionWaypointAfter},()=>.99);assert.equal(continuation.path.length,2);assert.equal(continuation.arrived,true);assert.equal(continuation.patrolCursor,'region-board:next');
+});
+test('RPG look pauses require accumulated travel, not each adjacent region arrival',async()=>{
+ const {regionLookAfterMove}=await import('../scripts/patrol.mjs');
+ const check=(previous,count,arrived,budget=7)=>regionLookAfterMove(previous,{path:Array(count).fill({}),budget,arrived});
+ assert.deepEqual(check(0,1,true),{travel:1,pending:false});
+ assert.deepEqual(check(1,2,true),{travel:3,pending:false});
+ assert.deepEqual(check(3,4,false),{travel:7,pending:false});
+ assert.deepEqual(check(7,1,true),{travel:8,pending:true});
+ assert.deepEqual(check(0,2,true,2),{travel:2,pending:false});
+ assert.deepEqual(check(2,1,true,2),{travel:3,pending:true});
+});
+
+test('RPG waypoint selection favors the center but can choose an edge cell, and saved destination is stable',async()=>{
+ const {pickPoint}=await import('../scripts/patrol.mjs');
+ const token={id:'a',x:0,y:0,w:100,h:100},point={id:'r',regionWaypoint:true,point:{x:350,y:50},contains:p=>p.x>=150&&p.x<=550&&p.y===50};
+ const choices=[100,200,300,400,500].map(x=>({x,y:0,path:Array(x/100).fill({})}));
+ const first=pickPoint(choices,token,point,100,0,7,()=>0);
+ const edge=pickPoint(choices,token,point,100,0,7,()=>.999);
+ assert.equal(first.x,300);assert.notEqual(edge.x,first.x);assert.ok(point.contains({x:edge.x+50,y:50}));
+ const saved=pickPoint(choices,{...token,regionWaypoint:{id:'r',x:edge.x,y:edge.y}},point,100,0,7,()=>0);
+ assert.equal(saved.x,edge.x);
+ const distribution=Array.from({length:100},(_,i)=>pickPoint(choices,token,point,100,0,7,()=>i/100).x);
+ assert.ok(distribution.filter(x=>x===300).length>distribution.filter(x=>x===100).length);
+});
+
+test('Ordinary RPG doorway marker gives an eligible adjacent grid cell a greater selection weight',async()=>{
+ const {collectRegionPatrolRoutes,regionPatrolRoute,pickPoint}=await import('../scripts/patrol.mjs');
+ const room={document:{id:'r',name:'Room',getFlag:(_ns,k)=>k==='generatedRegion'?true:undefined},center:{x:350,y:50},testPoint:p=>p.x>=150&&p.x<=550&&p.y===50};
+ const doors=[{door:1,c:[100,0,100,100]},{door:0,c:[600,0,600,100]}];
+ const point=collectRegionPatrolRoutes([room],'test',doors).get(regionPatrolRoute)[0];
+ assert.deepEqual(point.doorways,[{x:100,y:50}]);
+ const token={id:'a',x:0,y:0,w:100,h:100},choices=[100,200,300,400,500].map(x=>({x,y:0,path:Array(x/100).fill({})}));
+ const withDoor=Array.from({length:100},(_,i)=>pickPoint(choices,token,point,100,0,7,()=>i/100).x);
+ assert.ok(withDoor.filter(x=>x===100).length>withDoor.filter(x=>x===500).length);
+ assert.ok(withDoor.filter(x=>x===300).length>withDoor.filter(x=>x===100).length);
+});

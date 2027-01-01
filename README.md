@@ -386,3 +386,6 @@ Przycisk wyboru jednej propozycji jest nieaktywny, gdy nie ma dokładnie jednej 
 
 ### Pauza fabularna NPC (0.3.62)
 W zakładce Sesja zaznacz tokeny NPC hordy i wybierz **Wstrzymaj zaznaczonych NPC** (np. na czas rozmowy). Pozostają na mapie i zachowują trasę, punkt patrolu i oczekujące rozglądanie; pozostałe NPC mogą kontynuować działania. **Wznów zaznaczonych NPC** pozwala ponownie uwzględnić je w planie. Wymaga decyzji MG, nie zmienia kart postaci ani dzienników.
+
+### Ruch wewnątrz regionu i rozglądanie (0.3.63)
+Patrol regionów losuje dostępne pole wewnątrz regionu, z preferencją środka, i zapamiętuje wybrany punkt aż do dotarcia. Pole przy wejściu również może zostać wylosowane; pola przy zwykłych drzwiach Foundry otrzymują dodatkową wagę, o ile leżą wewnątrz regionu i są dostępne. Rozglądanie następuje dopiero po dotarciu do punktu i pokonaniu od ostatniej pauzy łącznie co najmniej pełnego MOVE (minimum trzy pola). Licznik jest indywidualny i cofany razem z zatwierdzonym ruchem.

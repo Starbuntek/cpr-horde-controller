@@ -1062,7 +1062,8 @@ test('Quick GM reset clears current RPG scene contact memory and override, not l
 });
 
 test('Region RPG patrol is opt-in and keeps existing Tile routes and cursors intact',async()=>{
- const ns='cpr-horde-controller',oldRegions=canvas.regions,oldFlag=scene.getFlag(ns,'regionPatrolEnabled'),oldMode=game.settings.get(ns,'mode'),oldOverride=scene.getFlag(ns,'alertOverride'),oldMemory=scene.getFlag(ns,'memory');
+ const ns='cpr-horde-controller',oldRegions=canvas.regions,oldFlag=scene.getFlag(ns,'regionPatrolEnabled'),oldLook=scene.getFlag(ns,'regionLookEnabled'),oldMode=game.settings.get(ns,'mode'),oldOverride=scene.getFlag(ns,'alertOverride'),oldMemory=scene.getFlag(ns,'memory');
+ const oldTravel=a.document.getFlag(ns,'regionLookTravel'),oldPending=a.document.getFlag(ns,'regionLookPending'),oldWaypoint=a.document.getFlag(ns,'regionPatrolWaypoint');
  const oldRoute=a.document.getFlag(ns,'patrolRoute'),oldCursor=a.document.getFlag(ns,'patrolCursor'),oldRegionCursor=a.document.getFlag(ns,'regionPatrolCursor'),oldExcluded=a.document.getFlag(ns,'patrolExcluded');
  const tileCount=canvas.tiles?.placeables?.length??0;
  const px=a.document.x+50,py=a.document.y+50,otherX=px<600?px+200:px-200;
@@ -1070,26 +1071,26 @@ test('Region RPG patrol is opt-in and keeps existing Tile routes and cursors int
  canvas.regions={placeables:[make('r1','Room A',px),make('r2','Room B',otherX)]};
  try{
   game.user.isGM=false;try{await assert.rejects(api.setRegionPatrolEnabled(true),/Tylko MG/);}finally{game.user.isGM=true;}
-  await a.document.unsetFlag(ns,'patrolExcluded');await api.setAlertOverride(1);await api.setRegionPatrolEnabled(true);
+  await a.document.unsetFlag(ns,'patrolExcluded');await api.setAlertOverride(1);await api.setRegionPatrolEnabled(true);await api.setRegionLookEnabled(true);await a.document.setFlag(ns,'regionLookPending',true);await a.document.unsetFlag(ns,'regionLookTravel');
   const plan=api.plan(2,false);assert.ok(plan.some(p=>p.id==='a'&&p.patrolCursorFlag==='regionPatrolCursor'&&p.targetId.startsWith('patrol:region-board:')));
   assert.equal(a.document.getFlag(ns,'patrolRoute'),oldRoute);assert.equal(a.document.getFlag(ns,'patrolCursor'),oldCursor);assert.equal(a.document.getFlag(ns,'regionPatrolCursor'),oldRegionCursor);
-  assert.ok(plan.some(p=>p.id==='a'&&p.path.length));await api.apply();assert.equal(a.document.getFlag(ns,'patrolCursor'),oldCursor);assert.ok(a.document.getFlag(ns,'regionPatrolCursor')?.startsWith('region-board:'));await api.undo();assert.equal(a.document.getFlag(ns,'regionPatrolCursor'),oldRegionCursor);assert.equal(a.document.getFlag(ns,'patrolCursor'),oldCursor);
+  const movement=plan.find(p=>p.id==='a');assert.ok(movement.path.length);assert.equal(movement.lookPause,undefined);await api.apply();assert.equal(a.document.getFlag(ns,'regionLookTravel'),movement.path.length);assert.equal(a.document.getFlag(ns,'regionLookPending'),false);assert.equal(a.document.getFlag(ns,'patrolCursor'),oldCursor);assert.ok(a.document.getFlag(ns,'regionPatrolCursor')?.startsWith('region-board:'));await api.undo();assert.equal(a.document.getFlag(ns,'regionLookTravel'),undefined);assert.equal(a.document.getFlag(ns,'regionLookPending'),true);assert.equal(a.document.getFlag(ns,'regionPatrolWaypoint'),oldWaypoint);assert.equal(a.document.getFlag(ns,'regionPatrolCursor'),oldRegionCursor);assert.equal(a.document.getFlag(ns,'patrolCursor'),oldCursor);
   await api.setRegionPatrolEnabled(false);assert.equal(scene.getFlag(ns,'regionPatrolEnabled'),false);assert.equal(canvas.tiles?.placeables?.length??0,tileCount);
- }finally{canvas.regions=oldRegions;if(oldFlag===undefined)await scene.unsetFlag(ns,'regionPatrolEnabled');else await scene.setFlag(ns,'regionPatrolEnabled',oldFlag);if(oldExcluded===undefined)await a.document.unsetFlag(ns,'patrolExcluded');else await a.document.setFlag(ns,'patrolExcluded',oldExcluded);if(oldOverride!==undefined)await scene.setFlag(ns,'alertOverride',oldOverride);else await scene.unsetFlag(ns,'alertOverride');if(oldMemory!==undefined)await scene.setFlag(ns,'memory',oldMemory);else await scene.unsetFlag(ns,'memory');await game.settings.set(ns,'mode',oldMode);}
+ }finally{canvas.regions=oldRegions;for(const [doc,key,value] of [[scene,'regionLookEnabled',oldLook],[a.document,'regionLookTravel',oldTravel],[a.document,'regionLookPending',oldPending],[a.document,'regionPatrolWaypoint',oldWaypoint]]){if(value===undefined)await doc.unsetFlag(ns,key);else await doc.setFlag(ns,key,value);}if(oldFlag===undefined)await scene.unsetFlag(ns,'regionPatrolEnabled');else await scene.setFlag(ns,'regionPatrolEnabled',oldFlag);if(oldExcluded===undefined)await a.document.unsetFlag(ns,'patrolExcluded');else await a.document.setFlag(ns,'patrolExcluded',oldExcluded);if(oldOverride!==undefined)await scene.setFlag(ns,'alertOverride',oldOverride);else await scene.unsetFlag(ns,'alertOverride');if(oldMemory!==undefined)await scene.setFlag(ns,'memory',oldMemory);else await scene.unsetFlag(ns,'memory');await game.settings.set(ns,'mode',oldMode);}
 });
 
 test('Approved RPG patrol pause applies only rotation and is reversible without changing Tile cursor',async()=>{
- const ns='cpr-horde-controller',oldRegions=canvas.regions,oldMode=game.settings.get(ns,'mode'),oldOverride=scene.getFlag(ns,'alertOverride'),oldRegion=scene.getFlag(ns,'regionPatrolEnabled'),oldLook=scene.getFlag(ns,'regionLookEnabled'),oldPending=a.document.getFlag(ns,'regionLookPending'),oldRotation=a.document.rotation,oldExcluded=a.document.getFlag(ns,'patrolExcluded'),oldBExcluded=b.document.getFlag(ns,'patrolExcluded'),oldCursor=a.document.getFlag(ns,'patrolCursor');
+ const ns='cpr-horde-controller',oldRegions=canvas.regions,oldMode=game.settings.get(ns,'mode'),oldOverride=scene.getFlag(ns,'alertOverride'),oldRegion=scene.getFlag(ns,'regionPatrolEnabled'),oldLook=scene.getFlag(ns,'regionLookEnabled'),oldPending=a.document.getFlag(ns,'regionLookPending'),oldTravel=a.document.getFlag(ns,'regionLookTravel'),oldRotation=a.document.rotation,oldExcluded=a.document.getFlag(ns,'patrolExcluded'),oldBExcluded=b.document.getFlag(ns,'patrolExcluded'),oldCursor=a.document.getFlag(ns,'patrolCursor');
  const px=a.document.x+50,py=a.document.y+50,position=[a.document.x,a.document.y];
  canvas.regions={placeables:[{document:{id:'pause-room',name:'Room',getFlag:(_ns,k)=>k==='generatedRegion'?true:undefined},center:{x:px,y:py},testPoint:p=>Math.abs(p.x-px)<50&&Math.abs(p.y-py)<50}]};
  const restore=async(doc,k,v)=>{if(v===undefined)await doc.unsetFlag(ns,k);else await doc.setFlag(ns,k,v);};
  try{
-  await a.document.unsetFlag(ns,'patrolExcluded');await b.document.setFlag(ns,'patrolExcluded',true);await a.document.setFlag(ns,'regionLookPending',true);await a.document.update({rotation:315});
+  await a.document.unsetFlag(ns,'patrolExcluded');await b.document.setFlag(ns,'patrolExcluded',true);await a.document.setFlag(ns,'regionLookPending',true);await a.document.setFlag(ns,'regionLookTravel',7);await a.document.update({rotation:315});
   await api.setAlertOverride(1);await api.setRegionPatrolEnabled(true);await api.setRegionLookEnabled(true);
   const plan=api.plan(2,false),pause=plan.find(p=>p.id==='a');assert.ok(pause.lookPause);assert.equal(pause.rotationAfter,45);assert.equal(a.document.rotation,315);
-  await api.apply();assert.equal(a.document.rotation,45);assert.deepEqual([a.document.x,a.document.y],position);assert.equal(a.document.getFlag(ns,'regionLookPending'),false);assert.equal(a.document.getFlag(ns,'patrolCursor'),oldCursor);
-  await api.undo();assert.equal(a.document.rotation,315);assert.equal(a.document.getFlag(ns,'regionLookPending'),true);assert.deepEqual([a.document.x,a.document.y],position);
- }finally{canvas.regions=oldRegions;await restore(scene,'regionPatrolEnabled',oldRegion);await restore(scene,'regionLookEnabled',oldLook);await restore(scene,'alertOverride',oldOverride);await restore(a.document,'regionLookPending',oldPending);await restore(a.document,'patrolExcluded',oldExcluded);await restore(b.document,'patrolExcluded',oldBExcluded);await a.document.update({rotation:oldRotation});await game.settings.set(ns,'mode',oldMode);}
+  await api.apply();assert.equal(a.document.rotation,45);assert.deepEqual([a.document.x,a.document.y],position);assert.equal(a.document.getFlag(ns,'regionLookPending'),false);assert.equal(a.document.getFlag(ns,'regionLookTravel'),0);assert.equal(a.document.getFlag(ns,'patrolCursor'),oldCursor);
+  await api.undo();assert.equal(a.document.rotation,315);assert.equal(a.document.getFlag(ns,'regionLookPending'),true);assert.equal(a.document.getFlag(ns,'regionLookTravel'),7);assert.deepEqual([a.document.x,a.document.y],position);
+ }finally{canvas.regions=oldRegions;await restore(scene,'regionPatrolEnabled',oldRegion);await restore(scene,'regionLookEnabled',oldLook);await restore(scene,'alertOverride',oldOverride);await restore(a.document,'regionLookPending',oldPending);await restore(a.document,'regionLookTravel',oldTravel);await restore(a.document,'patrolExcluded',oldExcluded);await restore(b.document,'patrolExcluded',oldBExcluded);await a.document.update({rotation:oldRotation});await game.settings.set(ns,'mode',oldMode);}
 });
 
 test('Native RPG queue roster excludes assigned PCs and player-owned actors',async()=>{
@@ -1105,18 +1106,18 @@ test('Native RPG queue roster excludes assigned PCs and player-owned actors',asy
 
 test('GM roleplay pause preserves patrol cursor and allows other NPCs to continue',async()=>{
  const ns='cpr-horde-controller',oldRegions=canvas.regions,oldMode=game.settings.get(ns,'mode'),oldOverride=scene.getFlag(ns,'alertOverride'),oldRegion=scene.getFlag(ns,'regionPatrolEnabled'),oldLook=scene.getFlag(ns,'regionLookEnabled'),oldControl=canvas.tokens.controlled,oldUsers=game.users;
- const tracked=['roleplayPaused','patrolExcluded','regionPatrolCursor','regionLookPending','patrolCursor','patrolRoute'];
+ const tracked=['roleplayPaused','patrolExcluded','regionPatrolCursor','regionLookPending','regionLookTravel','regionPatrolWaypoint','patrolCursor','patrolRoute'];
  const oldFlags=[a,b].map(t=>tracked.map(k=>t.document.getFlag(ns,k)));
  const originalPositions=[a,b].map(t=>({x:t.document.x,y:t.document.y}));
  const px=a.document.x+50,py=a.document.y+50;
  canvas.regions={placeables:[{document:{id:'rp-room',name:'Room',getFlag:(_ns,k)=>k==='generatedRegion'?true:undefined},center:{x:px,y:py},testPoint:p=>Math.abs(p.x-px)<50&&Math.abs(p.y-py)<50}]};
  const restore=async(doc,k,v)=>{if(v===undefined)await doc.unsetFlag(ns,k);else await doc.setFlag(ns,k,v);};
  try{
-  game.users=[];canvas.tokens.controlled=[a];await a.document.unsetFlag(ns,'patrolExcluded');await b.document.unsetFlag(ns,'patrolExcluded');await a.document.setFlag(ns,'regionPatrolCursor','region-board:rp-room');await a.document.setFlag(ns,'regionLookPending',true);
+  game.users=[];canvas.tokens.controlled=[a];await a.document.unsetFlag(ns,'patrolExcluded');await b.document.unsetFlag(ns,'patrolExcluded');await a.document.setFlag(ns,'regionPatrolCursor','region-board:rp-room');await a.document.setFlag(ns,'regionPatrolWaypoint',{id:'region-board:rp-room',x:a.document.x,y:a.document.y});await a.document.setFlag(ns,'regionLookPending',true);await a.document.setFlag(ns,'regionLookTravel',7);
   await api.setAlertOverride(1);await api.setRegionPatrolEnabled(true);await api.setRegionLookEnabled(true);
   game.user.isGM=false;try{await assert.rejects(api.setRoleplayPause(true),/Tylko MG/);}finally{game.user.isGM=true;}
   api.plan(2,false);await api.setRoleplayPause(true);assert.equal(a.document.getFlag(ns,'roleplayPaused'),true);await assert.rejects(api.apply(),/Najpierw/);
-  assert.equal(a.document.getFlag(ns,'regionPatrolCursor'),'region-board:rp-room');assert.equal(a.document.getFlag(ns,'regionLookPending'),true);
+  assert.equal(a.document.getFlag(ns,'regionPatrolCursor'),'region-board:rp-room');assert.deepEqual(a.document.getFlag(ns,'regionPatrolWaypoint'),{id:'region-board:rp-room',x:a.document.x,y:a.document.y});assert.equal(a.document.getFlag(ns,'regionLookPending'),true);
   const partial=api.plan(2,false);assert.ok(partial.some(q=>q.id==='b'));assert.ok(!partial.some(q=>q.id==='a'));assert.deepEqual({x:a.document.x,y:a.document.y},originalPositions[0]);
   canvas.tokens.controlled=[b];await api.setRoleplayPause(true);assert.deepEqual(api.plan(2,false),[]);await assert.rejects(api.apply(),/Najpierw/);
   canvas.tokens.controlled=[a];await api.setRoleplayPause(false);const resumed=api.plan(2,false).find(q=>q.id==='a');assert.ok(resumed.lookPause);assert.equal(resumed.patrolCursor,'region-board:rp-room');

@@ -14,7 +14,7 @@ import { appendRelation, assessRelations, emptyRelations } from './relations.mjs
 import { appendPattern, emptyPatterns, emptyInterpretations, reviewHypothesis, visibilityProposals, enqueueProposals, resolveProposal } from './patterns.mjs';
 import { limitBehavior, defaultDomains, normalizeDomains, domainCapabilities, appendExperience } from './development.mjs';
 import { emptyMemory, observeMemory, memoryView, forgetLastPositions, setHostility, checkMemory, updateRoomMemory, updateInspectionMemory, cameraSweep, nextCamera, aresBehavior, alertLevel, setNoise, mergedAlertLevel, localBroadcastLevel, nextSharedAlert, networkBehavior } from './memory.mjs';
-import { collectRoutes, collectRegionPatrolRoutes, regionPatrolRoute, routeName, patrolWeight, regularRoutes, planPatrol, planRegionPatrolWithPause, planAdaptivePatrol, advancePatrolHistory, autoAssignRoutes, planGuards, protectedPatrolIds } from './patrol.mjs';
+import { collectRoutes, collectRegionPatrolRoutes, regionPatrolRoute, routeName, patrolWeight, regularRoutes, planPatrol, planRegionPatrolWithPause, regionLookDistance, regionLookAfterMove, planAdaptivePatrol, advancePatrolHistory, autoAssignRoutes, planGuards, protectedPatrolIds } from './patrol.mjs';
 import { escape, panelMarkup, experienceMarkup, relationMarkup, outcomesMarkup, pendingOutcomeOptionsMarkup, regionReviewOptions, activeTaskMarkup, patternJournalMarkup, proposalMarkup, knowledgeMarkup, domainProgressMarkup, patrolEditorMarkup, objectiveMarkup, objectiveEditorMarkup, protectedRoomsMarkup, protectedRoomsEditorMarkup, rollQueueMarkup, alertMeterMarkup, metricsMarkup, detectedMarkup, tokenLabels, stateMarkup, visibilityMarkup, membersMarkup, planMarkup, riskMarkup, memoryMarkup, patrolMarkup } from './panel.mjs';
 
 // Identyfikator modułu jest również przestrzenią nazw dla flag i ustawień Foundry.
@@ -124,12 +124,12 @@ async function setRegionLookEnabled(enabled){
   gm();if(typeof enabled!=='boolean')throw new Error('Wybierz tryb rozglądania.');
   await canvas.scene.setFlag(ID,'regionLookEnabled',enabled);draft=null;lastPlan=null;refresh();
 }
-const activePatrolRoutes=()=>regionPatrolEnabled()?collectRegionPatrolRoutes(canvas.regions?.placeables??[],ID):patrolRoutes();
+const activePatrolRoutes=()=>regionPatrolEnabled()?collectRegionPatrolRoutes(canvas.regions?.placeables??[],ID,canvas.scene.walls):patrolRoutes();
 const activePatrolRoute=t=>regionPatrolEnabled()?(t.document.getFlag(ID,'patrolExcluded')!==true&&(t.document.elevation??0)===0&&moveStat(t)!==0?regionPatrolRoute:null):t.document.getFlag(ID,'patrolRoute');
 const activePatrolCursor=t=>t.document.getFlag(ID,regionPatrolEnabled()?'regionPatrolCursor':'patrolCursor');
 async function setRegionPatrolEnabled(enabled){
   gm();if(typeof enabled!=='boolean')throw new Error('Wybierz tryb patrolu.');
-  if(enabled&&!collectRegionPatrolRoutes(canvas.regions?.placeables??[],ID).size)throw new Error('Najpierw utwórz regiony RPG na tej scenie.');
+  if(enabled&&!collectRegionPatrolRoutes(canvas.regions?.placeables??[],ID,canvas.scene.walls).size)throw new Error('Najpierw utwórz regiony RPG na tej scenie.');
   await canvas.scene.setFlag(ID,'regionPatrolEnabled',enabled);
   draft=null;lastPlan=null;refresh();
 }
@@ -493,7 +493,7 @@ function snap() {
     tokens:all().map(t => [t.id,t.document.x,t.document.y,t.document.width,t.document.height,t.document.hidden,role(t),hp(t),moveStat(t),t.document.sight?.enabled,t.document.sight?.range,t.document.sight?.angle,t.document.rotation,roleplayPaused(t)]).sort(compare),
     walls:canvas.scene.walls.map(w => [w.id,w.c,w.move,w.sight,w.door,w.ds,w.dir,w.threshold]).sort(compare),
     memory:['search','patrol','auto'].includes(cfg())?[memoryEnabled(),memoryTTL(),currentMemory()]:null,
-    patrol:['patrol','auto'].includes(cfg())?{regions:regionPatrolEnabled(),look:regionLookEnabled(),strategy:adaptivePatrol(),history:patrolHistory(),routes:[...activePatrolRoutes(),...patrolRoutes()].map(([key,v])=>[key,v.map(p=>[p.id,p.order,p.weight,p.stamp])]),members:horde().map(t=>[t.id,activePatrolRoute(t),activePatrolCursor(t),t.document.elevation??0,t.document.getFlag(ID,'regionLookPending')===true])}:null,
+    patrol:['patrol','auto'].includes(cfg())?{regions:regionPatrolEnabled(),look:regionLookEnabled(),strategy:adaptivePatrol(),history:patrolHistory(),routes:[...activePatrolRoutes(),...patrolRoutes()].map(([key,v])=>[key,v.map(p=>[p.id,p.order,p.weight,p.stamp])]),members:horde().map(t=>[t.id,activePatrolRoute(t),activePatrolCursor(t),t.document.elevation??0,t.document.getFlag(ID,'regionLookPending')===true,t.document.getFlag(ID,'regionLookTravel')??null,t.document.getFlag(ID,'regionPatrolWaypoint')??null])}:null,
     zones:retreatZones().map(z=>[z.id,z.kind,z.stamp]).sort(compare),riskSettings:[game.settings.get(ID,'expectedTargets'),game.settings.get(ID,'riskRadius'),game.settings.get(ID,'threatRatings')]
   });
 }
@@ -995,7 +995,7 @@ function plan(budget, autoMove = false) {
       hidePolygons.set(t.id,polygon);
     }
   }
-  let members=mobs.map(t => ({...rect(t),elevation:t.document.elevation??0,budget:movementBudget(t,budget,autoMove),route:activePatrolRoute(t),cursor:activePatrolCursor(t),lookPending:t.document.getFlag(ID,'regionLookPending')===true,rotation:t.document.rotation??0}));
+  let members=mobs.map(t => ({...rect(t),elevation:t.document.elevation??0,budget:movementBudget(t,budget,autoMove),route:activePatrolRoute(t),cursor:activePatrolCursor(t),regionWaypoint:t.document.getFlag(ID,'regionPatrolWaypoint')??null,lookPending:t.document.getFlag(ID,'regionLookPending')===true&&regionLookDistance(t.document.getFlag(ID,'regionLookTravel'))>0,rotation:t.document.rotation??0}));
   // Poszukiwanie nie bierze pozycji niewykrytych graczy do obliczeń ścieżki.
   const seenIds=new Set(marked.map(t=>t.id));
   let searchObstacles=all().filter(t=>impassableToken(t)&&(role(t)==='horde'||seenIds.has(t.id))).map(rect);
@@ -1087,7 +1087,7 @@ async function applyParallel(current,entries){
       if(tracked.has(step.id))continue;
       const p=plans.find(q=>q.id===step.id),token=byId(step.id);
       const start={x:token.document.x,y:token.document.y};
-      const entry={id:step.id,start,end:start,...(p.mode==='patrol'?{patrolBefore:token.document.getFlag(ID,p.patrolCursorFlag??'patrolCursor')??null,patrolFlag:p.patrolCursorFlag??'patrolCursor'}:{})};
+      const entry={id:step.id,start,end:start,...(p.mode==='patrol'?{patrolBefore:token.document.getFlag(ID,p.patrolCursorFlag??'patrolCursor')??null,patrolFlag:p.patrolCursorFlag??'patrolCursor',...(p.patrolCursorFlag==='regionPatrolCursor'?{waypointBefore:token.document.getFlag(ID,'regionPatrolWaypoint')??null}:{})}:{})};
       tracked.set(step.id,entry);entries.push(entry);
     }
     try{
@@ -1113,7 +1113,7 @@ async function applyParallel(current,entries){
     }
     for(const {id} of batch){
       const p=plans.find(q=>q.id===id);
-      if(p.mode==='patrol'&&indices.get(id)===p.path.length)await byId(id).document.setFlag(ID,p.patrolCursorFlag??'patrolCursor',p.patrolCursor);
+      if(p.mode==='patrol'&&indices.get(id)===p.path.length){const doc=byId(id).document;await doc.setFlag(ID,p.patrolCursorFlag??'patrolCursor',p.patrolCursor);if(p.patrolCursorFlag==='regionPatrolCursor'){if(p.regionWaypointAfter)await doc.setFlag(ID,'regionPatrolWaypoint',p.regionWaypointAfter);else await doc.unsetFlag(ID,'regionPatrolWaypoint');}}
     }
   }
 }
@@ -1139,7 +1139,7 @@ async function apply() {
       const token = byId(p.id);
       if (!token || (!p.path.length&&!p.doorId)) continue;
       const start = { x:token.document.x, y:token.document.y };
-      const entry = { id:p.id, start, end:start, ...(p.mode==='patrol'?{patrolBefore:token.document.getFlag(ID,p.patrolCursorFlag??'patrolCursor')??null,patrolFlag:p.patrolCursorFlag??'patrolCursor'}:{}) };
+      const entry = { id:p.id, start, end:start, ...(p.mode==='patrol'?{patrolBefore:token.document.getFlag(ID,p.patrolCursorFlag??'patrolCursor')??null,patrolFlag:p.patrolCursorFlag??'patrolCursor',...(p.patrolCursorFlag==='regionPatrolCursor'?{waypointBefore:token.document.getFlag(ID,'regionPatrolWaypoint')??null}:{})}:{}) };
       entries.push(entry);
       for (const to of p.path) {
         if (canvas.scene.id !== current.sceneId) throw new Error('Zmieniła się scena. Wstrzymano ruch.');
@@ -1164,7 +1164,7 @@ async function apply() {
         const visible=visionState().visible;
         if(visible.some(t=>!p.investigate||!current.visibleAtPlan.includes(t.id)))throw contactStop(escape(contactInterruptionMessage('door',visible,current.visibleAtPlan)));
       }
-      if(p.mode==='patrol')await token.document.setFlag(ID,p.patrolCursorFlag??'patrolCursor',p.patrolCursor);
+      if(p.mode==='patrol'){await token.document.setFlag(ID,p.patrolCursorFlag??'patrolCursor',p.patrolCursor);if(p.patrolCursorFlag==='regionPatrolCursor'){if(p.regionWaypointAfter)await token.document.setFlag(ID,'regionPatrolWaypoint',p.regionWaypointAfter);else await token.document.unsetFlag(ID,'regionPatrolWaypoint');}}
     }
     // Apply only the explicit approved game-board turn. No token translation during a pause.
     if(regionPatrolEnabled()&&regionLookEnabled()){
@@ -1173,17 +1173,21 @@ async function apply() {
         if(p.lookPause){
           const start={x:t.document.x,y:t.document.y,rotation:t.document.rotation??0};
           if(start.x!==p.start.x||start.y!==p.start.y)throw new Error('Token zmienił pozycję.');
-          const entry={id:t.id,start,end:{...start},lookBefore:t.document.getFlag(ID,'regionLookPending')??null};
+          const entry={id:t.id,start,end:{...start},lookBefore:t.document.getFlag(ID,'regionLookPending')??null,lookTravelBefore:t.document.getFlag(ID,'regionLookTravel')??null};
           entries.push(entry);
           await t.document.update({rotation:p.rotationAfter},{animate:false});
           entry.end.rotation=t.document.rotation;
           await t.document.setFlag(ID,'regionLookPending',false);
+          await t.document.setFlag(ID,'regionLookTravel',0);
           visionCache=null;
-        }else if(p.arrived&&p.path.length){
+        }else if(p.path.length){
           const entry=entries.find(e=>e.id===p.id);
           if(entry){
             entry.lookBefore=t.document.getFlag(ID,'regionLookPending')??null;
-            await t.document.setFlag(ID,'regionLookPending',true);
+            entry.lookTravelBefore=t.document.getFlag(ID,'regionLookTravel')??null;
+            const progress=regionLookAfterMove(entry.lookTravelBefore,p);
+            await t.document.setFlag(ID,'regionLookTravel',progress.travel);
+            await t.document.setFlag(ID,'regionLookPending',progress.pending);
           }
         }
       }
@@ -1226,7 +1230,9 @@ async function undo() {
   }
   await canvas.scene.updateEmbeddedDocuments('Token', last.entries.map(e => ({ _id:e.id,...e.start })), { animate:false });
   for(const entry of last.entries)if(Object.hasOwn(entry,'patrolBefore')){const t=byId(entry.id);if(entry.patrolBefore===null)await t.document.unsetFlag(ID,entry.patrolFlag??'patrolCursor');else await t.document.setFlag(ID,entry.patrolFlag??'patrolCursor',entry.patrolBefore);}
+  for(const entry of last.entries)if(Object.hasOwn(entry,'waypointBefore')){const t=byId(entry.id);if(entry.waypointBefore===null)await t.document.unsetFlag(ID,'regionPatrolWaypoint');else await t.document.setFlag(ID,'regionPatrolWaypoint',entry.waypointBefore);}
   for(const entry of last.entries)if(Object.hasOwn(entry,'lookBefore')){const t=byId(entry.id);if(entry.lookBefore===null)await t.document.unsetFlag(ID,'regionLookPending');else await t.document.setFlag(ID,'regionLookPending',entry.lookBefore);}
+  for(const entry of last.entries)if(Object.hasOwn(entry,'lookTravelBefore')){const t=byId(entry.id);if(entry.lookTravelBefore===null)await t.document.unsetFlag(ID,'regionLookTravel');else await t.document.setFlag(ID,'regionLookTravel',entry.lookTravelBefore);}
   if(last.historyAfter&&JSON.stringify(patrolHistory())===JSON.stringify(last.historyAfter))await canvas.scene.setFlag(ID,'patrolHistory',last.historyBefore);
   const undoneStep=last.taskStep;
   last = null; draft = null; lastPlan = null;

@@ -17,13 +17,14 @@ export function collectRoutes(tiles,namespace){
 }
 // Routine patrol on a flat virtual RPG board. No Tile documents are created.
 export const regionPatrolRoute='Regiony RPG';
-export function collectRegionPatrolRoutes(regions,namespace){
+export function collectRegionPatrolRoutes(regions,namespace,walls=[]){
+  const doorways=Array.from(walls??[]).filter(w=>w.door===1&&Array.isArray(w.c)&&w.c.length===4&&w.c.every(Number.isFinite)).map(w=>({x:(w.c[0]+w.c[2])/2,y:(w.c[1]+w.c[3])/2}));
   const points=[];
   for(const r of regions){
     const d=r.document,id=d?.id??r.id,point=r.center;
     if(!id||!point||![point.x,point.y].every(Number.isFinite)||typeof r.testPoint!=='function')continue;
     if(d?.getFlag?.(namespace,'generatedRegion')!==true&&!['area','room'].includes(d?.getFlag?.(namespace,'retreatZone')))continue;
-    points.push({id:'region-board:'+id,name:String(d.name??'Region'),route:regionPatrolRoute,weight:3,point:{x:point.x,y:point.y},contains:p=>r.testPoint(p,0),stamp:[d.shapes,d.elevation,d.name]});
+    points.push({id:'region-board:'+id,name:String(d.name??'Region'),route:regionPatrolRoute,regionWaypoint:true,doorways,weight:3,point:{x:point.x,y:point.y},contains:p=>r.testPoint(p,0),stamp:[d.shapes,d.elevation,d.name]});
   }
   points.sort((a,b)=>a.id.localeCompare(b.id));
   points.forEach((p,i)=>{p.order=i+1;});
@@ -34,6 +35,25 @@ export const pointReached=(p,pos,step,tolerance=0)=>p.contains(pos)||(tolerance>
 export function pickPoint(choices,token,point,step,tolerance=0,cap=Infinity,random=Math.random,within=()=>true){
   const inside=choices.filter(c=>{const p=center({...token,...c});return within(p)&&pointReached(point,p,step,tolerance);});
   if(!inside.length)return null;
+  // RPG region waypoints use a walkable grid cell near the geometric center,
+  // rather than ending the leg immediately at the first square inside a room.
+  if(point.regionWaypoint){
+    const saved=token.regionWaypoint;
+    if(saved?.id===point.id){const exact=inside.find(c=>c.x===saved.x&&c.y===saved.y);if(exact)return exact;}
+    const options=inside.sort((a,b)=>closest(center({...token,...a}),point.point)-closest(center({...token,...b}),point.point)||a.path.length-b.path.length||a.x-b.x||a.y-b.y);
+    // Every reachable cell inside this fictional board region is eligible.
+    // The center has more weight, but cells near the edge remain possible.
+    const weights=options.map(c=>{
+      const pos=center({...token,...c}),centerWeight=1/(1+closest(pos,point.point)/Math.max(1,step))**2;
+      // Ordinary Foundry door markers can also be narrative stopping points.
+      // Candidate cells have already passed the board's movement and region checks.
+      const byDoor=(point.doorways??[]).some(d=>closest(pos,d)<=.8*step);
+      return Math.max(centerWeight,byDoor?.5:0);
+    });
+    let draw=Math.max(0,Math.min(.999999999,Number(random())||0))*weights.reduce((a,b)=>a+b,0);
+    for(let i=0;i<options.length;i++){draw-=weights[i];if(draw<0)return options[i];}
+    return options.at(-1);
+  }
   if(!tolerance)return inside.sort((a,b)=>a.path.length-b.path.length||closest(center({...token,...a}),point.point)-closest(center({...token,...b}),point.point))[0];
   const reachable=inside.filter(c=>c.path.length<=cap),pool=reachable.length?reachable:inside;
   const moving=pool.filter(c=>c.path.length>0),options=moving.length?moving:pool;
@@ -42,8 +62,9 @@ export function pickPoint(choices,token,point,step,tolerance=0,cap=Infinity,rand
 }
 function nextPoint(points,cursor,pos,step,tolerance){
   let i=points.findIndex(p=>p.id===cursor);
+  const knownCursor=i>=0;
   if(i<0){i=0;for(let j=1;j<points.length;j++)if(closest(points[j].point,pos)<closest(points[i].point,pos))i=j;}
-  if(points.length>1&&pointReached(points[i],pos,step,tolerance))i=(i+1)%points.length;
+  if(points.length>1&&(!points[i].regionWaypoint||!knownCursor)&&pointReached(points[i],pos,step,tolerance))i=(i+1)%points.length;
   return {point:points[i],next:points[(i+1)%points.length]};
 }
 export function planPatrol({members,routes,obstacles,step,budget,bounds,canStep,tolerance=0,random=Math.random}){
@@ -66,7 +87,7 @@ export function planPatrol({members,routes,obstacles,step,budget,bounds,canStep,
     let direct=null;
     if(cap>0){
       for(const candidate of ordered){
-        if(claimed.has(candidate.id)||pointReached(candidate,center(token),step,tolerance))continue;
+        if(claimed.has(candidate.id)||(!candidate.regionWaypoint&&pointReached(candidate,center(token),step,tolerance)))continue;
         const path=pickPoint(choices,token,candidate,step,tolerance,cap,random);
         if(!path?.path.length)continue;
         point=candidate;next=points[(points.indexOf(point)+1)%points.length];direct=path;break;
@@ -79,9 +100,9 @@ export function planPatrol({members,routes,obstacles,step,budget,bounds,canStep,
     const best=direct??possible.sort((a,b)=>closest(center({...token,...a}),point.point)-closest(center({...token,...b}),point.point)||a.path.length-b.path.length)[0];
     if(best.path.length)claimed.add(point.id);
     const path=best.path.slice(0,cap),end=path.at(-1)??{x:token.x,y:token.y};
-    const arrived=pointReached(point,center({...token,...end}),step,tolerance);
+    const arrived=point.regionWaypoint?Boolean(direct&&path.length===direct.path.length):pointReached(point,center({...token,...end}),step,tolerance);
     occupied.set(token.id,{...token,...end});
-    result.push({id:token.id,name:token.name,start:{x:token.x,y:token.y},end,path,budget:cap,targetId:`patrol:${point.id}`,targetName:point.name??`${token.route} · pkt ${point.order}`,mode:'patrol',adjacent:false,arrived,patrolCursor:arrived?next.id:point.id,coverName:null});
+    result.push({id:token.id,name:token.name,start:{x:token.x,y:token.y},end,path,budget:cap,targetId:`patrol:${point.id}`,targetName:point.name??`${token.route} · pkt ${point.order}`,mode:'patrol',adjacent:false,arrived,patrolCursor:arrived?next.id:point.id,...(point.regionWaypoint?{regionWaypointAfter:!arrived&&direct?{id:point.id,x:direct.x,y:direct.y}:null}:{}),coverName:null});
   }
   return result;
 }
@@ -89,6 +110,12 @@ export function planPatrol({members,routes,obstacles,step,budget,bounds,canStep,
 // Alternatywna mechanika gry: wybór punktów z ręcznie nadaną wagą, zamiast kolejki.
 // An optional turn of visual RPG token rotation after arrival. Fixed fictional-board
 // animation, independent of observed actors or their locations.
+export const regionLookDistance=value=>Number.isFinite(value)?Math.max(0,Math.min(24,Math.trunc(value))):0;
+export function regionLookAfterMove(previous,plan){
+  const travel=regionLookDistance(regionLookDistance(previous)+plan.path.length);
+  const minimum=Math.max(3,regionLookDistance(plan.budget));
+  return {travel,pending:plan.arrived===true&&travel>=minimum};
+}
 export function planRegionPatrolWithPause(options){
   const stops=options.members.filter(t=>t.route===regionPatrolRoute&&t.lookPending===true);
   const rest=options.members.filter(t=>!stops.some(s=>s.id===t.id));
