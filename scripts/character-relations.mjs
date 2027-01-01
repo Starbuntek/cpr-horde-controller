@@ -1,6 +1,6 @@
 /* Pamięć fabularna postaci RPG. Wyłącznie ręcznie potwierdzone zdarzenia MG.
  * Nie jest wejściem dla planera, alarmu, kart postaci ani mechaniki walki. */
-import {normalizeDomains} from './development.mjs';
+import {normalizeDomains,behaviorismStage} from './development.mjs';
 export const characterRelationKinds=Object.freeze({
   dialogue:'Próba rozmowy', aid:'Współpraca / pomoc', aggression:'Agresja fabularna',
   defense:'Samoobrona', neutral:'Neutralne spotkanie'
@@ -37,8 +37,29 @@ export function summarizeCharacterRelations(journal,stats){
     row.recent.unshift({kind:entry.kind,note:String(entry.note??''),at:String(entry.at??'')});
     if(row.recent.length>3)row.recent.pop();
   }
-  return {level,characters:[...rows.values()].map(row=>{
+  const characters=[...rows.values()].map(row=>{
     const score=Math.round(row.score*10)/10;
     return {...row,score,stance:score>=3?'open':score<=-3?'distant':'uncertain'};
-  }).sort((a,b)=>a.character.localeCompare(b.character,'pl-PL'))};
+  }).sort((a,b)=>a.character.localeCompare(b.character,'pl-PL'));
+  return {level,characters,perspective:characterPerspective(characters,stats)};
+}
+// Gry fabularne: opis zarejestrowanych kontaktów, bez rekomendacji działań.
+// Nie przypisujemy zdarzeń nieobserwowanym osobom ani nie odgadujemy motywów.
+function characterPerspective(characters,stats){
+  const stage=behaviorismStage(stats);
+  const totals=Object.fromEntries(Object.keys(characterRelationKinds).map(k=>[k,0]));
+  for(const row of characters)for(const kind of Object.keys(totals))totals[kind]+=row.counts[kind];
+  const positive=totals.dialogue+totals.aid,conflict=totals.aggression+(stage.id==='collective'?totals.defense:0);
+  const pattern=positive&&conflict?'mixed':positive?'contact':conflict?'conflict':totals.defense?'defense':totals.neutral?'neutral':'unknown';
+  const base={stage,totals,pattern,insights:[]};
+  if(stage.id==='collective')return base;
+  return {...base,insights:characters.map(row=>{
+    const {dialogue,aid,aggression,defense}=row.counts;
+    const cooperation=dialogue+aid,discord=aggression;
+    // At least two records before describing repeated behavior; mixed evidence remains mixed.
+    const behavior=cooperation&&discord?'mixed':row.entries<2?'limited':cooperation>=2?'contact':discord>=2?'conflict':defense>=2?'defense':'limited';
+    const context=stage.id!=='individual'?'unknown':
+      cooperation&&discord?'ambiguous':defense&&discord?'ambiguous':defense?'selfDefense':cooperation>=2?'cooperation':discord>=2?'conflict':'unknown';
+    return {character:row.character,behavior,context};
+  })};
 }

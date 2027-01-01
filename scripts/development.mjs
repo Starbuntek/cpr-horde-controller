@@ -60,6 +60,16 @@ export function appendExperience(journal,{session,domain,note},stats,now=new Dat
   return {entries:[...previous,{session:title,domain,note:text,at:now.toISOString(),stats:normalizeDomains(stats)}]};
 }
 
+// Fabularne progi rozumienia osób, niezależne od silnika ruchu i walki.
+export const behaviorismStages=Object.freeze([
+  Object.freeze({level:0,max:2,id:'collective',label:'Myślenie zbiorowe',description:'Ares interpretuje zapisane kontakty wspólnie, nie rozumie odrębnych intencji.'}),
+  Object.freeze({level:3,max:5,id:'differences',label:'Rozpoznawanie różnic',description:'Ares rozpoznaje różne zachowania postaci, ale nie zna ich motywacji.'}),
+  Object.freeze({level:6,max:10,id:'individual',label:'Rozumienie jednostek',description:'Ares interpretuje potwierdzony kontekst kontaktu każdej postaci; intencje pozostają hipotezą MG.'})
+]);
+export function behaviorismStage(raw){
+  const level=normalizeDomains(raw).behaviorism;
+  return behaviorismStages.find(s=>level>=s.level&&level<=s.max);
+}
 /** Prezentacja uzgodnionych progów RPG. Nie zmienia reguł ani poziomów. */
 const domainFeatures={
   strategy:[
@@ -78,12 +88,12 @@ const domainFeatures={
     {level:2,label:'Wycofanie i ostatnia znana pozycja',keys:['retreat','search']},
     {level:3,label:'Kampanijna szarża',keys:['charge']}
   ],
-  behaviorism:[]
+  behaviorism:behaviorismStages.map(s=>({level:s.level,label:s.label,keys:[]}))
 };
 export function domainProgress(raw){
   const caps=domainCapabilities(raw);
   return Object.fromEntries(Object.keys(domainNames).map(key=>{
-    const level=caps.stats[key],features=domainFeatures[key].map(f=>({level:f.level,label:f.label,unlocked:f.keys.every(k=>caps[k])}));
+    const level=caps.stats[key],features=domainFeatures[key].map(f=>({level:f.level,label:f.label,unlocked:level>=f.level&&f.keys.every(k=>caps[k])}));
     return [key,{level,features,next:features.find(f=>!f.unlocked)?.level??null,narrative:key==='behaviorism'}];
   }));
 }

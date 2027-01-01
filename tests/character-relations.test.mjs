@@ -29,3 +29,48 @@ test('bounded latest events, validation and escaped narrative markup',()=>{
   const html=characterRelationsMarkup(view);assert.match(html,/&lt;NPC&gt;/);assert.match(html,/&lt;script&gt;/);assert.doesNotMatch(html,/<script>|data-action="relation-approve"/);
   assert.match(panelMarkup(),/data-action="character-relation-record"/);
 });
+
+test('three narrative stages reinterpret identical fictional records without altering them',()=>{
+  let j=emptyCharacterRelations();
+  j=add(add(j,'A','dialogue'),'A','aid');j=add(add(j,'B','defense'),'B','defense');
+  const before=JSON.stringify(j);
+  for(const level of [0,2]){
+    const v=summarizeCharacterRelations(j,{behaviorism:level});
+    assert.equal(v.perspective.stage.id,'collective');
+    assert.equal(v.perspective.pattern,'mixed');
+    assert.deepEqual(v.perspective.insights,[]);
+    assert.match(characterRelationsMarkup(v),/Myślenie zbiorowe/);
+  }
+  for(const level of [3,5]){
+    const v=summarizeCharacterRelations(j,{behaviorism:level});
+    assert.equal(v.perspective.stage.id,'differences');
+    assert.deepEqual(v.perspective.insights.map(r=>[r.character,r.behavior,r.context]),[['A','contact','unknown'],['B','defense','unknown']]);
+  }
+  for(const level of [6,10]){
+    const v=summarizeCharacterRelations(j,{behaviorism:level});
+    assert.equal(v.perspective.stage.id,'individual');
+    assert.deepEqual(v.perspective.insights.map(r=>[r.character,r.context]),[['A','cooperation'],['B','selfDefense']]);
+    assert.match(characterRelationsMarkup(v),/MG potwierdził samoobronę/);
+  }
+  assert.equal(JSON.stringify(j),before);
+});
+test('single and contradictory fictional records do not imply confidence about motivations',()=>{
+  let j=add(emptyCharacterRelations(),'A','dialogue');
+  let v=summarizeCharacterRelations(j,{behaviorism:10});
+  assert.equal(v.perspective.insights[0].behavior,'limited');assert.equal(v.perspective.insights[0].context,'unknown');
+  j=add(j,'A','aggression');
+  v=summarizeCharacterRelations(j,{behaviorism:10});
+  assert.equal(v.perspective.insights[0].behavior,'mixed');assert.equal(v.perspective.insights[0].context,'ambiguous');
+  assert.equal(summarizeCharacterRelations(emptyCharacterRelations(),{behaviorism:6}).perspective.pattern,'unknown');
+});
+test('narrative level thresholds are displayed in development and do not alter capability rules',async()=>{
+  const {domainProgress,domainCapabilities}=await import('../scripts/development.mjs');
+  const {domainProgressMarkup}=await import('../scripts/panel.mjs');
+  assert.equal(domainProgress({behaviorism:0}).behaviorism.next,3);
+  assert.equal(domainProgress({behaviorism:3}).behaviorism.next,6);
+  assert.equal(domainProgress({behaviorism:6}).behaviorism.next,null);
+  assert.match(domainProgressMarkup('behaviorism',{behaviorism:3}),/Rozpoznawanie różnic/);
+  const {stats:s0,...c0}=domainCapabilities({behaviorism:0});
+  const {stats:s10,...c10}=domainCapabilities({behaviorism:10});
+  assert.deepEqual(c0,c10);
+});

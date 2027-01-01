@@ -157,7 +157,7 @@ test('domain progress reflects actual game capabilities and highlights next know
  assert.equal(initial.technology.features.filter(f=>f.unlocked).length,2);assert.equal(initial.technology.next,null);
  assert.equal(initial.adaptation.next,1);assert.equal(initial.behaviorism.narrative,true);
  const advanced=domainProgress({strategy:4,technology:2,adaptation:2,behaviorism:10});
- assert.equal(advanced.strategy.next,null);assert.equal(advanced.technology.next,5);assert.equal(advanced.adaptation.next,3);assert.equal(advanced.behaviorism.features.length,0);
+ assert.equal(advanced.strategy.next,null);assert.equal(advanced.technology.next,5);assert.equal(advanced.adaptation.next,3);assert.equal(advanced.behaviorism.features.filter(f=>f.unlocked).length,3);assert.equal(initial.behaviorism.next,3);assert.equal(advanced.behaviorism.next,null);
  const html=domainProgressMarkup('adaptation',{adaptation:2});assert.match(html,/aria-valuenow="2"/);assert.match(html,/class="unlocked"/);assert.match(html,/class="locked"/);
  assert.match(panelMarkup(),/data-domain-progress="strategy"/);
 });

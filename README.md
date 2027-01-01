@@ -445,3 +445,7 @@ W trakcie patrolu każdy faktycznie wykonywany krok ustawia obrót w stronę nas
 ## 0.3.81 — Pamięć fabularna postaci RPG
 
 W panelu Sesja rozwiń **Pamięć fabularna poszczególnych postaci RPG**. Wpisz stałą nazwę lub pseudonim fikcyjnej postaci (wielkość liter nie ma znaczenia), wybierz zdarzenie potwierdzone przez MG i opcjonalnie opisz je. Każda postać ma własne wpisy, liczniki, ocenę zaufania fabularnego oraz ostatnie trzy zdarzenia. Behawiorystyka wpływa na interpretację samoobrony. Dziennik kampanii działa między scenami; tryb testowy ma odrębne wpisy. Dotychczasowa ocena drużyny i pamięć mapy są niezależne. Dziennik nie odczytuje kart, nie zmienia alarmu, ruchu, statystyk ani działań w grze.
+
+## 0.3.82 — Perspektywa fabularna Aresa
+
+Behawiorystyka 0–2: zbiorowa interpretacja zapisanych kontaktów, bez przypisywania intencji jednostkom. B 3–5: rozpoznawanie różnic w potwierdzonych zachowaniach poszczególnych fikcyjnych postaci. B 6–10: odróżnianie potwierdzonego kontekstu samoobrony od agresji i przedstawianie niejednoznacznych kontaktów, bez odgadywania myśli. Przebudowa interpretacji korzysta z istniejących zapisów; historia nie znika ani nie zmienia się. Wyniki są wyłącznie fabularną pomocą MG, nie sterują alarmem, ruchem ani walką. W panelu Rozwój widać progi, a w dzienniku postaci w Sesji aktualną perspektywę i dotychczasowe notatki MG.
