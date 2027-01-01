@@ -366,3 +366,6 @@ Przycisk wyboru jednej propozycji jest nieaktywny, gdy nie ma dokładnie jednej 
 ### 0.3.56 - Reset alarmu RPG i podwyższona gotowość
 - Po rzeczywistej obserwacji tokena poziom lokalny pozostaje co najmniej 2 do jawnego resetu MG, nawet po naturalnym wygaśnięciu pozycji. Poziom sieci 3 może wrócić do 2 po zakończeniu zgłoszonych poszukiwań; nierozstrzygnięte stany innych scen zachowują 3. Poziom 4 pozostaje decyzją MG.
 - Reset alarmu (MG) czyści krótkoterminową pamięć bieżącej sceny (w tym kontakty, sygnały tymczasowe i wrogość), usuwa ręczne nadpisanie i resetuje numer wspólnego alarmu. Nie usuwa tokenów, regionów, pamięci innych scen, ocen, wiedzy ani rozwoju. Nadal widoczne tokeny mogą zostać ponownie wykryte przez zwykły cykl obserwacji.
+
+### 0.3.57 - Czytelniejszy wybór regionów RPG
+- W edytorach chronionych pomieszczeń i celów sceny lista wielokrotnego wyboru ma 224 px wysokości i większą czcionkę. Bez zmian mechaniki gry.
