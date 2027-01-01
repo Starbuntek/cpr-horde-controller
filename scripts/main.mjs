@@ -1,3 +1,4 @@
+import { defaultPlaybackPace, normalizePlaybackPace, playbackPaceLabel, movementPresentation, awaitVisualStep } from './playback.mjs';
 import { nativeQueueItems, executeNativeQueue, isSupportedCpr } from './rpg-roll-queue.mjs';
 import { buildSceneObjective, objectiveView, buildProtectedRooms, protectedRoomView } from './scene-objective.mjs';
 import { openRegionEditor, previewMapRegions, createMapRegions } from './region-editor.mjs';
@@ -78,6 +79,8 @@ async function shareLocalAlert(scene,view){
     await setNetworkLevel(group,next);
   }
 }
+const playbackPace=()=>normalizePlaybackPace(game.settings.get(ID,'playbackPace'));
+async function setPlaybackPace(value){gm();if(!Number.isInteger(value)||value<1||value>11)throw new Error('Tempo animacji musi mieć wartość 1–11.');await game.settings.set(ID,'playbackPace',value);refresh();}
 const panelView=()=>{const v=game.settings.get(ID,'panelView');return ['debug','development','analysis'].includes(v)?v:'session';};
 const alarmTrigger=()=>game.settings.get(ID,'alarmTrigger')==='contact'?'contact':'aggression';
 const alarmResponse=()=>game.settings.get(ID,'alarmResponse')??'hold';
@@ -1091,13 +1094,15 @@ async function applyParallel(current,entries){
       tracked.set(step.id,entry);entries.push(entry);
     }
     try{
-      await canvas.scene.updateEmbeddedDocuments('Token',batch.map(({id,to})=>({_id:id,x:to.x,y:to.y})),{animate:false});
+      await canvas.scene.updateEmbeddedDocuments('Token',batch.map(({id,to})=>({_id:id,x:to.x,y:to.y})),current.playback.options);
     }finally{
       for(const {id} of batch){
         const token=byId(id);
         if(token)tracked.get(id).end={x:token.document.x,y:token.document.y};
       }
     }
+    await awaitVisualStep(current.playback,batch.map(({id})=>byId(id)));
+    if(canvas.scene.id!==current.sceneId)throw new Error('Zmieniono scenę w czasie animacji.');
     for(const {id,to,index} of batch){
       const token=byId(id),p=plans.find(q=>q.id===id);
       if(!token||token.document.x!==to.x||token.document.y!==to.y)throw new Error('Nie wykonano całego kroku grupowego.');
@@ -1125,7 +1130,7 @@ async function apply() {
     draft = null; refresh();
     throw new Error('Scena lub cele uległy zmianie. Oblicz nowy plan.');
   }
-  const current = draft;
+  const current = {...draft,playback:movementPresentation(playbackPace())};
   draft = null;
   lastPlan = null;
   const outcomeStats=developmentStats();
@@ -1147,8 +1152,10 @@ async function apply() {
         const occupied = all().filter(t => t.id !== token.id && impassableToken(t)).some(t => overlaps({...rect(token),...to},rect(t)));
         const wall = movementBlocked(token,pos,to);
         if (occupied || wall) throw new Error(`Ruch ${token.name} zablokowany; zatrzymano wykonanie.`);
-        await token.document.update({ x:to.x, y:to.y }, { animate:false });
+        await token.document.update({ x:to.x, y:to.y }, current.playback.options);
         entry.end = { x:token.document.x, y:token.document.y };
+        await awaitVisualStep(current.playback,[token]);
+        if(canvas.scene.id!==current.sceneId||byId(p.id)!==token||token.document.x!==to.x||token.document.y!==to.y)throw new Error('Zmieniono scenę lub token w czasie animacji.');
         const visible=visionState().visible;
         if((p.mode==='patrol'||(p.mode==='search'&&!p.investigate&&(current.auto||p.room)))&&visible.length||(p.investigate||p.mode==='guard')&&visible.some(t=>!current.visibleAtPlan.includes(t.id))){
           if(memoryEnabled())await observe();
@@ -1330,6 +1337,9 @@ function refresh() {
   root.find('[data-region-patrol-status]').text(regionPatrolEnabled()?'Patrol po regionach RPG ('+(routes.get(regionPatrolRoute)?.length??0)+' regionów).':'Patrol po ręcznie ustawionych Tile.');
   root.find('[data-action="region-patrol-toggle"]').text(regionPatrolEnabled()?'Wróć do patroli Tile':'Włącz patrole po regionach RPG').attr('aria-pressed',String(regionPatrolEnabled()));
   root.find('[data-action="region-look-toggle"]').toggle(regionPatrolEnabled()).text(regionLookEnabled()?'Wyłącz obrót podczas patrolu':'Włącz obrót podczas patrolu').attr('aria-pressed',String(regionLookEnabled()));
+  const pace=playbackPace();
+  root.find('[data-playback-pace]').val(pace).prop('disabled',busy);
+  root.find('[data-playback-label]').text(playbackPaceLabel(pace));
   const pausedMembers=members.filter(roleplayPaused);
   root.find('[data-roleplay-pause-status]').text(pausedMembers.length?'Pauza MG: '+pausedMembers.map(t=>t.name).join(', ')+'. Trasa zachowana.':'Nikt nie został wstrzymany przez MG.');
   if(panelView()==='development'){
@@ -1402,12 +1412,12 @@ function refresh() {
   root.find('[data-action]').not('[data-action="apply"],[data-action="undo"],[data-action="region-proposal-use"]').prop('disabled',busy);
   root.find('[data-action="task-finish"]').prop('disabled',busy||!activeOutcomeTask(outcomeState));
 }
-async function run(fn) {
+async function run(fn,{observeAfter=true}={}) {
   if (busy) return;
   busy = true; refresh();
   try { await fn(); }
   catch (error) { console.error(ID,error); warn(error.message??String(error)); }
-  finally { busy = false; refresh();queueObservation(); }
+  finally { busy = false; refresh();if(observeAfter)queueObservation(); }
 }
 // To wyłącznie preferencja lokalnego interfejsu; bez kroku obserwacji ani zmian planu.
 async function setPanelView(view){
@@ -1484,6 +1494,8 @@ function open() {
           await setProfile(mode);
         });
       });
+      html.on('input','[data-playback-pace]',ev=>html.find('[data-playback-label]').text(playbackPaceLabel(Number(ev.currentTarget.value))));
+      html.on('change','[data-playback-pace]',ev=>{const value=Number(ev.currentTarget.value);run(()=>setPlaybackPace(value),{observeAfter:false});});
       html.on('change','[data-budget], [data-auto-move]', () => { draft = null; refresh(); });
       html.on('change','[data-target-mode]', ev => { targetMode=ev.currentTarget.value;priorityId=null;draft=null;refresh(); });
       html.on('change','[data-distribution]', ev => { distribution=ev.currentTarget.value;draft=null;refresh(); });
@@ -1625,6 +1637,7 @@ Hooks.once('init', () => {
   game.settings.register(ID,'developmentStats',{name:'Dziedziny rozwoju Aresa',scope:'world',config:false,type:Object,default:defaultDomains(),onChange:()=>{draft=null;lastPlan=null;visionCache=null;if(canvas?.ready)refresh();}});
   game.settings.register(ID,'alertNetworks',{name:'Poziomy wspólnej sieci scen',scope:'world',config:false,type:Object,default:{},onChange:()=>{draft=null;lastPlan=null;if(canvas?.ready)refresh();}});
   game.settings.register(ID,'doorPolicy',{name:'Zasada ruchu przez drzwi',scope:'world',config:false,type:String,default:'pass',choices:{pass:'Przejście bez otwierania',open:'Otwieranie podczas poszukiwań'}});
+  game.settings.register(ID,'playbackPace',{name:'Tempo animacji NPC',scope:'world',config:false,type:Number,default:defaultPlaybackPace});
   game.settings.register(ID,'panelView',{name:'Widok panelu MG',scope:'client',config:false,type:String,default:'session',choices:{session:'Sesja',debug:'Debug',development:'Rozwój',analysis:'Analiza'}});
   game.settings.register(ID,'alarmTrigger',{name:'Wyzwalacz alarmu Aresa',scope:'world',config:false,type:String,default:'aggression',choices:{aggression:'Zgłoszona agresja',contact:'Utrzymany kontakt'}});
   game.settings.register(ID,'alarmResponse',{name:'Reakcja Aresa na alarm',scope:'world',config:false,type:String,default:'hold',choices:{hold:'Czekaj na MG',rush:'Wręcz',cover:'Wręcz + osłony',retreat:'Wycofanie',charge:'Szarża'}});
@@ -1643,7 +1656,7 @@ Hooks.once('init', () => {
   });
 });
 Hooks.once('ready', () => {
-  if (game.user.isGM) game.modules.get(ID).api = { open, openPatrolEditor, openSceneObjectiveEditor, setSceneObjective, openProtectedRoomsEditor, setProtectedRooms, openNativeRollQueue, nativeQueueRoster, setRegionPatrolEnabled, setRegionLookEnabled, setRoleplayPause, openRegionEditor, previewMapRegions, createMapRegions, autoAssignPatrols, includePatrol, reportAggression, reportNoise, clearNoise, setAlertOverride, setDevelopmentStat, setInitialKnowledge, addExperience, recordRelation, recordPattern, resolveHypothesis, setAutoProposals, resolveObservationProposal, relationAssessment, resolveRelation, recordOutcome, skipOutcome, finishTask, setOutcomeTestMode, resolveOutcomeLesson, decisionReport, aresKnowledge, setAlertGroup, resetSceneAlert, resetAlertNetwork, broadcastAlertNetwork, mark, plan, apply, undo, initiative, autoTargets, visionState, markZone, setThreat, observe, stepObservation, stepAres, configureCamera, resetMemory, clearLastPositions, markPatrolPoints, createPatrolPointAt, setPatrolWeight, setProfile, setPanelView, assignPatrol, clearPatrol };
+  if (game.user.isGM) game.modules.get(ID).api = { open, openPatrolEditor, openSceneObjectiveEditor, setSceneObjective, openProtectedRoomsEditor, setProtectedRooms, openNativeRollQueue, nativeQueueRoster, setRegionPatrolEnabled, setRegionLookEnabled, setRoleplayPause, setPlaybackPace, openRegionEditor, previewMapRegions, createMapRegions, autoAssignPatrols, includePatrol, reportAggression, reportNoise, clearNoise, setAlertOverride, setDevelopmentStat, setInitialKnowledge, addExperience, recordRelation, recordPattern, resolveHypothesis, setAutoProposals, resolveObservationProposal, relationAssessment, resolveRelation, recordOutcome, skipOutcome, finishTask, setOutcomeTestMode, resolveOutcomeLesson, decisionReport, aresKnowledge, setAlertGroup, resetSceneAlert, resetAlertNetwork, broadcastAlertNetwork, mark, plan, apply, undo, initiative, autoTargets, visionState, markZone, setThreat, observe, stepObservation, stepAres, configureCamera, resetMemory, clearLastPositions, markPatrolPoints, createPatrolPointAt, setPatrolWeight, setProfile, setPanelView, assignPatrol, clearPatrol };
 });
 Hooks.on('getSceneControlButtons', controls => {
   if (!game.user.isGM) return;

@@ -17,16 +17,16 @@ const sceneFlags=new Map();
 const scene={id:'scene1',getFlag:(_ns,k)=>sceneFlags.get(k),setFlag:async(_ns,k,v)=>{sceneFlags.set(k,v);},unsetFlag:async(_ns,k)=>{sceneFlags.delete(k);},walls:[],grid:{type:1,distance:2},updateEmbeddedDocuments:async(_kind,updates)=>{for(const {_id,...ch} of updates)await tokens.find(t=>t.id===_id).document.update(ch);}};
 let lit=false;
 globalThis.canvas={ready:true,scene,effects:{testInsideLight:()=>lit},grid:{size:100},dimensions:{sceneRect:{x:0,y:0,width:1200,height:1200}},tokens:{placeables:tokens,controlled:[a,b],get:id=>tokens.find(t=>t.id===id)}};
-await import('../scripts/main.mjs');runHook('init');runHook('ready');const api=moduleRecord.api;await game.settings.set('cpr-horde-controller','pointTolerance',0);
+await import('../scripts/main.mjs');runHook('init');runHook('ready');const api=moduleRecord.api;await game.settings.set('cpr-horde-controller','pointTolerance',0);await api.setPlaybackPace(11);
 // Dotychczasowe scenariusze testują pełny zestaw odblokowanych mechanik.
 await game.settings.set('cpr-horde-controller','developmentStats',{strategy:4,technology:5,adaptation:3,behaviorism:0});
 test('marks selected NPCs; creates plan, applies it, undoes it, rejects stale plan',async()=>{
   assert.ok(api);await api.mark('horde');assert.equal(a.document.getFlag('cpr-horde-controller','role'),'horde');
   game.user.targets.add(p);const planned=api.plan(3);assert.equal(planned.length,2);assert.equal(a.document.x,100);
-  const original=scene.updateEmbeddedDocuments,batches=[];
-  scene.updateEmbeddedDocuments=async(kind,updates)=>{batches.push(updates.length);return original(kind,updates);};
-  try{await api.apply();assert.ok(batches.some(n=>n>1));}
-  finally{scene.updateEmbeddedDocuments=original;}
+  const original=scene.updateEmbeddedDocuments,batches=[],visualOptions=[];
+  scene.updateEmbeddedDocuments=async(kind,updates,options)=>{batches.push(updates.length);visualOptions.push(options);return original(kind,updates);};
+  try{await api.setPlaybackPace(10);await api.apply();assert.ok(batches.some(n=>n>1));assert.ok(visualOptions.every(o=>o.animate===true&&o.animation.duration===85));}
+  finally{scene.updateEmbeddedDocuments=original;await api.setPlaybackPace(11);}
   assert.ok(a.document.x>100);assert.ok(b.document.x>100);await api.undo();assert.equal(a.document.x,100);assert.equal(b.document.x,100);
   api.plan(2);p.document.x=800;await assert.rejects(api.apply(),/zmianie/);assert.equal(a.document.x,100);p.document.x=700;
 });

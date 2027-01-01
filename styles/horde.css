@@ -275,3 +275,9 @@
 .cpr-horde select[data-objective-regions] option { padding:4px 6px; }
 .cpr-horde select[data-protected-regions] option:checked,
 .cpr-horde select[data-objective-regions] option:checked { background:#29576a linear-gradient(#29576a,#29576a); color:#fff; }
+
+.cpr-horde .hc-playback {padding:8px 10px;border:1px solid var(--hc-line);border-radius:7px;background:#101e25;}
+.cpr-horde .hc-playback label {display:grid;grid-template-columns:1fr auto;align-items:center;gap:4px 10px;font-size:12px;}
+.cpr-horde .hc-playback input[type=range] {grid-column:1/-1;width:100%;margin:5px 0;accent-color:#6ad0da;}
+.cpr-horde .hc-playback strong {color:#b7e5eb;}
+.cpr-horde .hc-playback-scale {display:flex;justify-content:space-between;font-size:10px;color:var(--hc-muted);}

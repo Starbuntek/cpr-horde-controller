@@ -392,3 +392,6 @@ Patrol regionów losuje dostępne pole wewnątrz regionu, z preferencją środka
 
 ### Obrót w ramach ruchu patrolu (0.3.64)
 Rozglądanie wykonywane jest po zakończeniu zatwierdzonego ruchu NPC, bez osobnej tury bez ruchu. Licznik jest zerowany po obrocie; jeśli NPC nie ma ruchu, obrót czeka na kolejny krok. Cofnięcie przywraca położenie, kierunek i licznik.
+
+### Tempo animacji NPC (0.3.65)
+W zakładce Sesja suwak 1–11 steruje wyłącznie wizualną prędkością zatwierdzonego ruchu NPC. 1–3 spokojny chód, 4–6 chód, 7–8 trucht, 9–10 bieg, 11 natychmiast (jak we wcześniejszych wydaniach). Nie wpływa na MOVE, trasę, obrażenia ani kolejność decyzji. Ruch grupowy nadal sprawdza kolizje między kolejnymi krokami. Używa opcji animacji [Foundry VTT V12](https://foundryvtt.com/api/v12/classes/client.Token.html#animate).
