@@ -457,3 +457,7 @@ W panelu Sesja rozwiń **Kontrola gotowości sceny RPG**. Przegląd pokazuje wyb
 ## 0.3.84 — Lokalna kopia pamięci Aresa
 
 Rozwój → **Kopia zapasowa pamięci Aresa** pozwala pobrać osobno JSON kampanii i testów. Eksport kampanii zawiera wiedzę początkową, poziomy i dziennik rozwoju, starsze wspólne dzienniki relacji i interpretacji oraz kampanijne dzienniki wyników i postaci. Eksport testów zawiera wyłącznie ich odrębne testowe odpowiedniki. Oba zawierają odpowiednie zapisane dzienniki scen (przebiegi patroli RPG, sygnały, drzwi); eksport nie zależy od aktualnego trybu ocen. Pliki zawierają wersjonowany format i datę UTC. Nie kopiują całego świata, kart postaci, kont ani bieżącej pamięci kontaktów; mogą zawierać prywatne notatki fabularne. Pobieranie pozostaje lokalne, bez wysyłania danych i zmian na świecie. Nie jest to pełna kopia Foundry ani automatyczne przywracanie danych.
+
+## 0.3.85 — Korekta wersji kopii i raportów
+
+Nagłówek raportów i kopii zapasowych jest zgodny z rzeczywiście załadowanym kodem, nawet jeśli Forge zwraca starszą wersję metadanych. Wersja kodu, paneli i manifestu musi być zgodna (test regresji). Format eksportu oraz zawartość dzienników bez zmian.

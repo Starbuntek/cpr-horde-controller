@@ -34,3 +34,13 @@ test('unknown mode rejected and absent scene journals omitted',()=>{
   const v=buildMemoryBackup({mode:'test',worldRead:()=>null,scenes:[{id:'empty',readFlag:()=>null}],now:at});
   assert.deepEqual(v.data.world,{});assert.deepEqual(v.data.sceneJournals,[]);
 });
+
+test('shipped module version matches manifest, panel and backup header',async()=>{
+  const {readFileSync}=await import('node:fs');
+  const {MODULE_VERSION}=await import('../scripts/version.mjs');
+  const manifest=JSON.parse(readFileSync(new URL('../module.json',import.meta.url),'utf8'));
+  assert.equal(MODULE_VERSION,manifest.version);
+  assert.ok(panelMarkup().includes('v'+MODULE_VERSION+' · CPR'));
+  const v=buildMemoryBackup({mode:'test',version:MODULE_VERSION,worldRead:()=>null});
+  assert.equal(v.data.moduleVersion,manifest.version);
+});

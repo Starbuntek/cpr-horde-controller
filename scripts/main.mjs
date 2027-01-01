@@ -15,6 +15,7 @@ import { assessRisk, threatValue } from './risk.mjs';
 import { decisionReport as buildDecisionReport } from './diagnostics.mjs';
 import {buildSceneReadiness} from './scene-readiness.mjs';
 import {buildMemoryBackup} from './memory-backup.mjs';
+import {MODULE_VERSION} from './version.mjs';
 import { knowledgeSnapshot, contactInterruptionMessage, normalizeInitialKnowledge } from './knowledge.mjs';
 import { appendOutcome, emptyOutcomes, planOutcomeContext, activeOutcomeTask, addTaskStep, undoTaskStep, finishOutcomeTask, pendingOutcomes, pendingOutcomeLimit, removePendingOutcome, resolvePendingOutcome, newRegionProposals, reviewOutcomeLesson } from './outcomes.mjs';
 import { appendRelation, assessRelations, emptyRelations } from './relations.mjs';
@@ -230,7 +231,7 @@ function decisionReport(){
   const state=visionState(),routes=activePatrolRoutes(),view=memoryViewFor(state),behavior=behaviorFor(state,routes),group=networkGroup(),network=sharedLevel();
   const selected=draft??lastPlan;
   return buildDecisionReport({
-    version:game.modules.get(ID)?.version,profile:cfg(),behavior:cfg()==='auto'?behavior:{mode:cfg(),message:'Ręcznie wybrany profil MG.'},
+    version:MODULE_VERSION,profile:cfg(),behavior:cfg()==='auto'?behavior:{mode:cfg(),message:'Ręcznie wybrany profil MG.'},
     stats:developmentStats(),alert:{local:alertLevel(view),network,override:alertOverride(),effective:mergedAlertLevel(view,alertOverride(),network),groupSize:group?.scenes.length??0},
     vision:{shared:visionEnabled(),observers:state.enabled,errors:state.errors.length,visible:state.visible.length,candidates:state.candidates.length,cameras:sensors().length},
     memory:{enabled:memoryEnabled(),tick:view.tick,status:view.status,hostile:view.hostile,remembered:view.records.length,lost:view.lost.length,noise:view.noise?{remaining:Math.max(0,view.noise.until-view.tick),responder:view.noise.responder}:null},
@@ -472,7 +473,7 @@ function exportMemoryBackup(mode){
   if(typeof saveDataToFile!=='function')throw new Error('Zapis pliku nie jest dostępny w tej wersji Foundry.');
   const known=Array.from(game.scenes?.contents??game.scenes??[]);
   const scenes=[...known,canvas.scene].map(s=>({id:s.id,name:s.name,readFlag:key=>s.getFlag(ID,key)}));
-  const result=buildMemoryBackup({mode,version:game.modules.get(ID)?.version,worldRead:key=>game.settings.get(ID,key),scenes});
+  const result=buildMemoryBackup({mode,version:MODULE_VERSION,worldRead:key=>game.settings.get(ID,key),scenes});
   saveDataToFile(JSON.stringify(result.data,null,2),'application/json',result.filename);
   info('Rozpoczęto lokalne pobieranie kopii '+(mode==='campaign'?'kampanii':'testów')+'. Sprawdź zapis pliku w przeglądarce.');
   return result.filename;
