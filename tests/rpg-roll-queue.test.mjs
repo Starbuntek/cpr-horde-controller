@@ -20,3 +20,11 @@ test('Native queue validates all entries before executing and does not retry fai
  const result=await executeNativeQueue([{tokenId:'a',itemId:'w'}],{resolve:()=>({actor,token,item}),speaker:()=>({}),render:()=>{}});
  assert.equal(result.status,'failed');assert.equal(attempts,1);
 });
+
+test('Native RPG queue accepts the exact released v-prefixed CPR manifest version',async()=>{
+ const {isSupportedCpr}=await import('../scripts/rpg-roll-queue.mjs');
+ assert.equal(isSupportedCpr({id:'cyberpunk-red-core',version:'v0.92.4'}),true);
+ assert.equal(isSupportedCpr({id:'cyberpunk-red-core',version:'0.92.4'}),true);
+ assert.equal(isSupportedCpr({id:'cyberpunk-red-core',version:'v0.93.0'}),false);
+ assert.equal(isSupportedCpr({id:'dnd5e',version:'v0.92.4'}),false);
+});

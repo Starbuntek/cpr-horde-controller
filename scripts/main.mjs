@@ -1,4 +1,4 @@
-import { nativeQueueItems, executeNativeQueue, supportedCprVersion } from './rpg-roll-queue.mjs';
+import { nativeQueueItems, executeNativeQueue, isSupportedCpr } from './rpg-roll-queue.mjs';
 import { buildSceneObjective, objectiveView, buildProtectedRooms, protectedRoomView } from './scene-objective.mjs';
 import { openRegionEditor, previewMapRegions, createMapRegions } from './region-editor.mjs';
 import { planHorde, planSearch, overlaps, selectStepBatch, planNoise } from './planner.mjs';
@@ -319,7 +319,7 @@ function currentNativeItem(entry,sceneId){
 }
 async function runNativeRollQueue(rows,sceneId,stillOpen=()=>true){
   gm();
-  if(game.system?.id!=='cyberpunk-red-core'||game.system?.version!==supportedCprVersion)throw new Error('Ten adapter sprawdzono dla CPR Core 0.92.4.');
+  if(!isSupportedCpr(game.system))throw new Error('Ten adapter sprawdzono dla CPR Core 0.92.4.');
   const route=foundry.utils.getRoute('systems/cyberpunk-red-core/modules/chat/cpr-chat.js');
   const {default:chat}=await import(new URL(route,window.location.href).href);
   if(typeof chat?.RenderRollCard!=='function')throw new Error('Nie znaleziono systemowej karty rzutu CPR.');
@@ -327,7 +327,7 @@ async function runNativeRollQueue(rows,sceneId,stillOpen=()=>true){
 }
 function openNativeRollQueue(){
   gm();if(rollQueueEditor?.rendered){rollQueueEditor.bringToTop();return;}
-  const sceneId=canvas.scene.id,roster=nativeQueueRoster(),supported=game.system?.id==='cyberpunk-red-core'&&game.system?.version===supportedCprVersion;
+  const sceneId=canvas.scene.id,roster=nativeQueueRoster(),supported=isSupportedCpr(game.system);
   let running=false,closed=false;
   rollQueueEditor=new Dialog({
     title:'Zbiorcze rzuty NPC RPG',content:rollQueueMarkup(canvas.scene.name??'Scena',roster,supported),buttons:{close:{label:'Zamknij'}},

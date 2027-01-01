@@ -380,3 +380,6 @@ Przycisk wyboru jednej propozycji jest nieaktywny, gdy nie ma dokładnie jednej 
 ### 0.3.60 - Kolejka natywnych rzutów NPC RPG
 - Pierwszy etap automatyzacji turowej: w Sesji otwórz Zbiorcze rzuty NPC RPG, wybierz przedmiot dla każdego oznaczonego NPC i otwórz dialogi CPR kolejno. Obsługiwana jawnie wersja systemu 0.92.4. NPC z właścicielem-graczem i przypisane postacie graczy są wykluczone.
 - Rzut wykonuje standardowy dialog i mechanizm CPR; może normalnie zużyć amunicję po zatwierdzeniu przez MG. Anulowanie zatrzymuje kolejkę. Brak automatycznego naliczania obrażeń, wyboru celów, modyfikacji zasad, przyspieszania inicjatywy lub ponownego rzutu po błędzie. Próby integracyjne z atrapami systemu.
+
+### 0.3.61 - Zgodność z manifestem CPR
+- Akceptuje zapis wersji v0.92.4 z opublikowanego manifestu systemu, obok 0.92.4; nadal blokuje inne wersje. Bez zmian rzutów.

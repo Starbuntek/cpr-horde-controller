@@ -1,6 +1,7 @@
 // Sequential, GM-selected dice checks for the tabletop Cyberpunk RED system.
 // No target choice, injury application, game-turn advancement, or custom formulas.
 export const supportedCprVersion='0.92.4';
+export const isSupportedCpr=system=>system?.id==='cyberpunk-red-core'&&[supportedCprVersion,'v'+supportedCprVersion].includes(system.version);
 export function nativeQueueItems(actor){
   return Array.from(actor?.items?.contents??actor?.items??[]).filter(i=>
     i?.type==='weapon'&&typeof i.id==='string'&&typeof i.createRoll==='function'&&typeof i.confirmRoll==='function'
