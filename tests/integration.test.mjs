@@ -966,3 +966,22 @@ test('test journal isolates task reviews and approved descriptive lessons from c
   view=api.aresKnowledge();assert.equal(view.lessons[0].status,'accepted');assert.equal(view.lessonHistory.length,1);
  }finally{await api.setOutcomeTestMode(false);await game.settings.set(ns,'testOutcomeJournal',oldTest);await game.settings.set(ns,'outcomeJournal',oldCampaign);}
 });
+
+test('GM-only initial RPG knowledge persists separately without gameplay or outcome changes',async()=>{
+ const ns='cpr-horde-controller';
+ const old=game.settings.get(ns,'initialKnowledge');
+ const keys=['developmentStats','outcomeJournal','testOutcomeJournal','relationJournal','patternJournal','developmentJournal'];
+ const values=keys.map(k=>JSON.stringify(game.settings.get(ns,k)));
+ const memory=JSON.stringify(scene.getFlag(ns,'memory')),coords=tokens.map(t=>[t.id,t.document.x,t.document.y]);
+ try{
+  game.user.isGM=false;try{await assert.rejects(api.setInitialKnowledge('not authorized'),/Tylko MG/);}finally{game.user.isGM=true;}
+  assert.equal(await api.setInitialKnowledge(' Fictional RPG reference ',old),'Fictional RPG reference');
+  assert.equal(api.aresKnowledge().initialKnowledge,'Fictional RPG reference');
+  await assert.rejects(api.setInitialKnowledge('stale','old draft'),/zmieniona/);
+  await api.setOutcomeTestMode(true);assert.equal(api.aresKnowledge().initialKnowledge,'Fictional RPG reference');
+  await api.setOutcomeTestMode(false);
+  assert.deepEqual(keys.map(k=>JSON.stringify(game.settings.get(ns,k))),values);
+  assert.equal(JSON.stringify(scene.getFlag(ns,'memory')),memory);
+  assert.deepEqual(tokens.map(t=>[t.id,t.document.x,t.document.y]),coords);
+ }finally{await api.setOutcomeTestMode(false);await game.settings.set(ns,'initialKnowledge',old);}
+});

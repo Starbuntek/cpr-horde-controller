@@ -87,3 +87,15 @@ test('historical GM region confirmations remain separate from current memory and
  assert.match(knowledgeMarkup(s),/historyczne sprawdzenia MG: 1/);
  assert.doesNotMatch(JSON.stringify(s.regions),/mapA|Old name/);
 });
+
+test('Starting RPG profile is an authored narrative reference, separate from reviews',async()=>{
+ const {normalizeInitialKnowledge,initialKnowledgeLimit}=await import('../scripts/knowledge.mjs');
+ assert.equal(normalizeInitialKnowledge('  fictional note  '),'fictional note');
+ assert.throws(()=>normalizeInitialKnowledge({}),/tekstem/);
+ assert.throws(()=>normalizeInitialKnowledge('x'.repeat(initialKnowledgeLimit+1)),/4000/);
+ const s=knowledgeSnapshot({initialKnowledge:'<fictional>\nSecond line',outcomes:{entries:[]},outcomeTest:true});
+ assert.equal(s.initialKnowledge,'<fictional>\nSecond line');
+ assert.equal(s.judgment.outcomes.total,0);assert.equal(s.lessons.length,0);
+ assert.match(knowledgeMarkup(s),/&lt;fictional&gt;/);assert.doesNotMatch(knowledgeMarkup(s),/<fictional>/);
+ assert.match(panelMarkup(),/data-initial-knowledge/);
+});

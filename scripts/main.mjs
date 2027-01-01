@@ -6,7 +6,7 @@ import { closedDoorBlocks, crossesSegment, passableClosedDoor } from './doors.mj
 import { collectZones } from './zones.mjs';
 import { assessRisk, threatValue } from './risk.mjs';
 import { decisionReport as buildDecisionReport } from './diagnostics.mjs';
-import { knowledgeSnapshot, contactInterruptionMessage } from './knowledge.mjs';
+import { knowledgeSnapshot, contactInterruptionMessage, normalizeInitialKnowledge } from './knowledge.mjs';
 import { appendOutcome, emptyOutcomes, planOutcomeContext, activeOutcomeTask, addTaskStep, undoTaskStep, finishOutcomeTask, pendingOutcomes, pendingOutcomeLimit, removePendingOutcome, resolvePendingOutcome, newRegionProposals, reviewOutcomeLesson } from './outcomes.mjs';
 import { appendRelation, assessRelations, emptyRelations } from './relations.mjs';
 import { appendPattern, emptyPatterns, emptyInterpretations, reviewHypothesis, visibilityProposals, enqueueProposals, resolveProposal } from './patterns.mjs';
@@ -212,7 +212,7 @@ function aresKnowledge(state=visionState(),view=memoryViewFor(state),behavior=be
     // Rejestr wyłącznie geometrii zaakceptowanej przez MG, nie pozycji postaci.
     mapRegions:reviewRegions(),sceneId:canvas.scene.id,
     profile,behavior,local,network,override,effective:valid&&enabled?mergedAlertLevel(view,override,network):0,
-    relation:relationAssessment(),outcomes:activeOutcomes(),outcomeTest:outcomeTestMode(),patterns:game.settings.get(ID,'patternJournal'),interpretations:game.settings.get(ID,'patternInterpretations')
+    initialKnowledge:game.settings.get(ID,'initialKnowledge'),relation:relationAssessment(),outcomes:activeOutcomes(),outcomeTest:outcomeTestMode(),patterns:game.settings.get(ID,'patternJournal'),interpretations:game.settings.get(ID,'patternInterpretations')
   });
 }
 function exportDecisionReport(){
@@ -455,6 +455,14 @@ async function setDevelopmentStat(key,value){
   gm();if(!Object.hasOwn(defaultDomains(),key)||!Number.isInteger(value)||value<0||value>10)throw new Error('Dziedzina rozwoju: od 0 do 10.');
   await game.settings.set(ID,'developmentStats',{...developmentStats(),[key]:value});
   draft=null;lastPlan=null;visionCache=null;refresh();
+}
+async function setInitialKnowledge(text,expected){
+  gm();
+  const next=normalizeInitialKnowledge(text);
+  const current=game.settings.get(ID,'initialKnowledge');
+  if(expected!==undefined&&expected!==current)throw new Error('Wiedza początkowa została zmieniona. Otwórz ponownie panel przed zapisem.');
+  if(next!==current)await game.settings.set(ID,'initialKnowledge',next);
+  refresh();return next;
 }
 async function addExperience(session,domain,note){
   gm();
@@ -1105,6 +1113,10 @@ function refresh() {
   root.find('[data-outcome-mode-status]').toggleClass('hc-test-active',outcomeTestMode());
   root.find('[data-active-task]').html(activeTaskMarkup(outcomeState));
   if(panelView()==='development'){
+    const initialField=root.find('[data-initial-knowledge]'),savedInitial=game.settings.get(ID,'initialKnowledge')??'';
+    const loadedInitial=initialField.data('loadedInitial');
+    if(loadedInitial===undefined||initialField.val()===loadedInitial){initialField.val(savedInitial);initialField.data('loadedInitial',savedInitial);}
+    root.find('[data-initial-knowledge-status]').text(savedInitial?'Zapisano profil fabularny MG.':'Brak zapisanego profilu.');
     root.find('[data-development-journal]').html(experienceMarkup(game.settings.get(ID,'developmentJournal')));
     root.find('[data-pattern-journal]').html(patternJournalMarkup(game.settings.get(ID,'patternJournal')));
     root.find('[data-observation-proposals]').html(proposalMarkup(game.settings.get(ID,'patternJournal')));
@@ -1260,6 +1272,15 @@ function open() {
       html.on('change','[data-domain]',ev=>run(()=>setDevelopmentStat(ev.currentTarget.dataset.domain,Number(ev.currentTarget.value))));
       html.on('click','[data-action]', ev => {
         const name=ev.currentTarget.dataset.action;
+        if(name==='initial-knowledge-save'){
+          if(busy)return;
+          const field=html.find('[data-initial-knowledge]');
+          busy=true;
+          setInitialKnowledge(field.val(),field.data('loadedInitial'))
+            .then(saved=>{field.val(saved);field.data('loadedInitial',saved);info('Zapisano wiedzę początkową RPG.');})
+            .catch(error=>warn(error.message??String(error))).finally(()=>{busy=false;refresh();});
+          return;
+        }
         if(name==='outcome-mode-toggle'||name==='lesson-accept'||name==='lesson-reject'){
           if(busy)return;
           busy=true;
@@ -1371,6 +1392,7 @@ Hooks.once('init', () => {
   game.settings.register(ID,'autoProposals',{name:'Propozycje obserwacji RPG',scope:'client',config:false,type:Boolean,default:false,onChange:()=>{visibilityBaseline=null;}});
   game.settings.register(ID,'patternJournal',{name:'Wzorce obserwacji Aresa',scope:'world',config:false,type:Object,default:emptyPatterns(),onChange:()=>{if(canvas?.ready)refresh();}});
   game.settings.register(ID,'relationJournal',{name:'Obserwacje relacji Aresa',scope:'world',config:false,type:Object,default:emptyRelations(),onChange:()=>{if(canvas?.ready)refresh();}});
+  game.settings.register(ID,'initialKnowledge',{name:'Wiedza początkowa RPG',scope:'world',config:false,type:String,default:'',onChange:()=>{if(canvas?.ready)refresh();}});
   game.settings.register(ID,'developmentJournal',{name:'Dziennik doświadczeń Aresa',scope:'world',config:false,type:Object,default:{entries:[]},onChange:()=>{if(canvas?.ready)refresh();}});
   game.settings.register(ID,'developmentStats',{name:'Dziedziny rozwoju Aresa',scope:'world',config:false,type:Object,default:defaultDomains(),onChange:()=>{draft=null;lastPlan=null;visionCache=null;if(canvas?.ready)refresh();}});
   game.settings.register(ID,'alertNetworks',{name:'Poziomy wspólnej sieci scen',scope:'world',config:false,type:Object,default:{},onChange:()=>{draft=null;lastPlan=null;if(canvas?.ready)refresh();}});
@@ -1393,7 +1415,7 @@ Hooks.once('init', () => {
   });
 });
 Hooks.once('ready', () => {
-  if (game.user.isGM) game.modules.get(ID).api = { open, openPatrolEditor, openRegionEditor, previewMapRegions, createMapRegions, autoAssignPatrols, includePatrol, reportAggression, reportNoise, clearNoise, setAlertOverride, setDevelopmentStat, addExperience, recordRelation, recordPattern, resolveHypothesis, setAutoProposals, resolveObservationProposal, relationAssessment, resolveRelation, recordOutcome, skipOutcome, finishTask, setOutcomeTestMode, resolveOutcomeLesson, decisionReport, aresKnowledge, setAlertGroup, resetAlertNetwork, broadcastAlertNetwork, mark, plan, apply, undo, initiative, autoTargets, visionState, markZone, setThreat, observe, stepObservation, stepAres, configureCamera, resetMemory, clearLastPositions, markPatrolPoints, createPatrolPointAt, setPatrolWeight, setProfile, setPanelView, assignPatrol, clearPatrol };
+  if (game.user.isGM) game.modules.get(ID).api = { open, openPatrolEditor, openRegionEditor, previewMapRegions, createMapRegions, autoAssignPatrols, includePatrol, reportAggression, reportNoise, clearNoise, setAlertOverride, setDevelopmentStat, setInitialKnowledge, addExperience, recordRelation, recordPattern, resolveHypothesis, setAutoProposals, resolveObservationProposal, relationAssessment, resolveRelation, recordOutcome, skipOutcome, finishTask, setOutcomeTestMode, resolveOutcomeLesson, decisionReport, aresKnowledge, setAlertGroup, resetAlertNetwork, broadcastAlertNetwork, mark, plan, apply, undo, initiative, autoTargets, visionState, markZone, setThreat, observe, stepObservation, stepAres, configureCamera, resetMemory, clearLastPositions, markPatrolPoints, createPatrolPointAt, setPatrolWeight, setProfile, setPanelView, assignPatrol, clearPatrol };
 });
 Hooks.on('getSceneControlButtons', controls => {
   if (!game.user.isGM) return;

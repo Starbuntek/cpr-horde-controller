@@ -346,3 +346,7 @@ Przycisk wyboru jednej propozycji jest nieaktywny, gdy nie ma dokładnie jednej 
 ### 0.3.51 - Przyczyna wyniku zadania RPG
 - MG może opcjonalnie wskazać przyczynę wyniku oceny: warunki mapy, przerwanie zadania, decyzja NPC lub inna. Brak wyboru pozostaje brakiem danych, także w starych wpisach.
 - Analiza pokazuje zliczenia kategorii przyczyn według wyniku; tylko jawne etykiety MG. Wnioski pokazują przyczyny w ocenach źródłowych bez przewidywania przyszłych wyników. Zapis nadal odseparowany w trybie testowym; bez zmian w ruchu, alarmie i rozwoju.
+
+### 0.3.52 - Wiedza początkowa RPG
+- MG zapisuje odrębny tekstowy profil fabularny postaci (cel, znane umiejętności, ograniczenia) w ustawieniach danego świata. Domyślnie pusty, wspólny dla obu dzienników ocen.
+- Analiza odróżnia zapisany profil od obserwacji, doświadczeń i ocen. Bez automatycznych zmian ruchu, alarmu, statystyk i kart postaci. Nie zawiera danych żadnej konkretnej kampanii w kodzie modułu.

@@ -18,7 +18,15 @@ export function regionInventory(regions=[],records=[],memoryAvailable=false,scen
   return regions.map(r=>({name:String(r.name??'Region'),source:r.generated?'generated':'manual',
     status:!memoryAvailable?'unavailable':confirmed.has('region:'+r.id)?'checked':'unconfirmed',...(historical.has(r.id)?{historicalChecks:historical.get(r.id)}:{})}));
 }
-export function knowledgeSnapshot({shared=false,observers=0,errors=0,memoryEnabled=false,visible=[],memory={},expected=0,profile='auto',behavior={},local=1,network=1,override=null,effective=0,relation={},outcomes={},patterns={},interpretations={},mapRegions=[],sceneId=null,outcomeTest=false}={}){
+// The GM's authored starting profile is a narrative reference, not a scored experience.
+export const initialKnowledgeLimit=4000;
+export function normalizeInitialKnowledge(value){
+  if(typeof value!=='string')throw new Error('Wiedza początkowa musi być tekstem.');
+  const text=value.trim();
+  if(text.length>initialKnowledgeLimit)throw new Error('Wiedza początkowa: maksymalnie 4000 znaków.');
+  return text;
+}
+export function knowledgeSnapshot({shared=false,observers=0,errors=0,memoryEnabled=false,visible=[],memory={},expected=0,profile='auto',behavior={},local=1,network=1,override=null,effective=0,relation={},outcomes={},patterns={},interpretations={},mapRegions=[],sceneId=null,outcomeTest=false,initialKnowledge=''}={}){
   const valid=Boolean(shared&&observers>0&&!errors);
   const seen=valid?visible:[];
   const knownIds=new Set(seen.map(t=>t.id));
@@ -32,6 +40,7 @@ export function knowledgeSnapshot({shared=false,observers=0,errors=0,memoryEnabl
   },{total:0,success:0,partial:0,failure:0,unknown:0});
   const taskReview=taskReviewJournal(outcomes);
   return {
+    initialKnowledge:typeof initialKnowledge==='string'?initialKnowledge:'',
     observation:{
       available:valid,reason:!shared?'disabled':errors?'error':!observers?'noObservers':null,observers:Math.max(0,Number(observers)||0),
       contacts:valid?seen.map(t=>({name:String(t.name??'Kontakt')})):null
