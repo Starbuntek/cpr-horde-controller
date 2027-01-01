@@ -99,3 +99,17 @@ test('Starting RPG profile is an authored narrative reference, separate from rev
  assert.match(knowledgeMarkup(s),/&lt;fictional&gt;/);assert.doesNotMatch(knowledgeMarkup(s),/<fictional>/);
  assert.match(panelMarkup(),/data-initial-knowledge/);
 });
+
+test('Narrative scene goals validate region references and display unavailable zones safely',async()=>{
+ const {buildSceneObjective,objectiveView}=await import('../scripts/scene-objective.mjs');
+ const {objectiveEditorMarkup,objectiveMarkup}=await import('../scripts/panel.mjs');
+ const regions=[{id:'one',name:'<Room>'},{id:'two',name:'Second'}];
+ const input={title:'<Game objective>',completion:'GM decides',status:'active',priority:'normal',regionIds:['one','one','two']};
+ const o=buildSceneObjective(input,regions);assert.equal(o.regions.length,2);
+ assert.throws(()=>buildSceneObjective({...input,regionIds:['outside']},regions),/region/);
+ assert.throws(()=>buildSceneObjective({...input,title:''},regions),/Wpisz cel/);
+ const view=objectiveView(o,[{id:'one',name:'Renamed'}]);assert.deepEqual(view.regions,[{name:'Renamed',available:true},{name:'Second',available:false}]);
+ assert.match(objectiveMarkup(view),/&lt;Game objective&gt;/);assert.match(objectiveMarkup(view),/niedostępny/);
+ assert.match(objectiveEditorMarkup('Scene',o,regions),/&lt;Room&gt;/);
+ assert.equal(knowledgeSnapshot({sceneObjective:view}).sceneObjective,view);
+});

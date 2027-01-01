@@ -1005,3 +1005,25 @@ test('GM-only signal review remains in its fictional test journal and cannot cha
   assert.deepEqual(tokens.map(t=>[t.id,t.document.x,t.document.y]),coords);
  }finally{await api.setOutcomeTestMode(false);await game.settings.set(ns,'testOutcomeJournal',oldTest);await game.settings.set(ns,'outcomeJournal',oldCampaign);}
 });
+
+test('Scene RPG objective is GM-authored metadata, stays scene-local and cannot change gameplay',async()=>{
+ const ns='cpr-horde-controller',old=game.settings.get(ns,'sceneObjectives'),original=scene.regions;
+ const doc={id:'objective-room',name:'Fictional objective region',getFlag:(_ns,k)=>k==='generatedRegion'?true:undefined};
+ scene.regions={contents:[doc]};
+ const memory=JSON.stringify(scene.getFlag(ns,'memory')),coords=tokens.map(t=>[t.id,t.document.x,t.document.y]);
+ const keys=['developmentStats','outcomeJournal','testOutcomeJournal','relationJournal','patternJournal','developmentJournal'],values=keys.map(k=>JSON.stringify(game.settings.get(ns,k)));
+ const input={title:'Example board goal',completion:'GM decides',status:'active',priority:'normal',regionIds:[doc.id]};
+ try{
+  game.user.isGM=false;try{await assert.rejects(api.setSceneObjective(input),/Tylko MG/);}finally{game.user.isGM=true;}
+  await assert.rejects(api.setSceneObjective(input,'wrong-scene'),/Scena/);
+  const goal=await api.setSceneObjective(input,scene.id,null);
+  assert.equal(api.aresKnowledge().sceneObjective.title,goal.title);
+  await assert.rejects(api.setSceneObjective(input,scene.id,null),/zmieniony/);
+  canvas.scene={...scene,id:'separate-test-scene'};
+  try{assert.equal(api.aresKnowledge().sceneObjective,null);}
+  finally{canvas.scene=scene;}
+  assert.deepEqual(keys.map(k=>JSON.stringify(game.settings.get(ns,k))),values);
+  assert.equal(JSON.stringify(scene.getFlag(ns,'memory')),memory);
+  assert.deepEqual(tokens.map(t=>[t.id,t.document.x,t.document.y]),coords);
+ }finally{canvas.scene=scene;scene.regions=original;await game.settings.set(ns,'sceneObjectives',old);}
+});

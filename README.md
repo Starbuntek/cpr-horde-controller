@@ -354,3 +354,7 @@ Przycisk wyboru jednej propozycji jest nieaktywny, gdy nie ma dokładnie jednej 
 ### 0.3.53 - Ocena sygnału RPG
 - Przy ocenie zamkniętego zadania sprawdzenia dywersji MG może opcjonalnie wskazać: rzeczywiste zdarzenie, fałszywy alarm, nierozstrzygnięte. Ocena niezależna od powodzenia zadania. Brak wyboru i wcześniejsze wpisy pozostają nieocenione; brak kontaktu nie oznacza fałszywego alarmu.
 - Analiza zlicza jawne oceny zadania, historia i opisowe wnioski pokazują etykiety źródłowe. Oba dzienniki pozostają oddzielne. Żadnej zmiany zachowania, alarmu ani mechaniki ruchu.
+
+### 0.3.54 - Cele sceny RPG
+- W Sesji przycisk Cele sceny RPG otwiera edytor aktualnego celu, warunku ukończenia, priorytetu, stanu i opcjonalnych oznaczonych regionów bieżącej sceny. Zapis osobny dla każdej sceny; edycja nie usuwa regionów ani nie zmienia NPC.
+- Analiza pokazuje zadeklarowany przez MG cel, istniejące oraz niedostępne regiony. Tylko metadane fabularne, bez automatycznej zmiany planera, alarmu lub stanu zadania.
