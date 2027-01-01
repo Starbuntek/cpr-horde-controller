@@ -376,3 +376,7 @@ Przycisk wyboru jednej propozycji jest nieaktywny, gdy nie ma dokładnie jednej 
 
 ### 0.3.59 - Pauza i obrót tokenów RPG
 - Opcjonalny krok w trybie patrolu regionów: po rzeczywistym dotarciu do regionu NPC w następnym zatwierdzonym kroku pozostaje na swoim polu i obraca token o 90 stopni. Inne tokeny kontynuują swój zwykły krok. Obrót używa zwykłej widoczności Foundry; nie zmienia zasięgu ani kąta widzenia. Cofnięcie przywraca pozycję/obrót i znacznik pauzy. Bez automatycznych ataków.
+
+### 0.3.60 - Kolejka natywnych rzutów NPC RPG
+- Pierwszy etap automatyzacji turowej: w Sesji otwórz Zbiorcze rzuty NPC RPG, wybierz przedmiot dla każdego oznaczonego NPC i otwórz dialogi CPR kolejno. Obsługiwana jawnie wersja systemu 0.92.4. NPC z właścicielem-graczem i przypisane postacie graczy są wykluczone.
+- Rzut wykonuje standardowy dialog i mechanizm CPR; może normalnie zużyć amunicję po zatwierdzeniu przez MG. Anulowanie zatrzymuje kolejkę. Brak automatycznego naliczania obrażeń, wyboru celów, modyfikacji zasad, przyspieszania inicjatywy lub ponownego rzutu po błędzie. Próby integracyjne z atrapami systemu.

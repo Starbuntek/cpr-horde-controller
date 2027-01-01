@@ -1,3 +1,4 @@
+import { nativeQueueItems, executeNativeQueue, supportedCprVersion } from './rpg-roll-queue.mjs';
 import { buildSceneObjective, objectiveView, buildProtectedRooms, protectedRoomView } from './scene-objective.mjs';
 import { openRegionEditor, previewMapRegions, createMapRegions } from './region-editor.mjs';
 import { planHorde, planSearch, overlaps, selectStepBatch, planNoise } from './planner.mjs';
@@ -14,14 +15,14 @@ import { appendPattern, emptyPatterns, emptyInterpretations, reviewHypothesis, v
 import { limitBehavior, defaultDomains, normalizeDomains, domainCapabilities, appendExperience } from './development.mjs';
 import { emptyMemory, observeMemory, memoryView, forgetLastPositions, setHostility, checkMemory, updateRoomMemory, updateInspectionMemory, cameraSweep, nextCamera, aresBehavior, alertLevel, setNoise, mergedAlertLevel, localBroadcastLevel, nextSharedAlert, networkBehavior } from './memory.mjs';
 import { collectRoutes, collectRegionPatrolRoutes, regionPatrolRoute, routeName, patrolWeight, regularRoutes, planPatrol, planRegionPatrolWithPause, planAdaptivePatrol, advancePatrolHistory, autoAssignRoutes, planGuards, protectedPatrolIds } from './patrol.mjs';
-import { escape, panelMarkup, experienceMarkup, relationMarkup, outcomesMarkup, pendingOutcomeOptionsMarkup, regionReviewOptions, activeTaskMarkup, patternJournalMarkup, proposalMarkup, knowledgeMarkup, domainProgressMarkup, patrolEditorMarkup, objectiveMarkup, objectiveEditorMarkup, protectedRoomsMarkup, protectedRoomsEditorMarkup, alertMeterMarkup, metricsMarkup, detectedMarkup, tokenLabels, stateMarkup, visibilityMarkup, membersMarkup, planMarkup, riskMarkup, memoryMarkup, patrolMarkup } from './panel.mjs';
+import { escape, panelMarkup, experienceMarkup, relationMarkup, outcomesMarkup, pendingOutcomeOptionsMarkup, regionReviewOptions, activeTaskMarkup, patternJournalMarkup, proposalMarkup, knowledgeMarkup, domainProgressMarkup, patrolEditorMarkup, objectiveMarkup, objectiveEditorMarkup, protectedRoomsMarkup, protectedRoomsEditorMarkup, rollQueueMarkup, alertMeterMarkup, metricsMarkup, detectedMarkup, tokenLabels, stateMarkup, visibilityMarkup, membersMarkup, planMarkup, riskMarkup, memoryMarkup, patrolMarkup } from './panel.mjs';
 
 // Identyfikator modułu jest również przestrzenią nazw dla flag i ustawień Foundry.
 const ID = 'cpr-horde-controller';
 const FLAG = 'role';
 let panel = null;
 let patrolEditor=null;
-let objectiveEditor=null,protectedRoomsEditor=null;
+let objectiveEditor=null,protectedRoomsEditor=null,rollQueueEditor=null;
 let draft = null; // plan czekający na akceptację MG
 let last = null; // pozycje pozwalające cofnąć ostatni ruch
 let lastPlan = null;
@@ -299,6 +300,57 @@ function openProtectedRoomsEditor(){
     },close:()=>{protectedRoomsEditor=null;}
   },{width:540,resizable:true});
   protectedRoomsEditor.render(true);
+}
+// Only NPCs explicitly marked by the GM; never the player characters.
+function rollQueueMembers(){
+  gm();
+  const pcIds=new Set((game.users??[]).filter(u=>!u.isGM&&u.character).map(u=>u.character.id));
+  return horde().filter(t=>!pcIds.has(t.document.actorId)&&!t.actor.hasPlayerOwner);
+}
+function nativeQueueRoster(){
+  return rollQueueMembers().map(t=>({id:t.id,name:t.name,items:nativeQueueItems(t.actor)}));
+}
+function currentNativeItem(entry,sceneId){
+  gm();if(canvas.scene.id!==sceneId)throw new Error('Zmieniono scenę.');
+  const token=rollQueueMembers().find(t=>t.id===entry.tokenId);
+  const item=token?.actor?.items?.get?.(entry.itemId)??Array.from(token?.actor?.items?.contents??token?.actor?.items??[]).find(i=>i.id===entry.itemId);
+  if(!token||!item||!nativeQueueItems(token.actor).some(i=>i.id===item.id))throw new Error('Nieaktualny wybór NPC lub przedmiotu RPG.');
+  return {token,actor:token.actor,item};
+}
+async function runNativeRollQueue(rows,sceneId,stillOpen=()=>true){
+  gm();
+  if(game.system?.id!=='cyberpunk-red-core'||game.system?.version!==supportedCprVersion)throw new Error('Ten adapter sprawdzono dla CPR Core 0.92.4.');
+  const route=foundry.utils.getRoute('systems/cyberpunk-red-core/modules/chat/cpr-chat.js');
+  const {default:chat}=await import(new URL(route,window.location.href).href);
+  if(typeof chat?.RenderRollCard!=='function')throw new Error('Nie znaleziono systemowej karty rzutu CPR.');
+  return executeNativeQueue(rows,{resolve:entry=>{if(!stillOpen())throw new Error('Zamknięto panel kolejki.');return currentNativeItem(entry,sceneId);},speaker:(token,actor)=>ChatMessage.getSpeaker({actor,token:token.document,scene:canvas.scene}),render:roll=>chat.RenderRollCard(roll)});
+}
+function openNativeRollQueue(){
+  gm();if(rollQueueEditor?.rendered){rollQueueEditor.bringToTop();return;}
+  const sceneId=canvas.scene.id,roster=nativeQueueRoster(),supported=game.system?.id==='cyberpunk-red-core'&&game.system?.version===supportedCprVersion;
+  let running=false,closed=false;
+  rollQueueEditor=new Dialog({
+    title:'Zbiorcze rzuty NPC RPG',content:rollQueueMarkup(canvas.scene.name??'Scena',roster,supported),buttons:{close:{label:'Zamknij'}},
+    render:html=>{
+      html.closest('.window-app').addClass('cpr-horde-dialog');
+      html.on('click','[data-roll-queue-execute]',async()=>{
+        if(running||busy||!supported)return;
+        const rows=html.find('[data-roll-queue-choice]').toArray().filter(el=>el.value).map(el=>({tokenId:el.dataset.rollQueueChoice,itemId:el.value}));
+        if(!rows.length)return warn('Najpierw wybierz co najmniej jedną akcję NPC.');
+        running=true;busy=true;refresh();html.find('[data-roll-queue-execute], [data-roll-queue-choice]').prop('disabled',true);
+        html.find('[data-roll-queue-result]').text('Przetwarzanie dialogów CPR…');
+        try{
+          const result=await runNativeRollQueue(rows,sceneId,()=>!closed);
+          const suffix=result.status==='cancelled'?' Kolejka przerwana przez MG.':result.status==='failed'?' Przerwano: '+result.message+' Sprawdź ostatnią kartę; nie ponawiaj automatycznie.':' Zakończono kolejkę.';
+          html.find('[data-roll-queue-result]').text('Wysłane rzuty: '+result.completed+'/'+result.total+'.'+suffix);
+          // No accidental repeated rolls: each new queue requires explicit choices.
+          html.find('[data-roll-queue-choice]').val('');
+        }catch(error){html.find('[data-roll-queue-result]').text(error.message??String(error));}
+        finally{running=false;busy=false;refresh();html.find('[data-roll-queue-execute], [data-roll-queue-choice]').prop('disabled',false);}
+      });
+    },close:()=>{closed=true;rollQueueEditor=null;}
+  },{width:620,resizable:true});
+  rollQueueEditor.render(true);
 }
 function aresKnowledge(state=visionState(),view=memoryViewFor(state),behavior=behaviorFor(state)){
   gm();
@@ -1426,6 +1478,7 @@ function open() {
       html.on('change','[data-domain]',ev=>run(()=>setDevelopmentStat(ev.currentTarget.dataset.domain,Number(ev.currentTarget.value))));
       html.on('click','[data-action]', ev => {
         const name=ev.currentTarget.dataset.action;
+        if(name==='roll-queue-editor'){if(!busy)openNativeRollQueue();return;}
         if(name==='protected-rooms-editor'){if(!busy)openProtectedRoomsEditor();return;}
         if(name==='scene-objective-editor'){
           if(!busy)openSceneObjectiveEditor();return;
@@ -1576,7 +1629,7 @@ Hooks.once('init', () => {
   });
 });
 Hooks.once('ready', () => {
-  if (game.user.isGM) game.modules.get(ID).api = { open, openPatrolEditor, openSceneObjectiveEditor, setSceneObjective, openProtectedRoomsEditor, setProtectedRooms, setRegionPatrolEnabled, setRegionLookEnabled, openRegionEditor, previewMapRegions, createMapRegions, autoAssignPatrols, includePatrol, reportAggression, reportNoise, clearNoise, setAlertOverride, setDevelopmentStat, setInitialKnowledge, addExperience, recordRelation, recordPattern, resolveHypothesis, setAutoProposals, resolveObservationProposal, relationAssessment, resolveRelation, recordOutcome, skipOutcome, finishTask, setOutcomeTestMode, resolveOutcomeLesson, decisionReport, aresKnowledge, setAlertGroup, resetSceneAlert, resetAlertNetwork, broadcastAlertNetwork, mark, plan, apply, undo, initiative, autoTargets, visionState, markZone, setThreat, observe, stepObservation, stepAres, configureCamera, resetMemory, clearLastPositions, markPatrolPoints, createPatrolPointAt, setPatrolWeight, setProfile, setPanelView, assignPatrol, clearPatrol };
+  if (game.user.isGM) game.modules.get(ID).api = { open, openPatrolEditor, openSceneObjectiveEditor, setSceneObjective, openProtectedRoomsEditor, setProtectedRooms, openNativeRollQueue, nativeQueueRoster, setRegionPatrolEnabled, setRegionLookEnabled, openRegionEditor, previewMapRegions, createMapRegions, autoAssignPatrols, includePatrol, reportAggression, reportNoise, clearNoise, setAlertOverride, setDevelopmentStat, setInitialKnowledge, addExperience, recordRelation, recordPattern, resolveHypothesis, setAutoProposals, resolveObservationProposal, relationAssessment, resolveRelation, recordOutcome, skipOutcome, finishTask, setOutcomeTestMode, resolveOutcomeLesson, decisionReport, aresKnowledge, setAlertGroup, resetSceneAlert, resetAlertNetwork, broadcastAlertNetwork, mark, plan, apply, undo, initiative, autoTargets, visionState, markZone, setThreat, observe, stepObservation, stepAres, configureCamera, resetMemory, clearLastPositions, markPatrolPoints, createPatrolPointAt, setPatrolWeight, setProfile, setPanelView, assignPatrol, clearPatrol };
 });
 Hooks.on('getSceneControlButtons', controls => {
   if (!game.user.isGM) return;
@@ -1587,7 +1640,7 @@ Hooks.on('getSceneControlButtons', controls => {
   const regions=controls.find(c=>['region','regions'].includes(c.name)||c.layer==='regions');
   if(regions)regions.tools.push({name:'cpr-region-editor',title:'Automatyczne Regiony RPG',icon:'fas fa-draw-polygon',button:true,onClick:openRegionEditor});
 });
-Hooks.on('canvasReady', () => { if(objectiveEditor?.rendered)objectiveEditor.close();if(protectedRoomsEditor?.rendered)protectedRoomsEditor.close();visibilityBaseline=null; cancelPatrolPlacement();draft=null; last=null; lastPlan=null; priorityId=null; targetMode='auto'; visionCache=null; refresh();queueObservation(); });
+Hooks.on('canvasReady', () => { if(objectiveEditor?.rendered)objectiveEditor.close();if(protectedRoomsEditor?.rendered)protectedRoomsEditor.close();if(rollQueueEditor?.rendered)rollQueueEditor.close();visibilityBaseline=null; cancelPatrolPlacement();draft=null; last=null; lastPlan=null; priorityId=null; targetMode='auto'; visionCache=null; refresh();queueObservation(); });
 Hooks.on('updateToken', () => { if (!busy) { draft=null; refresh();queueObservation(); } });
 Hooks.on('createToken', () => { draft=null; refresh();queueObservation(); });
 Hooks.on('deleteToken', () => { draft=null; refresh();queueObservation(); });

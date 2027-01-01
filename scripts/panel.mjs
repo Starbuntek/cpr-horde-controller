@@ -23,7 +23,7 @@ function domainCardMarkup(key){
 export function panelMarkup({hasMembers=false,debug=false}={}) {
   const view=debug?'debug':'session';
   return `<section class="cpr-horde" data-view="${view}">
-    <header class="hc-header"><div><span class="hc-eyebrow">NARZĘDZIA MISTRZA GRY</span><h2>Sterowanie grupą NPC</h2><p>Planowanie ruchu na aktualnej scenie</p></div><span class="hc-version">v0.3.59 · CPR</span></header>
+    <header class="hc-header"><div><span class="hc-eyebrow">NARZĘDZIA MISTRZA GRY</span><h2>Sterowanie grupą NPC</h2><p>Planowanie ruchu na aktualnej scenie</p></div><span class="hc-version">v0.3.60 · CPR</span></header>
     <div class="hc-outcome-mode"><strong data-outcome-mode-status>Dziennik kampanii</strong><button type="button" data-action="outcome-mode-toggle" aria-pressed="false">Włącz testowe oceny</button></div>
     <nav class="hc-view-switch" aria-label="Widok panelu">
       <button type="button" data-action="view-session" aria-pressed="${!debug}"><i class="fas fa-dice" aria-hidden="true"></i> Sesja</button>
@@ -140,6 +140,7 @@ export function panelMarkup({hasMembers=false,debug=false}={}) {
         <div class="hc-experience"><div data-region-patrol-status aria-live="polite"></div>${button('region-patrol-toggle','Włącz patrole po regionach RPG','route','hc-subtle')}${button('region-look-toggle','Włącz pauzy i obrót tokenów','sync','hc-subtle')}</div>
         <div class="hc-fields hc-session-fields"><label>Profil<select data-mode><option value="rush">Wręcz — koordynacja</option><option value="cover">Wręcz + osłony</option><option value="retreat">Wycofanie — bieg (2× MOVE)</option><option value="charge">Szarża — 2× MOVE + atak</option><option value="search">Poszukiwanie ostatniej pozycji</option><option value="patrol">Patrol po trasie</option><option value="auto">Ares — automatyczna reakcja</option></select></label><label>Reakcja Aresa na alarm <select data-alarm-response><option value="hold">Czekaj na MG</option><option value="rush">Wręcz</option><option value="cover">Wręcz + osłony</option><option value="retreat">Wycofanie</option><option value="charge">Szarża (reguła kampanii)</option></select></label></div>
         <div class="hc-command-buttons hc-main-commands">${button('step-ares','Krok','step-forward','hc-primary')}${button('apply','Wykonaj ruch','play','hc-execute')}${button('undo','Cofnij ruch','undo')}</div>
+        <div class="hc-experience">${button('roll-queue-editor','Zbiorcze rzuty NPC RPG','dice','hc-subtle')}</div>
         <div class="hc-experience"><div data-active-task aria-live="polite"></div>${button('task-finish','Zakończ zadanie do oceny','flag-checkered')}</div>
         <div class="hc-secondary-commands">${button('plan','Przelicz bez kroku','route','hc-subtle')}${button('clear-last-positions','Wyczyść ostatnie pozycje','eraser','hc-subtle')}<span data-debug-only>${button('select-auto','Tryb Aresa','brain','hc-subtle')}</span></div>
         <div class="hc-hostility"><span data-hostility class="hc-help"></span>${button('report-aggression','Agresja drużyny','exclamation-triangle','hc-aggression')}${button('clear-aggression','Zakończ wrogość','handshake','hc-subtle')}</div><div data-assignments class="hc-assignments"></div>
@@ -189,7 +190,7 @@ export function panelMarkup({hasMembers=false,debug=false}={}) {
 
 export function patrolEditorMarkup(){
   return `<section class="cpr-horde hc-patrol-editor">
-    <header class="hc-header"><div><span class="hc-eyebrow">TILE CONTROLS</span><h2>Edytor patroli Aresa</h2><p>Waga 0: punkt poszukiwania. Wagi 1–5: patrol.</p></div><span class="hc-version">v0.3.59 · CPR</span></header>
+    <header class="hc-header"><div><span class="hc-eyebrow">TILE CONTROLS</span><h2>Edytor patroli Aresa</h2><p>Waga 0: punkt poszukiwania. Wagi 1–5: patrol.</p></div><span class="hc-version">v0.3.60 · CPR</span></header>
     <div class="hc-section"><h3>Punkty patrolowe</h3><div class="hc-section-body">
       <div class="hc-fields"><label>Trasa<input data-patrol-name list="hc-patrol-route-options" type="text" maxlength="40" value="Patrol A"><datalist id="hc-patrol-route-options" data-patrol-options></datalist></label><label>Waga (0–5; 0 = szukanie)<input type="number" data-patrol-weight min="0" max="5" value="3"></label><label>Nr istniejącego Tile (0 = następny)<input type="number" data-patrol-order min="0" max="9999" value="0"></label><label>Losowe pole wokół punktu (0–2)<input type="number" data-point-tolerance min="0" max="2" value="1"></label><label>Strategia<select data-patrol-strategy><option value="ordered">Stała kolejność</option><option value="adaptive">Zmienne priorytety</option></select></label></div>
       <div class="hc-action-grid">${button('patrol-create','Umieść punkty patrolu','map-marker-alt','hc-primary')}${button('search-create','Umieść punkty poszukiwań','search','hc-primary')}${button('patrol-point','Oznacz istniejący Tile','map-pin')}${button('patrol-weight','Zmień wagę','sliders-h')}${button('patrol-unpoint','Usuń oznaczenie Tile','eraser')}</div>
@@ -376,6 +377,12 @@ export function protectedRoomsEditorMarkup(sceneName,stored=[],regions=[]){
   return '<section class="cpr-horde"><h3>'+escape(sceneName)+'</h3>'+help('Wybierz pomieszczenia, których wejście przez obce postacie ma być ograniczone fabularnie. To oznaczenie RPG i informacja o widocznych kontaktach, nie blokada ruchu ani automatyczna reakcja.')+
     '<label>Chronione regiony (Ctrl + klik)<select data-protected-regions multiple size="8">'+options.map(r=>'<option value="'+escape(r.id)+'" '+(selected.has(r.id)?'selected':'')+'>'+escape(r.name)+'</option>').join('')+'</select></label>'+
     '<button type="button" class="hc-primary" data-protected-save>Zapisz chronione pomieszczenia</button></section>';
+}
+export function rollQueueMarkup(sceneName,roster=[],supported=false){
+  return '<section class="cpr-horde"><h3>'+escape(sceneName)+'</h3>'+help('Wybierz po jednym zwykłym rzucie RPG dla wybranych NPC. To kolejka natywnych dialogów CPR, nie automatyczna walka. Każdy dialog zatwierdza MG. System może zużyć amunicję; obrażenia rozliczasz sam. Nie wybiera celów ani nie zmienia inicjatywy.')+
+    (supported?'':help('Adapter wymaga Cyberpunk RED Core 0.92.4.'))+
+    (roster.length?'<div class="hc-experience-list">'+roster.map(r=>'<label>'+escape(r.name)+'<select data-roll-queue-choice="'+escape(r.id)+'" '+(!r.items.length||!supported?'disabled':'')+'><option value="">Pomiń NPC</option>'+r.items.map(i=>'<option value="'+escape(i.id)+'">'+escape(i.name)+'</option>').join('')+'</select></label>').join('')+'</div>':help('Brak dostępnych NPC hordy.'))+
+    '<button type="button" class="hc-primary" data-roll-queue-execute '+(!supported||!roster.some(r=>r.items.length)?'disabled':'')+'>Otwórz wybrane dialogi CPR</button><div data-roll-queue-result aria-live="polite"></div></section>';
 }
 export function knowledgeMarkup(value){
   const {observation:o,memory:m,inference:i,judgment:j,decision:d,experiences=[],outcomeReasons:reasonReview=[],signalReview:signalSummary=null,sceneExperiences=[],lessons=[],lessonHistory=[],outcomeTest=false,legacyOutcomes=0,patterns=[],hypotheses=[],regions=[],initialKnowledge='',sceneObjective=null,protectedRooms=[]}=value;

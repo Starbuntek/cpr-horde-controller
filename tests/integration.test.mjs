@@ -1091,3 +1091,14 @@ test('Approved RPG patrol pause applies only rotation and is reversible without 
   await api.undo();assert.equal(a.document.rotation,315);assert.equal(a.document.getFlag(ns,'regionLookPending'),true);assert.deepEqual([a.document.x,a.document.y],position);
  }finally{canvas.regions=oldRegions;await restore(scene,'regionPatrolEnabled',oldRegion);await restore(scene,'regionLookEnabled',oldLook);await restore(scene,'alertOverride',oldOverride);await restore(a.document,'regionLookPending',oldPending);await restore(a.document,'patrolExcluded',oldExcluded);await restore(b.document,'patrolExcluded',oldBExcluded);await a.document.update({rotation:oldRotation});await game.settings.set(ns,'mode',oldMode);}
 });
+
+test('Native RPG queue roster excludes assigned PCs and player-owned actors',async()=>{
+ const oldUsers=game.users,oldItems=a.actor.items,oldOwner=a.actor.hasPlayerOwner,oldBItems=b.actor.items,oldBOwner=b.actor.hasPlayerOwner;
+ const item={id:'w',type:'weapon',name:'Example RPG item',createRoll(){},confirmRoll(){}};
+ try{
+  a.actor.items=[item];b.actor.items=[item];a.actor.hasPlayerOwner=false;b.actor.hasPlayerOwner=true;game.users=[];
+  assert.ok(api.nativeQueueRoster().some(r=>r.id==='a'&&r.items[0].id==='w'));assert.ok(!api.nativeQueueRoster().some(r=>r.id==='b'));
+  game.users=[{isGM:false,character:{id:a.document.actorId}}];assert.ok(!api.nativeQueueRoster().some(r=>r.id==='a'));
+  game.user.isGM=false;try{assert.throws(()=>api.nativeQueueRoster(),/Tylko MG/);}finally{game.user.isGM=true;}
+ }finally{game.users=oldUsers;a.actor.items=oldItems;a.actor.hasPlayerOwner=oldOwner;b.actor.items=oldBItems;b.actor.hasPlayerOwner=oldBOwner;}
+});
