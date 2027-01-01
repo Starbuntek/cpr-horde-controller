@@ -1279,3 +1279,28 @@ test('RPG signal-card reviews affect only future game signals of that type, sepa
   settings.clear();for(const [k,v] of oldSettings)settings.set(k,v);
  }
 });
+
+test('MG-only character RPG journal persists independently of map and group relation, with isolated test data',async()=>{
+  const keys=['characterRelationJournal','testCharacterRelationJournal','outcomeTestMode'];
+  const original=keys.map(k=>[k,settings.get(k)]);
+  const group=settings.get('relationJournal'),flags=JSON.stringify([...sceneFlags]),positions=tokens.map(t=>[t.id,t.document.x,t.document.y]);
+  try{
+    await api.setOutcomeTestMode(false);
+    await api.recordCharacterRelation('Fictional NPC A','dialogue','First contact');
+    await api.recordCharacterRelation('Fictional NPC A','aid');
+    assert.equal(api.characterRelationAssessment().characters[0].stance,'open');
+    await api.setOutcomeTestMode(true);
+    assert.equal(api.characterRelationAssessment().characters.length,0);
+    await api.recordCharacterRelation('Fictional NPC B','aggression');
+    assert.equal(api.characterRelationAssessment().characters[0].character,'Fictional NPC B');
+    await api.setOutcomeTestMode(false);
+    assert.equal(api.characterRelationAssessment().characters[0].character,'Fictional NPC A');
+    assert.deepEqual(settings.get('relationJournal'),group);
+    // Mode switching may update unrelated state; the record itself leaves scene flags and positions untouched.
+    const before=JSON.stringify([...sceneFlags]);
+    await api.recordCharacterRelation('Fictional NPC A','neutral');
+    assert.equal(JSON.stringify([...sceneFlags]),before);
+    assert.deepEqual(tokens.map(t=>[t.id,t.document.x,t.document.y]),positions);
+    game.user.isGM=false;await assert.rejects(api.recordCharacterRelation('NPC','aid'),/Tylko MG/);
+  }finally{game.user.isGM=true;for(const [k,v] of original)settings.set(k,v);}
+});

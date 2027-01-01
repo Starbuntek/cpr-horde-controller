@@ -441,3 +441,7 @@ W trakcie patrolu każdy faktycznie wykonywany krok ustawia obrót w stronę nas
 
 ### v0.3.80
 - Abstract tabletop RPG signal-card credibility: explicitly mark completed fictional events as confirmed, false or unresolved. Each new game signal rolls a d6 once; repeated false results can increase the chance to skip a game signal, with GM override and independent type histories. Campaign/test game ledgers are separate. No contact or hostility is inferred from this mechanic.
+
+## 0.3.81 — Pamięć fabularna postaci RPG
+
+W panelu Sesja rozwiń **Pamięć fabularna poszczególnych postaci RPG**. Wpisz stałą nazwę lub pseudonim fikcyjnej postaci (wielkość liter nie ma znaczenia), wybierz zdarzenie potwierdzone przez MG i opcjonalnie opisz je. Każda postać ma własne wpisy, liczniki, ocenę zaufania fabularnego oraz ostatnie trzy zdarzenia. Behawiorystyka wpływa na interpretację samoobrony. Dziennik kampanii działa między scenami; tryb testowy ma odrębne wpisy. Dotychczasowa ocena drużyny i pamięć mapy są niezależne. Dziennik nie odczytuje kart, nie zmienia alarmu, ruchu, statystyk ani działań w grze.

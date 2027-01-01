@@ -16,11 +16,12 @@ import { decisionReport as buildDecisionReport } from './diagnostics.mjs';
 import { knowledgeSnapshot, contactInterruptionMessage, normalizeInitialKnowledge } from './knowledge.mjs';
 import { appendOutcome, emptyOutcomes, planOutcomeContext, activeOutcomeTask, addTaskStep, undoTaskStep, finishOutcomeTask, pendingOutcomes, pendingOutcomeLimit, removePendingOutcome, resolvePendingOutcome, newRegionProposals, reviewOutcomeLesson } from './outcomes.mjs';
 import { appendRelation, assessRelations, emptyRelations } from './relations.mjs';
+import {appendCharacterRelation,emptyCharacterRelations,summarizeCharacterRelations} from './character-relations.mjs';
 import { appendPattern, emptyPatterns, emptyInterpretations, reviewHypothesis, visibilityProposals, enqueueProposals, resolveProposal } from './patterns.mjs';
 import { limitBehavior, defaultDomains, normalizeDomains, domainCapabilities, appendExperience } from './development.mjs';
 import { emptyMemory, observeMemory, memoryView, forgetLastPositions, setHostility, checkMemory, updateRoomMemory, updateInspectionMemory, cameraSweep, nextCamera, aresBehavior, alertLevel, setNoise, mergedAlertLevel, localBroadcastLevel, nextSharedAlert, networkBehavior } from './memory.mjs';
 import { collectRoutes, collectRegionPatrolRoutes, regionPatrolRoute, routeName, patrolWeight, regularRoutes, planPatrol, planRegionPatrolWithPause, regionLookDistance, regionLookAfterMove, planAdaptivePatrol, advancePatrolHistory, autoAssignRoutes, planGuards, protectedPatrolIds } from './patrol.mjs';
-import { escape, panelMarkup, experienceMarkup, relationMarkup, outcomesMarkup, pendingOutcomeOptionsMarkup, regionReviewOptions, activeTaskMarkup, patternJournalMarkup, proposalMarkup, knowledgeMarkup, domainProgressMarkup, patrolEditorMarkup, objectiveMarkup, objectiveEditorMarkup, protectedRoomsMarkup, protectedRoomsEditorMarkup, rollQueueMarkup, npcTaskEditorMarkup, npcTaskRosterMarkup, patrolJournalMarkup, signalLearningMarkup, alertMeterMarkup, metricsMarkup, detectedMarkup, tokenLabels, stateMarkup, visibilityMarkup, membersMarkup, planMarkup, riskMarkup, memoryMarkup, patrolMarkup } from './panel.mjs';
+import { escape, panelMarkup, experienceMarkup, relationMarkup, characterRelationsMarkup, outcomesMarkup, pendingOutcomeOptionsMarkup, regionReviewOptions, activeTaskMarkup, patternJournalMarkup, proposalMarkup, knowledgeMarkup, domainProgressMarkup, patrolEditorMarkup, objectiveMarkup, objectiveEditorMarkup, protectedRoomsMarkup, protectedRoomsEditorMarkup, rollQueueMarkup, npcTaskEditorMarkup, npcTaskRosterMarkup, patrolJournalMarkup, signalLearningMarkup, alertMeterMarkup, metricsMarkup, detectedMarkup, tokenLabels, stateMarkup, visibilityMarkup, membersMarkup, planMarkup, riskMarkup, memoryMarkup, patrolMarkup } from './panel.mjs';
 
 // Identyfikator modułu jest również przestrzenią nazw dla flag i ustawień Foundry.
 const ID = 'cpr-horde-controller';
@@ -825,6 +826,23 @@ async function resolveRelation(approve,key){
 }
 // Oceny i kolejka zapisują się razem, bez automatycznego rozstrzygania wyniku.
 const outcomeTestMode=()=>game.settings.get(ID,'outcomeTestMode')===true;
+const characterRelationKey=()=>outcomeTestMode()?'testCharacterRelationJournal':'characterRelationJournal';
+function characterRelationAssessment(){
+  gm();return summarizeCharacterRelations(game.settings.get(ID,characterRelationKey()),developmentStats());
+}
+let characterRelationSaving=false;
+async function recordCharacterRelation(character,kind,note=''){
+  gm();
+  if(characterRelationSaving)throw new Error('Trwa zapis zdarzenia. Poczekaj.');
+  characterRelationSaving=true;
+  const key=characterRelationKey();
+  try{
+    const next=appendCharacterRelation(game.settings.get(ID,key),{character,kind,note});
+    await game.settings.set(ID,key,next);
+    refresh();
+    return summarizeCharacterRelations(next,developmentStats());
+  }finally{characterRelationSaving=false;}
+}
 const outcomeJournalKey=()=>outcomeTestMode()?'testOutcomeJournal':'outcomeJournal';
 const activeOutcomes=()=>game.settings.get(ID,outcomeJournalKey());
 async function setOutcomeTestMode(enabled){
@@ -1627,6 +1645,8 @@ function refresh() {
   root.find('[data-detected]').html(detectedMarkup(state.visible,labels,visionEnabled(),memoryEnabled()&&visionEnabled()?view.lost:[]));
   const relation=relationAssessment();
   root.find('[data-relation]').html(relationMarkup(relation,game.settings.get(ID,'relationJournal')));
+  root.find('[data-character-relation-status]').text(outcomeTestMode()?'Dziennik postaci: TEST (odrębny od kampanii)':'Dziennik postaci: KAMPANIA (wspólny dla scen)');
+  root.find('[data-character-relations]').html(characterRelationsMarkup(characterRelationAssessment()));
   root.find('[data-hostility]').text(view.hostile?'Drużyna uznana za wrogą':'Wrogość niezgłoszona');
   root.find('[data-action="report-aggression"]').toggle(!view.hostile);
   root.find('[data-action="clear-aggression"]').toggle(view.hostile);
@@ -1930,6 +1950,11 @@ function open() {
             html.find('[data-relation-note]').val('');
             info('Zapisano obserwację. Alarm pozostaje decyzją MG.');
           },
+          'character-relation-record':async()=>{
+            await recordCharacterRelation(html.find('[data-character-relation-name]').val(),html.find('[data-character-relation-kind]').val(),html.find('[data-character-relation-note]').val());
+            html.find('[data-character-relation-note]').val('');
+            info('Zapisano zdarzenie fabularne postaci. Bez zmiany alarmu.');
+          },
           'relation-approve':()=>resolveRelation(true,ev.currentTarget.dataset.relationKey),
           'relation-dismiss':()=>resolveRelation(false,ev.currentTarget.dataset.relationKey),
           'experience-save':async()=>{
@@ -1973,6 +1998,9 @@ Hooks.once('init', () => {
   game.settings.register(ID,'autoProposals',{name:'Propozycje obserwacji RPG',scope:'client',config:false,type:Boolean,default:false,onChange:()=>{visibilityBaseline=null;}});
   game.settings.register(ID,'patternJournal',{name:'Wzorce obserwacji Aresa',scope:'world',config:false,type:Object,default:emptyPatterns(),onChange:()=>{if(canvas?.ready)refresh();}});
   game.settings.register(ID,'relationJournal',{name:'Obserwacje relacji Aresa',scope:'world',config:false,type:Object,default:emptyRelations(),onChange:()=>{if(canvas?.ready)refresh();}});
+  for(const key of ['characterRelationJournal','testCharacterRelationJournal']){
+    game.settings.register(ID,key,{name:'Pamięć fabularna postaci RPG'+(key.startsWith('test')?' (test)':''),scope:'world',config:false,type:Object,default:emptyCharacterRelations(),onChange:()=>{if(canvas?.ready)refresh();}});
+  }
   game.settings.register(ID,'protectedRooms',{name:'Chronione pomieszczenia RPG',scope:'world',config:false,type:Object,default:{},onChange:()=>{if(canvas?.ready)refresh();}});
   game.settings.register(ID,'sceneObjectives',{name:'Cele scen RPG',scope:'world',config:false,type:Object,default:{},onChange:()=>{if(canvas?.ready)refresh();}});
   game.settings.register(ID,'initialKnowledge',{name:'Wiedza początkowa RPG',scope:'world',config:false,type:String,default:'',onChange:()=>{if(canvas?.ready)refresh();}});
@@ -1999,7 +2027,7 @@ Hooks.once('init', () => {
   });
 });
 Hooks.once('ready', () => {
-  if (game.user.isGM) game.modules.get(ID).api = { open, openPatrolEditor, openSceneObjectiveEditor, setSceneObjective, openProtectedRoomsEditor, setProtectedRooms, openNativeRollQueue, nativeQueueRoster, setRegionPatrolEnabled, setRegionLookEnabled, setRoleplayPause, setNpcTask, npcTasksSnapshot, openNpcTaskEditor, setPlaybackPace, openRegionEditor, previewMapRegions, createMapRegions, autoAssignPatrols, includePatrol, reportAggression, reportNoise, clearNoise, reviewGameSignal, forceActiveGameSignal, setAlertOverride, setDevelopmentStat, setInitialKnowledge, addExperience, recordRelation, recordPattern, resolveHypothesis, setAutoProposals, resolveObservationProposal, relationAssessment, resolveRelation, recordOutcome, skipOutcome, finishTask, setOutcomeTestMode, resolveOutcomeLesson, decisionReport, aresKnowledge, setAlertGroup, resetSceneAlert, resetAlertNetwork, broadcastAlertNetwork, mark, plan, apply, undo, initiative, autoTargets, visionState, doorJournalSnapshot, markZone, setThreat, observe, stepObservation, stepAres, configureCamera, resetMemory, clearLastPositions, markPatrolPoints, createPatrolPointAt, setPatrolWeight, setProfile, setPanelView, assignPatrol, clearPatrol };
+  if (game.user.isGM) game.modules.get(ID).api = { open, openPatrolEditor, openSceneObjectiveEditor, setSceneObjective, openProtectedRoomsEditor, setProtectedRooms, openNativeRollQueue, nativeQueueRoster, setRegionPatrolEnabled, setRegionLookEnabled, setRoleplayPause, setNpcTask, npcTasksSnapshot, openNpcTaskEditor, setPlaybackPace, openRegionEditor, previewMapRegions, createMapRegions, autoAssignPatrols, includePatrol, reportAggression, reportNoise, clearNoise, reviewGameSignal, forceActiveGameSignal, setAlertOverride, setDevelopmentStat, setInitialKnowledge, addExperience, recordRelation, recordCharacterRelation, characterRelationAssessment, recordPattern, resolveHypothesis, setAutoProposals, resolveObservationProposal, relationAssessment, resolveRelation, recordOutcome, skipOutcome, finishTask, setOutcomeTestMode, resolveOutcomeLesson, decisionReport, aresKnowledge, setAlertGroup, resetSceneAlert, resetAlertNetwork, broadcastAlertNetwork, mark, plan, apply, undo, initiative, autoTargets, visionState, doorJournalSnapshot, markZone, setThreat, observe, stepObservation, stepAres, configureCamera, resetMemory, clearLastPositions, markPatrolPoints, createPatrolPointAt, setPatrolWeight, setProfile, setPanelView, assignPatrol, clearPatrol };
 });
 Hooks.on('getSceneControlButtons', controls => {
   if (!game.user.isGM) return;

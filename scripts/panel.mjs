@@ -5,6 +5,7 @@ import { objectiveStates, objectivePriorities, objectivePurposes } from './scene
 import { domainNames, normalizeDomains, defaultDomains, domainProgress } from './development.mjs';
 import { outcomeKinds, outcomeResults, outcomeSummary, pendingOutcomes, executionLabels, activeOutcomeTask, confirmedRegionChecks, outcomeReasons, signalVerdicts } from './outcomes.mjs';
 import { relationEvents } from './relations.mjs';
+import {characterRelationKinds} from './character-relations.mjs';
 import { patternKinds, patternScopes, patternReview, pendingProposals, proposalLimit } from './patterns.mjs';
 export const escape = text => String(text ?? '').replace(/[&<>"']/g,
   c => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[c]));
@@ -31,7 +32,7 @@ function domainCardMarkup(key){
 export function panelMarkup({hasMembers=false,debug=false}={}) {
   const view=debug?'debug':'session';
   return `<section class="cpr-horde" data-view="${view}">
-    <header class="hc-header"><div><span class="hc-eyebrow">NARZĘDZIA MISTRZA GRY</span><h2>Sterowanie grupą NPC</h2><p>Planowanie ruchu na aktualnej scenie</p></div><span class="hc-version">v0.3.80 · CPR</span></header>
+    <header class="hc-header"><div><span class="hc-eyebrow">NARZĘDZIA MISTRZA GRY</span><h2>Sterowanie grupą NPC</h2><p>Planowanie ruchu na aktualnej scenie</p></div><span class="hc-version">v0.3.81 · CPR</span></header>
     <div class="hc-outcome-mode"><strong data-outcome-mode-status>Dziennik kampanii</strong><button type="button" data-action="outcome-mode-toggle" aria-pressed="false">Włącz testowe oceny</button></div>
     <nav class="hc-view-switch" aria-label="Widok panelu">
       <button type="button" data-action="view-session" aria-pressed="${!debug}"><i class="fas fa-dice" aria-hidden="true"></i> Sesja</button>
@@ -162,6 +163,14 @@ export function panelMarkup({hasMembers=false,debug=false}={}) {
           ${button('relation-record','Zapisz obserwację','book','hc-subtle')}
           ${help('Ocena fabularna opiera się wyłącznie na obserwacjach potwierdzonych przez MG. Nie zmienia alarmu samodzielnie.')}
         </details>
+        <details class="hc-relation"><summary>Pamięć fabularna poszczególnych postaci RPG</summary>
+          <div data-character-relation-status aria-live="polite"></div>
+          <label>Postać RPG (nazwa lub stały pseudonim)<input data-character-relation-name type="text" maxlength="80" placeholder="Nazwa postaci, nie gracza"></label>
+          <label>Potwierdzone zdarzenie <select data-character-relation-kind>${Object.entries(characterRelationKinds).map(([k,label])=>`<option value="${k}">${escape(label)}</option>`).join('')}</select></label>
+          <label>Opis (opcjonalny)<input data-character-relation-note type="text" maxlength="500" placeholder="Co Ares zaobserwował?"></label>
+          ${button('character-relation-record','Zapisz zdarzenie postaci','book','hc-subtle')}
+          <div data-character-relations aria-live="polite"></div>
+        </details>
         <div class="hc-noise-controls"><label>Rodzaj zdarzenia RPG <select data-noise-kind>${Object.entries(signalKinds).map(([k,label])=>`<option value="${k}">${escape(label)}</option>`).join('')}</select></label><label>Dywersja (kroki) <input data-noise-ttl type="number" min="1" max="60" value="8" aria-label="Czas dywersji"></label>${button('noise-placement','Wskaż dywersję','map-marker-alt','hc-subtle')}${button('clear-noise','Anuluj sygnał','times','hc-subtle')}<span data-noise-status class="hc-help" aria-live="polite"></span></div><div class="hc-experience" data-rpg-signal-learning aria-live="polite"></div>
         <div data-plan aria-live="polite"></div>
       </div>
@@ -201,7 +210,7 @@ export function panelMarkup({hasMembers=false,debug=false}={}) {
 
 export function patrolEditorMarkup(){
   return `<section class="cpr-horde hc-patrol-editor">
-    <header class="hc-header"><div><span class="hc-eyebrow">TILE CONTROLS</span><h2>Edytor patroli Aresa</h2><p>Waga 0: punkt poszukiwania. Wagi 1–5: patrol.</p></div><span class="hc-version">v0.3.80 · CPR</span></header>
+    <header class="hc-header"><div><span class="hc-eyebrow">TILE CONTROLS</span><h2>Edytor patroli Aresa</h2><p>Waga 0: punkt poszukiwania. Wagi 1–5: patrol.</p></div><span class="hc-version">v0.3.81 · CPR</span></header>
     <div class="hc-section"><h3>Punkty patrolowe</h3><div class="hc-section-body">
       <div class="hc-fields"><label>Trasa<input data-patrol-name list="hc-patrol-route-options" type="text" maxlength="40" value="Patrol A"><datalist id="hc-patrol-route-options" data-patrol-options></datalist></label><label>Waga (0–5; 0 = szukanie)<input type="number" data-patrol-weight min="0" max="5" value="3"></label><label>Nr istniejącego Tile (0 = następny)<input type="number" data-patrol-order min="0" max="9999" value="0"></label><label>Losowe pole wokół punktu (0–2)<input type="number" data-point-tolerance min="0" max="2" value="1"></label><label>Strategia<select data-patrol-strategy><option value="ordered">Stała kolejność</option><option value="adaptive">Zmienne priorytety</option></select></label></div>
       <div class="hc-action-grid">${button('patrol-create','Umieść punkty patrolu','map-marker-alt','hc-primary')}${button('search-create','Umieść punkty poszukiwań','search','hc-primary')}${button('patrol-point','Oznacz istniejący Tile','map-pin')}${button('patrol-weight','Zmień wagę','sliders-h')}${button('patrol-unpoint','Usuń oznaczenie Tile','eraser')}</div>
@@ -306,6 +315,16 @@ export function relationMarkup(view,journal){
   return `<strong class="hc-relation-verdict">${titles[view.recommendation]}</strong>${help(reason)}${recent?`<ul class="hc-relation-history">${recent}</ul>`:''}${controls}`;
 }
 
+export function characterRelationsMarkup(view){
+  const labels={open:'Otwartość na rozmowę',distant:'Nieufność fabularna',uncertain:'Niepewna relacja'};
+  if(!view.characters.length)return help('Brak potwierdzonych zdarzeń postaci.');
+  return help('Behawiorystyka '+view.level+'/10. Oceny są oddzielne od relacji z drużyną; nie zmieniają alarmu, ruchu ani walki.')+
+    view.characters.map(row=>{
+      const counts=Object.entries(row.counts).filter(([,n])=>n>0).map(([kind,n])=>escape(characterRelationKinds[kind])+': '+n).join(' · ');
+      const recent=row.recent.map(entry=>`<li>${escape(characterRelationKinds[entry.kind])}${entry.note?' — '+escape(entry.note):''}</li>`).join('');
+      return `<article class="hc-experience-entry"><strong>${escape(row.character)}</strong>${help(escape(labels[row.stance])+' · zaufanie fabularne '+(row.score>0?'+':'')+row.score+'/10 · wpisy: '+row.entries)}${help(counts)}<ul class="hc-relation-history">${recent}</ul></article>`;
+    }).join('');
+}
 export function activeTaskMarkup(journal){
   const t=activeOutcomeTask(journal);
   if(!t)return help('Brak aktywnego zadania. Pierwsze wykonanie ruchu rozpocznie nowe.');
