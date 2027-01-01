@@ -15,6 +15,20 @@ export function collectRoutes(tiles,namespace){
   for(const points of routes.values())points.sort((a,b)=>a.order-b.order||String(a.id).localeCompare(String(b.id)));
   return routes;
 }
+// Routine patrol on a flat virtual RPG board. No Tile documents are created.
+export const regionPatrolRoute='Regiony RPG';
+export function collectRegionPatrolRoutes(regions,namespace){
+  const points=[];
+  for(const r of regions){
+    const d=r.document,id=d?.id??r.id,point=r.center;
+    if(!id||!point||![point.x,point.y].every(Number.isFinite)||typeof r.testPoint!=='function')continue;
+    if(d?.getFlag?.(namespace,'generatedRegion')!==true&&!['area','room'].includes(d?.getFlag?.(namespace,'retreatZone')))continue;
+    points.push({id:'region-board:'+id,name:String(d.name??'Region'),route:regionPatrolRoute,weight:3,point:{x:point.x,y:point.y},contains:p=>r.testPoint(p,0),stamp:[d.shapes,d.elevation,d.name]});
+  }
+  points.sort((a,b)=>a.id.localeCompare(b.id));
+  points.forEach((p,i)=>{p.order=i+1;});
+  return points.length?new Map([[regionPatrolRoute,points]]):new Map();
+}
 const closest=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 export const pointReached=(p,pos,step,tolerance=0)=>p.contains(pos)||(tolerance>0&&closest(p.point,pos)<=tolerance*step+1e-6);
 export function pickPoint(choices,token,point,step,tolerance=0,cap=Infinity,random=Math.random,within=()=>true){
@@ -67,7 +81,7 @@ export function planPatrol({members,routes,obstacles,step,budget,bounds,canStep,
     const path=best.path.slice(0,cap),end=path.at(-1)??{x:token.x,y:token.y};
     const arrived=pointReached(point,center({...token,...end}),step,tolerance);
     occupied.set(token.id,{...token,...end});
-    result.push({id:token.id,name:token.name,start:{x:token.x,y:token.y},end,path,budget:cap,targetId:`patrol:${point.id}`,targetName:`${token.route} · pkt ${point.order}`,mode:'patrol',adjacent:false,arrived,patrolCursor:arrived?next.id:point.id,coverName:null});
+    result.push({id:token.id,name:token.name,start:{x:token.x,y:token.y},end,path,budget:cap,targetId:`patrol:${point.id}`,targetName:point.name??`${token.route} · pkt ${point.order}`,mode:'patrol',adjacent:false,arrived,patrolCursor:arrived?next.id:point.id,coverName:null});
   }
   return result;
 }

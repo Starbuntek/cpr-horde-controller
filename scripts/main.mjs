@@ -13,7 +13,7 @@ import { appendRelation, assessRelations, emptyRelations } from './relations.mjs
 import { appendPattern, emptyPatterns, emptyInterpretations, reviewHypothesis, visibilityProposals, enqueueProposals, resolveProposal } from './patterns.mjs';
 import { limitBehavior, defaultDomains, normalizeDomains, domainCapabilities, appendExperience } from './development.mjs';
 import { emptyMemory, observeMemory, memoryView, forgetLastPositions, setHostility, checkMemory, updateRoomMemory, updateInspectionMemory, cameraSweep, nextCamera, aresBehavior, alertLevel, setNoise, mergedAlertLevel, localBroadcastLevel, nextSharedAlert, networkBehavior } from './memory.mjs';
-import { collectRoutes, routeName, patrolWeight, regularRoutes, planPatrol, planAdaptivePatrol, advancePatrolHistory, autoAssignRoutes, planGuards, protectedPatrolIds } from './patrol.mjs';
+import { collectRoutes, collectRegionPatrolRoutes, regionPatrolRoute, routeName, patrolWeight, regularRoutes, planPatrol, planAdaptivePatrol, advancePatrolHistory, autoAssignRoutes, planGuards, protectedPatrolIds } from './patrol.mjs';
 import { escape, panelMarkup, experienceMarkup, relationMarkup, outcomesMarkup, pendingOutcomeOptionsMarkup, regionReviewOptions, activeTaskMarkup, patternJournalMarkup, proposalMarkup, knowledgeMarkup, domainProgressMarkup, patrolEditorMarkup, objectiveMarkup, objectiveEditorMarkup, protectedRoomsMarkup, protectedRoomsEditorMarkup, alertMeterMarkup, metricsMarkup, detectedMarkup, tokenLabels, stateMarkup, visibilityMarkup, membersMarkup, planMarkup, riskMarkup, memoryMarkup, patrolMarkup } from './panel.mjs';
 
 // Identyfikator modułu jest również przestrzenią nazw dla flag i ustawień Foundry.
@@ -107,6 +107,16 @@ const horde = () => all().filter(t => role(t) === 'horde' && t.actor && active(t
 const covers = () => all().filter(t => isCover(t) && active(t));
 const sensors = () => all().filter(t => role(t) === 'sensor' && active(t));
 const patrolRoutes=()=>collectRoutes(canvas.tiles?.placeables??[],ID);
+const regionPatrolEnabled=()=>canvas.scene.getFlag?.(ID,'regionPatrolEnabled')===true;
+const activePatrolRoutes=()=>regionPatrolEnabled()?collectRegionPatrolRoutes(canvas.regions?.placeables??[],ID):patrolRoutes();
+const activePatrolRoute=t=>regionPatrolEnabled()?(t.document.getFlag(ID,'patrolExcluded')!==true&&(t.document.elevation??0)===0&&moveStat(t)!==0?regionPatrolRoute:null):t.document.getFlag(ID,'patrolRoute');
+const activePatrolCursor=t=>t.document.getFlag(ID,regionPatrolEnabled()?'regionPatrolCursor':'patrolCursor');
+async function setRegionPatrolEnabled(enabled){
+  gm();if(typeof enabled!=='boolean')throw new Error('Wybierz tryb patrolu.');
+  if(enabled&&!collectRegionPatrolRoutes(canvas.regions?.placeables??[],ID).size)throw new Error('Najpierw utwórz regiony RPG na tej scenie.');
+  await canvas.scene.setFlag(ID,'regionPatrolEnabled',enabled);
+  draft=null;lastPlan=null;refresh();
+}
 const retreatZones=()=>collectZones({tiles:canvas.tiles?.placeables??[],regions:canvas.regions?.placeables??[],namespace:ID});
 const threatKey=t=>t.document.actorId??t.id;
 const getThreat=t=>threatValue((game.settings.get(ID,'threatRatings')??{})[threatKey(t)]);
@@ -176,9 +186,9 @@ const memoryEnabled=()=>game.settings.get(ID,'memoryEnabled')===true;
 const memoryTTL=()=>Math.max(1,Math.min(20,Number(game.settings.get(ID,'memoryTTL'))||3));
 const currentMemory=()=>canvas.scene.getFlag?.(ID,'memory')??emptyMemory();
 const memoryViewFor=state=>memoryView(currentMemory(),memoryEnabled()&&visionEnabled()?state.visible.map(t=>t.id):[],memoryTTL());
-const behaviorFor=(state=visionState(),routes=patrolRoutes())=>{
+const behaviorFor=(state=visionState(),routes=activePatrolRoutes())=>{
   const regular=regularRoutes(routes),view=memoryViewFor(state);
-  const assigned=horde().filter(t=>regular.has(t.document.getFlag(ID,'patrolRoute'))).length;
+  const assigned=horde().filter(t=>regular.has(activePatrolRoute(t))).length;
   return limitBehavior(networkBehavior({
     view,shared:visionEnabled(),memory:memoryEnabled(),eyes:state.enabled,errors:state.errors.length,alarmResponse:alarmResponse(),alarmTrigger:alarmTrigger(),override:alertOverride(),assigned
   },sharedLevel()),development(),view,{assigned});
@@ -186,7 +196,7 @@ const behaviorFor=(state=visionState(),routes=patrolRoutes())=>{
 // Raport lokalny, bez kroku obserwacji, ruchu i ujawniania ukrytych współrzędnych.
 function decisionReport(){
   gm();
-  const state=visionState(),routes=patrolRoutes(),view=memoryViewFor(state),behavior=behaviorFor(state,routes),group=networkGroup(),network=sharedLevel();
+  const state=visionState(),routes=activePatrolRoutes(),view=memoryViewFor(state),behavior=behaviorFor(state,routes),group=networkGroup(),network=sharedLevel();
   const selected=draft??lastPlan;
   return buildDecisionReport({
     version:game.modules.get(ID)?.version,profile:cfg(),behavior:cfg()==='auto'?behavior:{mode:cfg(),message:'Ręcznie wybrany profil MG.'},
@@ -195,7 +205,7 @@ function decisionReport(){
     memory:{enabled:memoryEnabled(),tick:view.tick,status:view.status,hostile:view.hostile,remembered:view.records.length,lost:view.lost.length,noise:view.noise?{remaining:Math.max(0,view.noise.until-view.tick),responder:view.noise.responder}:null},
     routes:[...routes].map(([name,points])=>({name,points:points.filter(p=>p.weight>0).length,searchOnly:points.filter(p=>p.weight===0).length})),
     members:horde().map(t=>{
-      const route=t.document.getFlag(ID,'patrolRoute'),cursor=t.document.getFlag(ID,'patrolCursor');
+      const route=activePatrolRoute(t),cursor=activePatrolCursor(t);
       return {id:t.id,move:moveStat(t),route,routeOrder:routes.get(route)?.find(p=>p.id===cursor)?.order};
     }),
     plan:selected?.output??[],planState:draft?'draft':lastPlan?'last-approved':'none',doorPolicy:doorPolicy(),patrolStrategy:adaptivePatrol()?'adaptive':'ordered',pointTolerance:pointTolerance()
@@ -416,7 +426,7 @@ function snap() {
     tokens:all().map(t => [t.id,t.document.x,t.document.y,t.document.width,t.document.height,t.document.hidden,role(t),hp(t),moveStat(t),t.document.sight?.enabled,t.document.sight?.range,t.document.sight?.angle,t.document.rotation]).sort(compare),
     walls:canvas.scene.walls.map(w => [w.id,w.c,w.move,w.sight,w.door,w.ds,w.dir,w.threshold]).sort(compare),
     memory:['search','patrol','auto'].includes(cfg())?[memoryEnabled(),memoryTTL(),currentMemory()]:null,
-    patrol:['patrol','auto'].includes(cfg())?{strategy:adaptivePatrol(),history:patrolHistory(),routes:[...patrolRoutes()].map(([key,v])=>[key,v.map(p=>[p.id,p.order,p.weight,p.stamp])]),members:horde().map(t=>[t.id,t.document.getFlag(ID,'patrolRoute'),t.document.getFlag(ID,'patrolCursor')])}:null,
+    patrol:['patrol','auto'].includes(cfg())?{regions:regionPatrolEnabled(),strategy:adaptivePatrol(),history:patrolHistory(),routes:[...activePatrolRoutes(),...patrolRoutes()].map(([key,v])=>[key,v.map(p=>[p.id,p.order,p.weight,p.stamp])]),members:horde().map(t=>[t.id,activePatrolRoute(t),activePatrolCursor(t),t.document.elevation??0])}:null,
     zones:retreatZones().map(z=>[z.id,z.kind,z.stamp]).sort(compare),riskSettings:[game.settings.get(ID,'expectedTargets'),game.settings.get(ID,'riskRadius'),game.settings.get(ID,'threatRatings')]
   });
 }
@@ -878,12 +888,13 @@ function plan(budget, autoMove = false) {
   const mode=auto?behavior.mode:cfg();
   if(auto&&!mode){draft=null;lastPlan=null;refresh();info(behavior.message);return [];}
   const noiseMode=mode==='noise',investigating=mode==='investigate',searching=mode==='search'||investigating||noiseMode,guarding=mode==='guardpatrol',patrolling=mode==='patrol'||guarding,forcedCalm=auto&&alertOverride()===1;
-  const routes=patrolling||noiseMode?regularRoutes(patrolRoutes()):new Map();
+  const regionRoutine=regionPatrolEnabled();
+  const routes=patrolling||noiseMode?regularRoutes(activePatrolRoutes()):new Map();
   if(patrolling){
     if(!visionEnabled())throw new Error('Patrol wymaga wspólnego wzroku.');
     if(marked.length&&!forcedCalm)throw new Error('Wykryto cel — patrol zatrzymany.');
     if(!forcedCalm&&!behavior?.resumePatrol&&memoryEnabled()&&memoryViewFor(state).lost.length)throw new Error('Trwa poszukiwanie — wybierz profil Poszukiwanie.');
-    if(!guarding&&(!routes.size||!mobs.some(t=>routes.has(t.document.getFlag(ID,'patrolRoute')))))throw new Error('Oznacz punkty trasy i przypisz do niej NPC.');
+    if(!guarding&&(!routes.size||!mobs.some(t=>routes.has(activePatrolRoute(t)))))throw new Error('Oznacz punkty trasy i przypisz do niej NPC.');
   }
   const lost=searching&&memoryEnabled()&&visionEnabled()?memoryViewFor(state).lost:[];
   if(searching&&!investigating&&!noiseMode&&!lost.length)throw new Error('Brak niezweryfikowanej ostatniej pozycji. Włącz pamięć i zbierz obserwacje.');
@@ -916,12 +927,12 @@ function plan(budget, autoMove = false) {
       hidePolygons.set(t.id,polygon);
     }
   }
-  let members=mobs.map(t => ({...rect(t),elevation:t.document.elevation??0,budget:movementBudget(t,budget,autoMove),route:t.document.getFlag(ID,'patrolRoute'),cursor:t.document.getFlag(ID,'patrolCursor')}));
+  let members=mobs.map(t => ({...rect(t),elevation:t.document.elevation??0,budget:movementBudget(t,budget,autoMove),route:activePatrolRoute(t),cursor:activePatrolCursor(t)}));
   // Poszukiwanie nie bierze pozycji niewykrytych graczy do obliczeń ścieżki.
   const seenIds=new Set(marked.map(t=>t.id));
   let searchObstacles=all().filter(t=>impassableToken(t)&&(role(t)==='horde'||seenIds.has(t.id))).map(rect);
   const guards=auto&&caps.guards&&(searching||guarding)&&!noiseMode&&(guarding||mergedAlertLevel(memoryViewFor(state),alertOverride(),sharedLevel())===3)?planGuards({
-    members,points:[...patrolRoutes().values()].flat(),obstacles:searchObstacles,step,budget,bounds,canStep:collision
+    members,points:regionRoutine?[]:[...patrolRoutes().values()].flat(),obstacles:searchObstacles,step,budget,bounds,canStep:collision
   }):[];
   if(guards.length){
     const reserved=new Map(guards.map(p=>[p.id,p]));
@@ -933,7 +944,7 @@ function plan(budget, autoMove = false) {
   const roomGoal=searching&&!noiseMode&&!investigating&&!marked.length&&!lost.some(r=>!r.checked)?lost.find(r=>r.roomSearch):null;
   const roomPlan=roomGoal?planRoomSearch({members,goal:roomGoal,zones:searchZones,searchPoints,walls:canvas.scene.walls,obstacles:searchObstacles,step,bounds,budget,canStep:collision,doorStates:{normal:CONST.WALL_DOOR_TYPES?.DOOR??1,closed:CONST.WALL_DOOR_STATES?.CLOSED??0,open:CONST.WALL_DOOR_STATES?.OPEN??1},allowDoorOpen:doorPolicy()==='open',tolerance:pointTolerance()}):null;
   const contactPlan=investigating?planContactInvestigation({members,goals:marked.map(t=>({...rect(t),elevation:t.document.elevation??0,inspected:currentMemory().records.find(r=>r.id===t.id)?.inspected??[]})),zones:searchZones,searchPoints,walls:canvas.scene.walls,obstacles:searchObstacles,step,bounds,budget,canStep:collision,canContact,missing:auto&&!caps.analysis?0:Math.max(0,expectedCount(state)-marked.length),radius:Number(game.settings.get(ID,'riskRadius'))||12,doorStates:{normal:CONST.WALL_DOOR_TYPES?.DOOR??1,closed:CONST.WALL_DOOR_STATES?.CLOSED??0,open:CONST.WALL_DOOR_STATES?.OPEN??1},allowDoorOpen:doorPolicy()==='open',tolerance:pointTolerance()}):null;
-  const adapting=(patrolling||noiseMode)&&adaptivePatrol()&&(!auto||caps.adaptivePatrol);
+  const adapting=!regionRoutine&&(patrolling||noiseMode)&&adaptivePatrol()&&(!auto||caps.adaptivePatrol);
   const patrolPlanner=adapting?planAdaptivePatrol:planPatrol;
   const noise=noiseMode?memoryViewFor(state).noise:null;
   const keepers=noiseMode&&caps.guards?protectedPatrolIds(members,routes,step,pointTolerance()):new Set();
@@ -947,9 +958,9 @@ function plan(budget, autoMove = false) {
   const noiseObstacles=searchObstacles.map(t=>noiseIds.has(t.id)?{...t,...noiseTasks.find(p=>p.id===t.id).end}:t);
   const noisePatrols=noiseMode?patrolPlanner({
     members:members.filter(t=>!noiseIds.has(t.id)),routes,step,budget,bounds,obstacles:noiseObstacles,canStep:collision,
-    history:patrolHistory(),recent:currentMemory().recent??[],tick:currentMemory().tick,tolerance:pointTolerance()
+    history:patrolHistory(),recent:currentMemory().recent??[],tick:currentMemory().tick,tolerance:regionRoutine?0:pointTolerance()
   }):[];
-  const tasks = noiseMode?[...noiseTasks,...noisePatrols]:contactPlan??(roomPlan?roomPlan.output:patrolling?patrolPlanner({members,routes,step,budget,bounds,obstacles:searchObstacles,canStep:collision,history:patrolHistory(),recent:memoryEnabled()?currentMemory().recent??[]:[],tick:currentMemory().tick,tolerance:pointTolerance()}):searching?planSearch({members,goals:investigating?marked.map(rect):lost.filter(r=>!r.checked),step,budget,bounds,investigate:investigating,
+  const tasks = noiseMode?[...noiseTasks,...noisePatrols]:contactPlan??(roomPlan?roomPlan.output:patrolling?patrolPlanner({members,routes,step,budget,bounds,obstacles:searchObstacles,canStep:collision,history:patrolHistory(),recent:memoryEnabled()?currentMemory().recent??[]:[],tick:currentMemory().tick,tolerance:regionRoutine?0:pointTolerance()}):searching?planSearch({members,goals:investigating?marked.map(rect):lost.filter(r=>!r.checked),step,budget,bounds,investigate:investigating,
     obstacles:searchObstacles,canStep:collision,canContact}):planHorde({
     members, targets:marked.map(t=>({...rect(t),threat:auto&&!caps.analysis?10:getThreat(t)})), obstacles:all().filter(impassableToken).map(rect),
     covers:covers().map(rect), step, budget, mode, bounds, priorityId:auto&&!caps.analysis?null:priorityId, distribution:auto&&!caps.formation?'nearest':distribution,zones,
@@ -962,7 +973,7 @@ function plan(budget, autoMove = false) {
       x:to.x+(to.w-token.w)/2, y:to.y+(to.h-token.h)/2
     })
   }));
-  const output=[...guards,...tasks];
+  const output=[...guards,...tasks].map(p=>regionRoutine&&p.mode==='patrol'?{...p,patrolCursorFlag:'regionPatrolCursor'}:p);
   draft = { sceneId:canvas.scene.id, stamp:snap(), output, mode, auto, adapting,forcedCalm,visibleAtPlan:marked.map(t=>t.id), roomDone:roomPlan?.done?[roomGoal.id]:[], searchRooms:searching&&!noiseMode&&!investigating&&!marked.length&&searchZones.length>0 };
   refresh();
   if(noiseMode&&!noiseTasks.length)info(noiseCandidates.some(t=>t.budget>0)?'Brak dostępnej drogi do punktu dywersji.':'Dostępni NPC są zajęci ważnymi punktami. Patrole kontynuowane.');
@@ -978,7 +989,7 @@ async function stepAres(budget,autoMove=false){
   if(!horde().length)throw new Error('Najpierw oznacz NPC hordy.');
   draft=null;lastPlan=null;
   if(memoryEnabled()&&visionEnabled())await stepObservation();
-  if(cfg()==='auto'&&development().patrol&&patrolAutoEnabled()&&memoryEnabled()&&visionEnabled()){
+  if(!regionPatrolEnabled()&&cfg()==='auto'&&development().patrol&&patrolAutoEnabled()&&memoryEnabled()&&visionEnabled()){
     const state=visionState();
     if(state.enabled&&!state.errors.length&&(memoryViewFor(state).status==='calm'||alertOverride()===1||['noise','guardpatrol'].includes(behaviorFor(state).mode)))await autoAssignPatrols({quiet:true});
   }
@@ -1008,7 +1019,7 @@ async function applyParallel(current,entries){
       if(tracked.has(step.id))continue;
       const p=plans.find(q=>q.id===step.id),token=byId(step.id);
       const start={x:token.document.x,y:token.document.y};
-      const entry={id:step.id,start,end:start,...(p.mode==='patrol'?{patrolBefore:token.document.getFlag(ID,'patrolCursor')??null}:{})};
+      const entry={id:step.id,start,end:start,...(p.mode==='patrol'?{patrolBefore:token.document.getFlag(ID,p.patrolCursorFlag??'patrolCursor')??null,patrolFlag:p.patrolCursorFlag??'patrolCursor'}:{})};
       tracked.set(step.id,entry);entries.push(entry);
     }
     try{
@@ -1034,7 +1045,7 @@ async function applyParallel(current,entries){
     }
     for(const {id} of batch){
       const p=plans.find(q=>q.id===id);
-      if(p.mode==='patrol'&&indices.get(id)===p.path.length)await byId(id).document.setFlag(ID,'patrolCursor',p.patrolCursor);
+      if(p.mode==='patrol'&&indices.get(id)===p.path.length)await byId(id).document.setFlag(ID,p.patrolCursorFlag??'patrolCursor',p.patrolCursor);
     }
   }
 }
@@ -1060,7 +1071,7 @@ async function apply() {
       const token = byId(p.id);
       if (!token || (!p.path.length&&!p.doorId)) continue;
       const start = { x:token.document.x, y:token.document.y };
-      const entry = { id:p.id, start, end:start, ...(p.mode==='patrol'?{patrolBefore:token.document.getFlag(ID,'patrolCursor')??null}:{}) };
+      const entry = { id:p.id, start, end:start, ...(p.mode==='patrol'?{patrolBefore:token.document.getFlag(ID,p.patrolCursorFlag??'patrolCursor')??null,patrolFlag:p.patrolCursorFlag??'patrolCursor'}:{}) };
       entries.push(entry);
       for (const to of p.path) {
         if (canvas.scene.id !== current.sceneId) throw new Error('Zmieniła się scena. Wstrzymano ruch.');
@@ -1085,7 +1096,7 @@ async function apply() {
         const visible=visionState().visible;
         if(visible.some(t=>!p.investigate||!current.visibleAtPlan.includes(t.id)))throw contactStop(escape(contactInterruptionMessage('door',visible,current.visibleAtPlan)));
       }
-      if(p.mode==='patrol')await token.document.setFlag(ID,'patrolCursor',p.patrolCursor);
+      if(p.mode==='patrol')await token.document.setFlag(ID,p.patrolCursorFlag??'patrolCursor',p.patrolCursor);
     }
     if(current.adapting){
       const ids=[...patrolRoutes().values()].flatMap(points=>points.map(p=>p.id));
@@ -1124,7 +1135,7 @@ async function undo() {
     }
   }
   await canvas.scene.updateEmbeddedDocuments('Token', last.entries.map(e => ({ _id:e.id,...e.start })), { animate:false });
-  for(const entry of last.entries)if(Object.hasOwn(entry,'patrolBefore')){const t=byId(entry.id);if(entry.patrolBefore===null)await t.document.unsetFlag(ID,'patrolCursor');else await t.document.setFlag(ID,'patrolCursor',entry.patrolBefore);}
+  for(const entry of last.entries)if(Object.hasOwn(entry,'patrolBefore')){const t=byId(entry.id);if(entry.patrolBefore===null)await t.document.unsetFlag(ID,entry.patrolFlag??'patrolCursor');else await t.document.setFlag(ID,entry.patrolFlag??'patrolCursor',entry.patrolBefore);}
   if(last.historyAfter&&JSON.stringify(patrolHistory())===JSON.stringify(last.historyAfter))await canvas.scene.setFlag(ID,'patrolHistory',last.historyBefore);
   const undoneStep=last.taskStep;
   last = null; draft = null; lastPlan = null;
@@ -1203,7 +1214,7 @@ function refresh() {
   root.find('[data-action="view-debug"]').attr('aria-pressed',String(panelView()==='debug'));
   root.find('[data-action="view-development"]').attr('aria-pressed',String(panelView()==='development'));
   root.find('[data-action="view-analysis"]').attr('aria-pressed',String(panelView()==='analysis'));
-  const routes=patrolRoutes();
+  const routes=activePatrolRoutes();
   const behavior=behaviorFor(state,routes);
   if(panelView()==='analysis')root.find('[data-knowledge]').html(knowledgeMarkup(aresKnowledge(state,view,behavior)));
   if(view.noise&&patrolPlacement?.kind!=='noise'){
@@ -1224,6 +1235,8 @@ function refresh() {
   root.find('[data-active-task]').html(activeTaskMarkup(outcomeState));
   root.find('[data-scene-objective]').html(objectiveMarkup(objectiveView(currentSceneObjective(),reviewRegions())));
   root.find('[data-protected-rooms]').html(protectedRoomsMarkup(protectedRoomsSnapshot(state)));
+  root.find('[data-region-patrol-status]').text(regionPatrolEnabled()?'Patrol po regionach RPG ('+(routes.get(regionPatrolRoute)?.length??0)+' regionów).':'Patrol po ręcznie ustawionych Tile.');
+  root.find('[data-action="region-patrol-toggle"]').text(regionPatrolEnabled()?'Wróć do patroli Tile':'Włącz patrole po regionach RPG').attr('aria-pressed',String(regionPatrolEnabled()));
   if(panelView()==='development'){
     const initialField=root.find('[data-initial-knowledge]'),savedInitial=game.settings.get(ID,'initialKnowledge')??'';
     const loadedInitial=initialField.data('loadedInitial');
@@ -1260,7 +1273,7 @@ function refresh() {
   root.find('[data-door-policy]').val(doorPolicy());
   root.find('[data-patrol-strategy]').val(adaptivePatrol()?'adaptive':'ordered');
   root.find('[data-mode]').val(cfg());
-  root.find('[data-patrol-summary]').html(patrolMarkup(routes,members.map(t=>({name:labels.get(t.id)??t.name,route:t.document.getFlag(ID,'patrolRoute')}))));
+  root.find('[data-patrol-summary]').html(patrolMarkup(routes,members.map(t=>({name:labels.get(t.id)??t.name,route:activePatrolRoute(t)}))));
   root.find('[data-memory]').html(memoryMarkup(view,memoryEnabled(),visionEnabled(),sensors().filter(t=>t.document.getFlag(ID,'cameraSweep')).length));
   root.find('[data-memory-enabled]').prop('checked',memoryEnabled());
   root.find('[data-memory-ttl]').val(memoryTTL());
@@ -1474,7 +1487,7 @@ function open() {
             info('Zapisano doświadczenie. Poziomy pozostają decyzją MG.');
           },
           'network-save':()=>setAlertGroup(html.find('[data-network-name]').val()),'network-off':()=>setAlertGroup(false),'network-reset':resetAlertNetwork,'network-broadcast':broadcastAlertNetwork,
-          'alert-reset':resetSceneAlert,'alert-auto':()=>setAlertOverride(null),'alert-level-1':()=>setAlertOverride(1),'alert-level-2':()=>setAlertOverride(2),'alert-level-3':()=>setAlertOverride(3),'alert-level-4':()=>setAlertOverride(4),
+          'region-patrol-toggle':()=>setRegionPatrolEnabled(!regionPatrolEnabled()),'alert-reset':resetSceneAlert,'alert-auto':()=>setAlertOverride(null),'alert-level-1':()=>setAlertOverride(1),'alert-level-2':()=>setAlertOverride(2),'alert-level-3':()=>setAlertOverride(3),'alert-level-4':()=>setAlertOverride(4),
           'open-patrol-editor':openPatrolEditor,'noise-placement':()=>toggleNoisePlacement(Number(html.find('[data-noise-ttl]').val())),'clear-noise':clearNoise,'clear-last-positions':clearLastPositions,
           'report-aggression':async()=>{await reportAggression(true);if(cfg()==='auto')plan(Number(html.find('[data-budget]').val()),html.find('[data-auto-move]').prop('checked'));},'clear-aggression':()=>reportAggression(false),
           'select-auto':()=>setProfile('auto'),'step-observe':stepObservation,'step-ares':()=>stepAres(Number(html.find('[data-budget]').val()),html.find('[data-auto-move]').prop('checked')),'capture-observe':()=>observe(),'reset-memory':resetMemory,'camera-sweep':()=>configureCamera(Number(html.find('[data-camera-span]').val()),Number(html.find('[data-camera-step]').val())),'camera-static':()=>configureCamera(180,45,false),
@@ -1534,7 +1547,7 @@ Hooks.once('init', () => {
   });
 });
 Hooks.once('ready', () => {
-  if (game.user.isGM) game.modules.get(ID).api = { open, openPatrolEditor, openSceneObjectiveEditor, setSceneObjective, openProtectedRoomsEditor, setProtectedRooms, openRegionEditor, previewMapRegions, createMapRegions, autoAssignPatrols, includePatrol, reportAggression, reportNoise, clearNoise, setAlertOverride, setDevelopmentStat, setInitialKnowledge, addExperience, recordRelation, recordPattern, resolveHypothesis, setAutoProposals, resolveObservationProposal, relationAssessment, resolveRelation, recordOutcome, skipOutcome, finishTask, setOutcomeTestMode, resolveOutcomeLesson, decisionReport, aresKnowledge, setAlertGroup, resetSceneAlert, resetAlertNetwork, broadcastAlertNetwork, mark, plan, apply, undo, initiative, autoTargets, visionState, markZone, setThreat, observe, stepObservation, stepAres, configureCamera, resetMemory, clearLastPositions, markPatrolPoints, createPatrolPointAt, setPatrolWeight, setProfile, setPanelView, assignPatrol, clearPatrol };
+  if (game.user.isGM) game.modules.get(ID).api = { open, openPatrolEditor, openSceneObjectiveEditor, setSceneObjective, openProtectedRoomsEditor, setProtectedRooms, setRegionPatrolEnabled, openRegionEditor, previewMapRegions, createMapRegions, autoAssignPatrols, includePatrol, reportAggression, reportNoise, clearNoise, setAlertOverride, setDevelopmentStat, setInitialKnowledge, addExperience, recordRelation, recordPattern, resolveHypothesis, setAutoProposals, resolveObservationProposal, relationAssessment, resolveRelation, recordOutcome, skipOutcome, finishTask, setOutcomeTestMode, resolveOutcomeLesson, decisionReport, aresKnowledge, setAlertGroup, resetSceneAlert, resetAlertNetwork, broadcastAlertNetwork, mark, plan, apply, undo, initiative, autoTargets, visionState, markZone, setThreat, observe, stepObservation, stepAres, configureCamera, resetMemory, clearLastPositions, markPatrolPoints, createPatrolPointAt, setPatrolWeight, setProfile, setPanelView, assignPatrol, clearPatrol };
 });
 Hooks.on('getSceneControlButtons', controls => {
   if (!game.user.isGM) return;

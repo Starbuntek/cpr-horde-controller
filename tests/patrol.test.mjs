@@ -109,3 +109,13 @@ test('ordered patrol starting with same reachable cursor distributes token desti
   const out=planPatrol({...opts,members,obstacles:members,routes});
   assert.equal(new Set(out.map(p=>p.targetId)).size,3);assert.ok(out.every(p=>p.path.length===2));
 });
+
+test('Ordinary region RPG route uses marked/generated regions without Tiles',async()=>{
+ const {collectRegionPatrolRoutes,regionPatrolRoute,planPatrol}=await import('../scripts/patrol.mjs');
+ const make=(id,name,x,flag)=>({document:{id,name,getFlag:(_ns,k)=>k==='generatedRegion'?flag:undefined},center:{x,y:50},testPoint:p=>p.x>=x-50&&p.x<x+50&&p.y>=0&&p.y<100});
+ const routes=collectRegionPatrolRoutes([make('r2','Room B',250,true),make('r1','Room A',50,true),make('other','Unmarked',150,false)],'test');
+ assert.equal(routes.get(regionPatrolRoute).length,2);
+ const member={id:'npc',name:'NPC',route:regionPatrolRoute,x:0,y:0,w:100,h:100,budget:2};
+ const p=planPatrol({members:[member],routes,obstacles:[member],step:100,budget:2,bounds:{x:0,y:0,w:400,h:100},canStep:()=>true,tolerance:0})[0];
+ assert.equal(p.targetId,'patrol:region-board:r2');assert.equal(p.targetName,'Room B');assert.equal(p.arrived,true);
+});

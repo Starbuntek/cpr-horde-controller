@@ -1060,3 +1060,20 @@ test('Quick GM reset clears current RPG scene contact memory and override, not l
   assert.deepEqual(keys.map(k=>JSON.stringify(game.settings.get(ns,k))),values);assert.deepEqual(tokens.map(t=>[t.id,t.document.x,t.document.y]),coords);
  }finally{if(oldMemory!==undefined)await scene.setFlag(ns,'memory',oldMemory);else await scene.unsetFlag(ns,'memory');if(oldOverride!==undefined)await scene.setFlag(ns,'alertOverride',oldOverride);else await scene.unsetFlag(ns,'alertOverride');await game.settings.set(ns,'mode',oldMode);await game.settings.set(ns,'alertNetworks',oldNetworks);}
 });
+
+test('Region RPG patrol is opt-in and keeps existing Tile routes and cursors intact',async()=>{
+ const ns='cpr-horde-controller',oldRegions=canvas.regions,oldFlag=scene.getFlag(ns,'regionPatrolEnabled'),oldMode=game.settings.get(ns,'mode'),oldOverride=scene.getFlag(ns,'alertOverride'),oldMemory=scene.getFlag(ns,'memory');
+ const oldRoute=a.document.getFlag(ns,'patrolRoute'),oldCursor=a.document.getFlag(ns,'patrolCursor'),oldRegionCursor=a.document.getFlag(ns,'regionPatrolCursor'),oldExcluded=a.document.getFlag(ns,'patrolExcluded');
+ const tileCount=canvas.tiles?.placeables?.length??0;
+ const px=a.document.x+50,py=a.document.y+50,otherX=px<600?px+200:px-200;
+ const make=(id,name,x)=>({document:{id,name,getFlag:(_ns,k)=>k==='generatedRegion'?true:undefined},center:{x,y:py},testPoint:p=>Math.abs(p.x-x)<50&&Math.abs(p.y-py)<50});
+ canvas.regions={placeables:[make('r1','Room A',px),make('r2','Room B',otherX)]};
+ try{
+  game.user.isGM=false;try{await assert.rejects(api.setRegionPatrolEnabled(true),/Tylko MG/);}finally{game.user.isGM=true;}
+  await a.document.unsetFlag(ns,'patrolExcluded');await api.setAlertOverride(1);await api.setRegionPatrolEnabled(true);
+  const plan=api.plan(2,false);assert.ok(plan.some(p=>p.id==='a'&&p.patrolCursorFlag==='regionPatrolCursor'&&p.targetId.startsWith('patrol:region-board:')));
+  assert.equal(a.document.getFlag(ns,'patrolRoute'),oldRoute);assert.equal(a.document.getFlag(ns,'patrolCursor'),oldCursor);assert.equal(a.document.getFlag(ns,'regionPatrolCursor'),oldRegionCursor);
+  assert.ok(plan.some(p=>p.id==='a'&&p.path.length));await api.apply();assert.equal(a.document.getFlag(ns,'patrolCursor'),oldCursor);assert.ok(a.document.getFlag(ns,'regionPatrolCursor')?.startsWith('region-board:'));await api.undo();assert.equal(a.document.getFlag(ns,'regionPatrolCursor'),oldRegionCursor);assert.equal(a.document.getFlag(ns,'patrolCursor'),oldCursor);
+  await api.setRegionPatrolEnabled(false);assert.equal(scene.getFlag(ns,'regionPatrolEnabled'),false);assert.equal(canvas.tiles?.placeables?.length??0,tileCount);
+ }finally{canvas.regions=oldRegions;if(oldFlag===undefined)await scene.unsetFlag(ns,'regionPatrolEnabled');else await scene.setFlag(ns,'regionPatrolEnabled',oldFlag);if(oldExcluded===undefined)await a.document.unsetFlag(ns,'patrolExcluded');else await a.document.setFlag(ns,'patrolExcluded',oldExcluded);if(oldOverride!==undefined)await scene.setFlag(ns,'alertOverride',oldOverride);else await scene.unsetFlag(ns,'alertOverride');if(oldMemory!==undefined)await scene.setFlag(ns,'memory',oldMemory);else await scene.unsetFlag(ns,'memory');await game.settings.set(ns,'mode',oldMode);}
+});
