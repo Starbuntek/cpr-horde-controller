@@ -995,7 +995,7 @@ function plan(budget, autoMove = false) {
       hidePolygons.set(t.id,polygon);
     }
   }
-  let members=mobs.map(t => ({...rect(t),elevation:t.document.elevation??0,budget:movementBudget(t,budget,autoMove),route:activePatrolRoute(t),cursor:activePatrolCursor(t),regionWaypoint:t.document.getFlag(ID,'regionPatrolWaypoint')??null,lookPending:t.document.getFlag(ID,'regionLookPending')===true&&regionLookDistance(t.document.getFlag(ID,'regionLookTravel'))>0,rotation:t.document.rotation??0}));
+  let members=mobs.map(t => ({...rect(t),elevation:t.document.elevation??0,budget:movementBudget(t,budget,autoMove),route:activePatrolRoute(t),cursor:activePatrolCursor(t),regionWaypoint:t.document.getFlag(ID,'regionPatrolWaypoint')??null,lookTravel:regionLookDistance(t.document.getFlag(ID,'regionLookTravel')),lookPending:t.document.getFlag(ID,'regionLookPending')===true&&regionLookDistance(t.document.getFlag(ID,'regionLookTravel'))>0,rotation:t.document.rotation??0}));
   // Poszukiwanie nie bierze pozycji niewykrytych graczy do obliczeń ścieżki.
   const seenIds=new Set(marked.map(t=>t.id));
   let searchObstacles=all().filter(t=>impassableToken(t)&&(role(t)==='horde'||seenIds.has(t.id))).map(rect);
@@ -1087,7 +1087,7 @@ async function applyParallel(current,entries){
       if(tracked.has(step.id))continue;
       const p=plans.find(q=>q.id===step.id),token=byId(step.id);
       const start={x:token.document.x,y:token.document.y};
-      const entry={id:step.id,start,end:start,...(p.mode==='patrol'?{patrolBefore:token.document.getFlag(ID,p.patrolCursorFlag??'patrolCursor')??null,patrolFlag:p.patrolCursorFlag??'patrolCursor',...(p.patrolCursorFlag==='regionPatrolCursor'?{waypointBefore:token.document.getFlag(ID,'regionPatrolWaypoint')??null}:{})}:{})};
+      const entry={id:step.id,start,end:start,...(p.lookAfterMove?{lookRotationBefore:token.document.rotation??0}:{}),...(p.mode==='patrol'?{patrolBefore:token.document.getFlag(ID,p.patrolCursorFlag??'patrolCursor')??null,patrolFlag:p.patrolCursorFlag??'patrolCursor',...(p.patrolCursorFlag==='regionPatrolCursor'?{waypointBefore:token.document.getFlag(ID,'regionPatrolWaypoint')??null}:{})}:{})};
       tracked.set(step.id,entry);entries.push(entry);
     }
     try{
@@ -1139,7 +1139,7 @@ async function apply() {
       const token = byId(p.id);
       if (!token || (!p.path.length&&!p.doorId)) continue;
       const start = { x:token.document.x, y:token.document.y };
-      const entry = { id:p.id, start, end:start, ...(p.mode==='patrol'?{patrolBefore:token.document.getFlag(ID,p.patrolCursorFlag??'patrolCursor')??null,patrolFlag:p.patrolCursorFlag??'patrolCursor',...(p.patrolCursorFlag==='regionPatrolCursor'?{waypointBefore:token.document.getFlag(ID,'regionPatrolWaypoint')??null}:{})}:{}) };
+      const entry = { id:p.id, start, end:start, ...(p.lookAfterMove?{lookRotationBefore:token.document.rotation??0}:{}), ...(p.mode==='patrol'?{patrolBefore:token.document.getFlag(ID,p.patrolCursorFlag??'patrolCursor')??null,patrolFlag:p.patrolCursorFlag??'patrolCursor',...(p.patrolCursorFlag==='regionPatrolCursor'?{waypointBefore:token.document.getFlag(ID,'regionPatrolWaypoint')??null}:{})}:{}) };
       entries.push(entry);
       for (const to of p.path) {
         if (canvas.scene.id !== current.sceneId) throw new Error('Zmieniła się scena. Wstrzymano ruch.');
@@ -1166,29 +1166,24 @@ async function apply() {
       }
       if(p.mode==='patrol'){await token.document.setFlag(ID,p.patrolCursorFlag??'patrolCursor',p.patrolCursor);if(p.patrolCursorFlag==='regionPatrolCursor'){if(p.regionWaypointAfter)await token.document.setFlag(ID,'regionPatrolWaypoint',p.regionWaypointAfter);else await token.document.unsetFlag(ID,'regionPatrolWaypoint');}}
     }
-    // Apply only the explicit approved game-board turn. No token translation during a pause.
+    // Finish the approved RPG movement first, then apply optional visual rotation.
     if(regionPatrolEnabled()&&regionLookEnabled()){
-      for(const p of current.output.filter(p=>p.mode==='patrol')){
-        const t=byId(p.id);if(!t||canvas.scene.id!==current.sceneId)throw new Error('Scena lub token zostały zmienione.');
-        if(p.lookPause){
-          const start={x:t.document.x,y:t.document.y,rotation:t.document.rotation??0};
-          if(start.x!==p.start.x||start.y!==p.start.y)throw new Error('Token zmienił pozycję.');
-          const entry={id:t.id,start,end:{...start},lookBefore:t.document.getFlag(ID,'regionLookPending')??null,lookTravelBefore:t.document.getFlag(ID,'regionLookTravel')??null};
-          entries.push(entry);
-          await t.document.update({rotation:p.rotationAfter},{animate:false});
-          entry.end.rotation=t.document.rotation;
+      for(const p of current.output.filter(p=>p.mode==='patrol'&&p.path.length)){
+        const t=byId(p.id),entry=entries.find(e=>e.id===p.id);
+        if(!t||canvas.scene.id!==current.sceneId||!entry||t.document.x!==p.end.x||t.document.y!==p.end.y)throw new Error('Scena lub token zostały zmienione.');
+        entry.lookBefore=t.document.getFlag(ID,'regionLookPending')??null;
+        entry.lookTravelBefore=t.document.getFlag(ID,'regionLookTravel')??null;
+        const progress=regionLookAfterMove(entry.lookTravelBefore,p);
+        if(p.lookAfterMove){
+          entry.start.rotation=entry.lookRotationBefore??t.document.rotation??0;
+          try{await t.document.update({rotation:p.rotationAfter},{animate:false});}
+          finally{entry.end.rotation=t.document.rotation??0;}
           await t.document.setFlag(ID,'regionLookPending',false);
           await t.document.setFlag(ID,'regionLookTravel',0);
           visionCache=null;
-        }else if(p.path.length){
-          const entry=entries.find(e=>e.id===p.id);
-          if(entry){
-            entry.lookBefore=t.document.getFlag(ID,'regionLookPending')??null;
-            entry.lookTravelBefore=t.document.getFlag(ID,'regionLookTravel')??null;
-            const progress=regionLookAfterMove(entry.lookTravelBefore,p);
-            await t.document.setFlag(ID,'regionLookTravel',progress.travel);
-            await t.document.setFlag(ID,'regionLookPending',progress.pending);
-          }
+        }else{
+          await t.document.setFlag(ID,'regionLookTravel',progress.travel);
+          await t.document.setFlag(ID,'regionLookPending',progress.pending);
         }
       }
     }
@@ -1334,7 +1329,7 @@ function refresh() {
   root.find('[data-protected-rooms]').html(protectedRoomsMarkup(protectedRoomsSnapshot(state)));
   root.find('[data-region-patrol-status]').text(regionPatrolEnabled()?'Patrol po regionach RPG ('+(routes.get(regionPatrolRoute)?.length??0)+' regionów).':'Patrol po ręcznie ustawionych Tile.');
   root.find('[data-action="region-patrol-toggle"]').text(regionPatrolEnabled()?'Wróć do patroli Tile':'Włącz patrole po regionach RPG').attr('aria-pressed',String(regionPatrolEnabled()));
-  root.find('[data-action="region-look-toggle"]').toggle(regionPatrolEnabled()).text(regionLookEnabled()?'Wyłącz pauzy i obrót':'Włącz pauzy i obrót tokenów').attr('aria-pressed',String(regionLookEnabled()));
+  root.find('[data-action="region-look-toggle"]').toggle(regionPatrolEnabled()).text(regionLookEnabled()?'Wyłącz obrót podczas patrolu':'Włącz obrót podczas patrolu').attr('aria-pressed',String(regionLookEnabled()));
   const pausedMembers=members.filter(roleplayPaused);
   root.find('[data-roleplay-pause-status]').text(pausedMembers.length?'Pauza MG: '+pausedMembers.map(t=>t.name).join(', ')+'. Trasa zachowana.':'Nikt nie został wstrzymany przez MG.');
   if(panelView()==='development'){

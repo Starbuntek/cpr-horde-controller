@@ -108,8 +108,7 @@ export function planPatrol({members,routes,obstacles,step,budget,bounds,canStep,
 }
 
 // Alternatywna mechanika gry: wybór punktów z ręcznie nadaną wagą, zamiast kolejki.
-// An optional turn of visual RPG token rotation after arrival. Fixed fictional-board
-// animation, independent of observed actors or their locations.
+// Optional visual RPG token rotation at the end of a movement, never a separate turn.
 export const regionLookDistance=value=>Number.isFinite(value)?Math.max(0,Math.min(24,Math.trunc(value))):0;
 export function regionLookAfterMove(previous,plan){
   const travel=regionLookDistance(regionLookDistance(previous)+plan.path.length);
@@ -117,10 +116,13 @@ export function regionLookAfterMove(previous,plan){
   return {travel,pending:plan.arrived===true&&travel>=minimum};
 }
 export function planRegionPatrolWithPause(options){
-  const stops=options.members.filter(t=>t.route===regionPatrolRoute&&t.lookPending===true);
-  const rest=options.members.filter(t=>!stops.some(s=>s.id===t.id));
-  const planned=planPatrol({...options,members:rest,tolerance:0});
-  return [...stops.map(t=>({id:t.id,name:t.name,start:{x:t.x,y:t.y},end:{x:t.x,y:t.y},path:[],budget:0,mode:'patrol',targetName:'Rozglądanie',adjacent:false,arrived:false,patrolCursor:t.cursor,lookPause:true,rotationAfter:((Number(t.rotation)||0)+90)%360,coverName:null})),...planned];
+  return planPatrol({...options,tolerance:0}).map(p=>{
+    const token=options.members.find(t=>t.id===p.id);
+    if(token?.route!==regionPatrolRoute||!p.path.length)return p;
+    const progress=regionLookAfterMove(token.lookTravel,p);
+    if(!token.lookPending&&!progress.pending)return p;
+    return {...p,lookAfterMove:true,rotationAfter:((Number(token.rotation)||0)+90)%360};
+  });
 }
 export function planAdaptivePatrol({members,routes,obstacles,step,budget,bounds,canStep,history={},recent=[],tick=0,tolerance=0,random=Math.random}){
   const occupied=new Map(obstacles.map(o=>[o.id,o])),claimed=new Set(),result=[];

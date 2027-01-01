@@ -120,13 +120,13 @@ test('Ordinary region RPG route uses marked/generated regions without Tiles',asy
  assert.equal(p.targetId,'patrol:region-board:r2');assert.equal(p.targetName,'Room B');assert.equal(p.arrived,true);
 });
 
-test('Optional RPG patrol pause turns a token one step in place and leaves other tokens on routine route',async()=>{
+test('Optional RPG patrol look rotates after movement and never consumes a separate turn',async()=>{
  const {planRegionPatrolWithPause,regionPatrolRoute}=await import('../scripts/patrol.mjs');
  const paused={id:'a',name:'A',route:regionPatrolRoute,x:0,y:0,w:100,h:100,budget:3,lookPending:true,rotation:315,cursor:'r'};
  const b={id:'b',name:'B',route:regionPatrolRoute,x:100,y:100,w:100,h:100,budget:3};
  const points=[{id:'room',order:1,weight:3,point:{x:350,y:150},contains:p=>p.x>=300&&p.x<400&&p.y>=100&&p.y<200}];
  const plans=planRegionPatrolWithPause({members:[paused,b],routes:new Map([[regionPatrolRoute,points]]),obstacles:[paused,b],step:100,budget:3,bounds:{x:0,y:0,w:500,h:300},canStep:()=>true});
- const p=plans.find(p=>p.id==='a');assert.ok(p.lookPause);assert.equal(p.rotationAfter,45);assert.deepEqual(p.start,p.end);assert.equal(p.path.length,0);assert.equal(plans.find(p=>p.id==='b').path.length,2);
+ const p=plans.find(p=>p.id==='a');assert.ok(p.lookAfterMove);assert.equal(p.rotationAfter,45);assert.notDeepEqual(p.start,p.end);assert.ok(p.path.length>0);assert.ok(plans.find(p=>p.id==='b').path.length>0);
 });
 
 test('RPG region leg continues inside the room until reaching its interior waypoint',async()=>{
@@ -173,4 +173,15 @@ test('Ordinary RPG doorway marker gives an eligible adjacent grid cell a greater
  const withDoor=Array.from({length:100},(_,i)=>pickPoint(choices,token,point,100,0,7,()=>i/100).x);
  assert.ok(withDoor.filter(x=>x===100).length>withDoor.filter(x=>x===500).length);
  assert.ok(withDoor.filter(x=>x===300).length>withDoor.filter(x=>x===100).length);
+});
+
+test('Two moving RPG NPCs can both rotate at the end of one turn; a stationary NPC never rotates',async()=>{
+ const {planRegionPatrolWithPause,regionPatrolRoute}=await import('../scripts/patrol.mjs');
+ const a={id:'a',route:regionPatrolRoute,cursor:'a-room',x:0,y:0,w:100,h:100,budget:2,lookTravel:1,rotation:0};
+ const b={id:'b',route:regionPatrolRoute,cursor:'b-room',x:0,y:200,w:100,h:100,budget:2,lookTravel:1,rotation:90};
+ const c={id:'c',route:regionPatrolRoute,cursor:'b-room',x:0,y:400,w:100,h:100,budget:0,lookPending:true,lookTravel:7,rotation:180};
+ const points=[{id:'a-room',weight:3,point:{x:250,y:50},contains:p=>p.x===250&&p.y===50},{id:'b-room',weight:3,point:{x:250,y:250},contains:p=>p.x===250&&p.y===250}];
+ const plans=planRegionPatrolWithPause({members:[a,b,c],obstacles:[a,b,c],routes:new Map([[regionPatrolRoute,points]]),step:100,budget:2,bounds:{x:0,y:0,w:600,h:600},canStep:()=>true});
+ for(const [id,angle] of [['a',90],['b',180]]){const plan=plans.find(p=>p.id===id);assert.equal(plan.path.length,2);assert.equal(plan.lookAfterMove,true);assert.equal(plan.rotationAfter,angle);}
+ const stationary=plans.find(p=>p.id==='c');assert.equal(stationary.path.length,0);assert.equal(stationary.lookAfterMove,undefined);
 });

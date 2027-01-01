@@ -389,3 +389,6 @@ W zakładce Sesja zaznacz tokeny NPC hordy i wybierz **Wstrzymaj zaznaczonych NP
 
 ### Ruch wewnątrz regionu i rozglądanie (0.3.63)
 Patrol regionów losuje dostępne pole wewnątrz regionu, z preferencją środka, i zapamiętuje wybrany punkt aż do dotarcia. Pole przy wejściu również może zostać wylosowane; pola przy zwykłych drzwiach Foundry otrzymują dodatkową wagę, o ile leżą wewnątrz regionu i są dostępne. Rozglądanie następuje dopiero po dotarciu do punktu i pokonaniu od ostatniej pauzy łącznie co najmniej pełnego MOVE (minimum trzy pola). Licznik jest indywidualny i cofany razem z zatwierdzonym ruchem.
+
+### Obrót w ramach ruchu patrolu (0.3.64)
+Rozglądanie wykonywane jest po zakończeniu zatwierdzonego ruchu NPC, bez osobnej tury bez ruchu. Licznik jest zerowany po obrocie; jeśli NPC nie ma ruchu, obrót czeka na kolejny krok. Cofnięcie przywraca położenie, kierunek i licznik.
