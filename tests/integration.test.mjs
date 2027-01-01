@@ -1154,7 +1154,7 @@ test('GM-approved regional RPG patrol opens an ordinary door before crossing; lo
   door.ds=0;plan=api.plan(3,false).find(q=>q.id==='a');assert.equal(plan.doorId,door.id);assert.equal(plan.path.length,0);assert.equal(a.document.x,100);assert.equal(door.ds,0);
   await api.apply();assert.equal(door.ds,1);assert.equal(a.document.x,100);
   const next=api.plan(3,false).find(q=>q.id==='a');assert.equal(next.arrived,true);assert.equal(next.end.x,300);
-  await api.apply();assert.equal(a.document.x,300);assert.equal(door.ds,1);
+  await api.apply();assert.equal(a.document.x,300);assert.equal(door.ds,0);await api.undo();assert.equal(a.document.x,100);assert.equal(door.ds,1);
  }finally{
   scene.walls.splice(0,scene.walls.length,...oldWalls);canvas.regions=oldRegions;canvas.dimensions.sceneRect=oldRect;a.checkCollision=oldCollision;game.users=oldUsers;game.user.targets=oldTargets;
   for(const [t,v,x,y] of hidden){t.document.hidden=v;t.document.x=x;t.document.y=y;}await a.document.update(oldPos);for(const [k,v] of saved)await restore(a.document,k,v);await restore(b.document,'patrolExcluded',oldB);for(const [k,v] of savedScene)await restore(scene,k,v);await game.settings.set(ns,'mode',oldMode);await game.settings.set(ns,'doorPolicy',oldPolicy);

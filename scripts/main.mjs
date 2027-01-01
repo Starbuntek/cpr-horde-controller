@@ -8,7 +8,7 @@ import { openRegionEditor, previewMapRegions, createMapRegions } from './region-
 import { planHorde, planSearch, overlaps, selectStepBatch, planNoise } from './planner.mjs';
 import { createObserver, sharedSight, tokenSamples, fullyOutsideSight, adjustedOrigin, nearWall, distanceToSegment } from './vision.mjs';
 import { planRoomSearch, planContactInvestigation, ordinaryDoor } from './room-search.mjs';
-import { closedDoorBlocks, crossesSegment, passableClosedDoor } from './doors.mjs';
+import { closedDoorBlocks, crossesSegment, passableClosedDoor, ordinaryDoorGeometry, sameDoor, doorSurfaceSamples, doorOccupied, advanceDoorQueue, noteDoorStates } from './doors.mjs';
 import { collectZones } from './zones.mjs';
 import { assessRisk, threatValue } from './risk.mjs';
 import { decisionReport as buildDecisionReport } from './diagnostics.mjs';
@@ -443,12 +443,58 @@ function exportDecisionReport(){
   saveDataToFile(JSON.stringify(data,null,2),'application/json','ares-decision-report.json');
   info('Raport zapisany lokalnie. Możesz go przejrzeć przed udostępnieniem.');
 }
+// Only actual sight and own interactions inform the RPG journal.
+const doorJournalKey=()=>outcomeTestMode()?'testRpgDoorJournal':'rpgDoorJournal';
+function readDoorFlag(scene,key,fallback){try{const raw=scene?.getFlag(ID,key);return typeof raw==='string'?JSON.parse(raw):raw??fallback;}catch{return fallback;}}
+const doorQueue=scene=>readDoorFlag(scene,'rpgDoorQueue',[]);
+const doorJournalSnapshot=()=>readDoorFlag(canvas.scene,doorJournalKey(),{records:[],events:[]});
+async function saveDoorFlag(scene,key,value,before){if(JSON.stringify(before)!==JSON.stringify(value))await scene.setFlag(ID,key,JSON.stringify(value));}
+async function noteRpgDoors(scene,state,ownDoor=null){
+  if(!regionPatrolEnabled()||!memoryEnabled()||(!ownDoor&&!visionEnabled())||canvas.scene.id!==scene.id)return;
+  const key=doorJournalKey(),before=readDoorFlag(scene,key,{records:[],events:[]});
+  const visible=ownDoor?[ownDoor]:Array.from(scene.walls).filter(w=>ordinaryDoorGeometry(w)&&doorSurfaceSamples(w).some(p=>(state.eyes??[]).some(e=>e.seesPoint(p,!e.lightOnly||Boolean(canvas.effects.testInsideLight(p,byId(e.id)?.document.elevation??0))))));
+  const next=noteDoorStates(before,visible,{own:Boolean(ownDoor)});
+  await saveDoorFlag(scene,key,next,before);
+}
+async function openRpgDoor(scene,door,owner,run){
+  const closed=CONST.WALL_DOOR_STATES?.CLOSED??0,open=CONST.WALL_DOOR_STATES?.OPEN??1;
+  if(!ordinaryDoorGeometry(door)||door.ds!==closed)throw new Error('Zmieniono stan drzwi RPG.');
+  const before=doorQueue(scene);
+  await door.update({ds:open});
+  const live=Array.from(scene.walls).find(w=>sameDoor(door,w));
+  if(!live||live.ds!==open)throw new Error('Nie otwarto drzwi RPG.');
+  run.doorChanges.push({id:live.id,c:[...live.c],from:closed,to:open});
+  if(regionPatrolEnabled()){
+    const next=[...before.filter(r=>r.id!==live.id),{id:live.id,c:[...live.c],owner,crossed:false}];
+    await saveDoorFlag(scene,'rpgDoorQueue',next,before);
+    await noteRpgDoors(scene,null,live);
+  }
+}
+async function finishRpgDoors(scene,run){
+  if(!regionPatrolEnabled()||canvas.scene.id!==scene.id)return;
+  const before=doorQueue(scene);
+  if(!before.length)return;
+  const open=CONST.WALL_DOOR_STATES?.OPEN??1,closed=CONST.WALL_DOOR_STATES?.CLOSED??0;
+  const {next,close}=advanceDoorQueue(before,Array.from(scene.walls),run.doorCrossings,all().filter(impassableToken).map(rect),{open});
+  for(const record of close){
+    const door=Array.from(scene.walls).find(w=>sameDoor(record,w));
+    if(!door||door.ds!==open)continue;
+    if(doorOccupied(door,all().filter(impassableToken).map(rect))){next.push(record);continue;}
+    await door.update({ds:closed});
+    const live=Array.from(scene.walls).find(w=>sameDoor(record,w));
+    if(!live||live.ds!==closed)throw new Error('Nie zamknięto drzwi RPG.');
+    run.doorChanges.push({id:record.id,c:record.c,from:open,to:closed});
+    await noteRpgDoors(scene,null,live);visionCache=null;
+  }
+  await saveDoorFlag(scene,'rpgDoorQueue',next,before);
+}
 // Zapisujemy tylko zmianę obserwacji na aktualnej scenie. Nigdy przy wyłączonej wspólnej wizji.
 function observe({advance=false,checked=[],roomStart=[],roomVisited=[],roomDone=[],inspectionVisited=[],hostility=null,noiseEvent=undefined,noiseChecked=false,noiseResponder=null}={}){
   const scene=canvas.scene;
   const job=memoryQueue.catch(()=>{}).then(async()=>{
     if(!game.user.isGM||!canvas.ready||canvas.scene.id!==scene.id||!memoryEnabled()||!visionEnabled()){visibilityBaseline=null;return;}
     const state=visionState(),old=currentMemory();
+    await noteRpgDoors(scene,state);
     const visible=state.visible.map(t=>({...rect(t),elevation:t.document.elevation??0}));
     let next=observeMemory(hostility===null?old:setHostility(old,hostility),visible,{ttl:memoryTTL(),advance,alarmTrigger:alarmTrigger()});
     const lost=new Set(memoryView(next,state.visible.map(t=>t.id),memoryTTL()).lost.map(r=>r.id));
@@ -867,6 +913,7 @@ async function resetSceneAlert(){
     const group=networkGroup(scene);
     visibilityBaseline=null;
     await scene.unsetFlag(ID,'memory');
+    await scene.unsetFlag(ID,doorJournalKey());
     if(alertOverride()!==null)await scene.unsetFlag(ID,'alertOverride');
     if(group)await setNetworkLevel(group,1);
     if(cfg()!=='auto')await setProfile('auto');
@@ -1188,7 +1235,7 @@ async function retainPatrolJournal(run){
   await scene.setFlag(ID,key,JSON.stringify(next));
   run.traversalBefore=before;run.traversalAfter=next;
 }
-async function applyParallel(current,entries){
+async function applyParallel(current,entries,run){
   const plans=current.output.filter(p=>p.path.length);
   const indices=new Map(plans.map(p=>[p.id,0])),tracked=new Map();
   while(plans.some(p=>indices.get(p.id)<p.path.length)){
@@ -1228,10 +1275,12 @@ async function applyParallel(current,entries){
       if(!token||token.document.x!==to.x||token.document.y!==to.y)throw new Error('Nie wykonano całego kroku grupowego.');
       // The confirmed post-animation document position is authoritative for undo and look.
       tracked.get(id).end={x:token.document.x,y:token.document.y,...(tracked.get(id).patrol?{rotation:token.document.rotation??0}:{})};
+      const from=index?p.path[index-1]:p.start;run.doorCrossings.push({id,from:token.getCenterPoint(from),to:token.getCenterPoint(to)});
       indices.set(id,index+1);
       if(p.mode==='patrol'&&p.arrived&&index+1===p.path.length)tracked.get(id).patrolArrived=true;
     }
     const observed=visionState();
+    await noteRpgDoors(canvas.scene,observed);
     for(const {id} of batch)capturePatrolPoint(tracked.get(id),byId(id),observed);
     const visible=observed.visible;
     const interrupted=!current.forcedCalm&&batch.map(({id})=>plans.find(p=>p.id===id)).find(p=>
@@ -1260,11 +1309,11 @@ async function apply() {
   lastPlan = null;
   const outcomeStats=developmentStats();
   const entries = [];
-  last = { sceneId:canvas.scene.id, entries,outcomeJournalKey:outcomeJournalKey(),patrolJournalKey:patrolJournalKey(), ...(current.adapting?{historyBefore:patrolHistory()}:{} ) };
+  last = { sceneId:canvas.scene.id, entries,outcomeJournalKey:outcomeJournalKey(),patrolJournalKey:patrolJournalKey(),doorChanges:[],doorCrossings:[],doorQueueBefore:doorQueue(canvas.scene), ...(current.adapting?{historyBefore:patrolHistory()}:{} ) };
   const outcomeRun=last;
   try {
     // Otwarcie drzwi pozostaje działaniem osobnym; pozostałe kroki są grupowane.
-    if(!current.output.some(p=>p.doorId))await applyParallel(current,entries);
+    if(!current.output.some(p=>p.doorId))await applyParallel(current,entries,outcomeRun);
     else for (const p of current.output) {
       const token = byId(p.id);
       if (!token || (!p.path.length&&!p.doorId)) continue;
@@ -1283,7 +1332,8 @@ async function apply() {
         await awaitVisualStep(current.playback,[token]);
         if(canvas.scene.id!==current.sceneId||byId(p.id)!==token||token.document.x!==to.x||token.document.y!==to.y)throw new Error('Zmieniono scenę lub token w czasie animacji.');
         entry.end={x:token.document.x,y:token.document.y,...(entry.patrol?{rotation:token.document.rotation??0}:{})};
-        const observed=visionState();capturePatrolPoint(entry,token,observed);
+        outcomeRun.doorCrossings.push({id:p.id,from:token.getCenterPoint(pos),to:token.getCenterPoint(to)});
+        const observed=visionState();await noteRpgDoors(canvas.scene,observed);capturePatrolPoint(entry,token,observed);
         if(p.mode==='patrol'&&p.arrived&&to===p.path.at(-1))entry.patrolArrived=true;
         const visible=observed.visible;
         if((p.mode==='patrol'||(p.mode==='search'&&!p.investigate&&(current.auto||p.room)))&&visible.length||(p.investigate||p.mode==='guard')&&visible.some(t=>!current.visibleAtPlan.includes(t.id))){
@@ -1294,7 +1344,7 @@ async function apply() {
       if(p.doorId){
         const door=ordinaryDoor(token.getCenterPoint(),token.getCenterPoint(p.doorTo),canvas.scene.walls,{normal:CONST.WALL_DOOR_TYPES?.DOOR??1,closed:CONST.WALL_DOOR_STATES?.CLOSED??0,open:CONST.WALL_DOOR_STATES?.OPEN??1});
         if(door?.id!==p.doorId||typeof door.update!=='function')throw new Error('Drzwi nie są już dostępne. Oblicz nowy plan.');
-        await door.update({ds:CONST.WALL_DOOR_STATES?.OPEN??1});
+        await openRpgDoor(canvas.scene,door,p.id,outcomeRun);
         visionCache=null;
         if(memoryEnabled())await observe();
         const visible=visionState().visible;
@@ -1351,6 +1401,7 @@ async function apply() {
         }
         visionCache=null;
         const observed=visionState();
+        await noteRpgDoors(canvas.scene,observed);
         for(const {id,entry} of batch)capturePatrolPoint(entry,byId(id),observed);
         const fresh=observed.visible.filter(t=>!noticed.has(t.id));
         if(fresh.length&&memoryEnabled()&&visionEnabled()){
@@ -1373,6 +1424,7 @@ async function apply() {
       const history=advancePatrolHistory(patrolHistory(),current.output,ids);
       await canvas.scene.setFlag(ID,'patrolHistory',history);last.historyAfter=history;
     }
+    await finishRpgDoors(canvas.scene,outcomeRun);outcomeRun.doorQueueAfter=doorQueue(canvas.scene);
     lastPlan = { sceneId:canvas.scene.id, output:current.output };
     let regionProposals=[];
     if(memoryEnabled()&&visionEnabled()&&canvas.scene.id===current.sceneId){
@@ -1386,7 +1438,7 @@ async function apply() {
     if(error.outcomeContact||entries.some(e=>e.start.x!==e.end.x||e.start.y!==e.end.y||e.start.rotation!==e.end.rotation))
       await retainOutcome(current,outcomeStats,error.outcomeContact?'contact':'interrupted',outcomeRun);
     throw error;
-  } finally { try{await retainPatrolJournal(outcomeRun);}catch(error){warn('Ruch wykonano, ale nie zapisano dziennika patroli RPG.');console.error(ID,error);}refresh(); }
+  } finally { if(canvas.scene.id===outcomeRun.sceneId&&outcomeRun.doorQueueAfter===undefined){try{await finishRpgDoors(canvas.scene,outcomeRun);outcomeRun.doorQueueAfter=doorQueue(canvas.scene);}catch(error){console.warn(ID,'Door interaction not completed',error);}} try{await retainPatrolJournal(outcomeRun);}catch(error){warn('Ruch wykonano, ale nie zapisano dziennika patroli RPG.');console.error(ID,error);}refresh(); }
 }
 async function undo() {
   gm();
@@ -1397,6 +1449,8 @@ async function undo() {
       throw new Error('Po wykonaniu planu zmieniono położenie tokenu. Nie cofnięto ruchu.');
     }
   }
+  const finalDoors=new Map((last.doorChanges??[]).map(r=>[r.id,r]));
+  for(const r of finalDoors.values()){const door=Array.from(canvas.scene.walls).find(w=>sameDoor(r,w));if(!door||door.ds!==r.to)throw new Error('Stan drzwi RPG zmienił się. Nie cofnięto ruchu.');}
   const moving = new Set(last.entries.map(e => e.id));
   for (const entry of last.entries) {
     const t = byId(entry.id);
@@ -1405,6 +1459,12 @@ async function undo() {
     }
   }
   await canvas.scene.updateEmbeddedDocuments('Token', last.entries.map(e => ({ _id:e.id,...e.start })), { animate:false });
+  for(const r of [...(last.doorChanges??[])].reverse()){
+    const door=Array.from(canvas.scene.walls).find(w=>sameDoor(r,w));
+    if(door?.ds!==r.to)throw new Error('Stan drzwi RPG zmienił się podczas cofania.');
+    await door.update({ds:r.from});await noteRpgDoors(canvas.scene,null,door);
+  }
+  if(last.doorQueueAfter&&JSON.stringify(doorQueue(canvas.scene))===JSON.stringify(last.doorQueueAfter))await saveDoorFlag(canvas.scene,'rpgDoorQueue',last.doorQueueBefore,last.doorQueueAfter);
   for(const entry of last.entries)if(Object.hasOwn(entry,'patrolBefore')){const t=byId(entry.id);if(entry.patrolBefore===null)await t.document.unsetFlag(ID,entry.patrolFlag??'patrolCursor');else await t.document.setFlag(ID,entry.patrolFlag??'patrolCursor',entry.patrolBefore);}
   for(const entry of last.entries)if(Object.hasOwn(entry,'waypointBefore')){const t=byId(entry.id);if(entry.waypointBefore===null)await t.document.unsetFlag(ID,'regionPatrolWaypoint');else await t.document.setFlag(ID,'regionPatrolWaypoint',entry.waypointBefore);}
   for(const entry of last.entries)if(Object.hasOwn(entry,'lookBefore')){const t=byId(entry.id);if(entry.lookBefore===null)await t.document.unsetFlag(ID,'regionLookPending');else await t.document.setFlag(ID,'regionLookPending',entry.lookBefore);}
@@ -1520,6 +1580,8 @@ function refresh() {
   root.find('[data-playback-label]').text(playbackPaceLabel(pace));
   root.find('[data-npc-task-roster]').html(npcTaskRosterMarkup(npcTasksSnapshot()));
   root.find('[data-patrol-journal]').html(patrolJournalMarkup(patrolJournalSnapshot(),outcomeTestMode()));
+  const doors=doorJournalSnapshot(),changes=doors.events??[],doorName=ds=>ds===1?'otwarte':ds===2?'zablokowane':'zamknięte';
+  root.find('[data-door-observations]').text(changes.length?'Wykryto niezależną zmianę stanu drzwi: '+changes.slice(-3).map(r=>r.id+' ('+doorName(r.from)+' → '+doorName(r.to)+')').join('; ')+'. Ktoś działa na mapie. Nieznana pozycja.':'Brak zauważonych zmian stanu drzwi.');
   const pausedMembers=members.filter(roleplayPaused);
   root.find('[data-roleplay-pause-status]').text(pausedMembers.length?'Pauza MG: '+pausedMembers.map(t=>t.name).join(', ')+'. Trasa zachowana.':'Nikt nie został wstrzymany przez MG.');
   if(panelView()==='development'){
@@ -1836,7 +1898,7 @@ Hooks.once('init', () => {
   });
 });
 Hooks.once('ready', () => {
-  if (game.user.isGM) game.modules.get(ID).api = { open, openPatrolEditor, openSceneObjectiveEditor, setSceneObjective, openProtectedRoomsEditor, setProtectedRooms, openNativeRollQueue, nativeQueueRoster, setRegionPatrolEnabled, setRegionLookEnabled, setRoleplayPause, setNpcTask, npcTasksSnapshot, openNpcTaskEditor, setPlaybackPace, openRegionEditor, previewMapRegions, createMapRegions, autoAssignPatrols, includePatrol, reportAggression, reportNoise, clearNoise, setAlertOverride, setDevelopmentStat, setInitialKnowledge, addExperience, recordRelation, recordPattern, resolveHypothesis, setAutoProposals, resolveObservationProposal, relationAssessment, resolveRelation, recordOutcome, skipOutcome, finishTask, setOutcomeTestMode, resolveOutcomeLesson, decisionReport, aresKnowledge, setAlertGroup, resetSceneAlert, resetAlertNetwork, broadcastAlertNetwork, mark, plan, apply, undo, initiative, autoTargets, visionState, markZone, setThreat, observe, stepObservation, stepAres, configureCamera, resetMemory, clearLastPositions, markPatrolPoints, createPatrolPointAt, setPatrolWeight, setProfile, setPanelView, assignPatrol, clearPatrol };
+  if (game.user.isGM) game.modules.get(ID).api = { open, openPatrolEditor, openSceneObjectiveEditor, setSceneObjective, openProtectedRoomsEditor, setProtectedRooms, openNativeRollQueue, nativeQueueRoster, setRegionPatrolEnabled, setRegionLookEnabled, setRoleplayPause, setNpcTask, npcTasksSnapshot, openNpcTaskEditor, setPlaybackPace, openRegionEditor, previewMapRegions, createMapRegions, autoAssignPatrols, includePatrol, reportAggression, reportNoise, clearNoise, setAlertOverride, setDevelopmentStat, setInitialKnowledge, addExperience, recordRelation, recordPattern, resolveHypothesis, setAutoProposals, resolveObservationProposal, relationAssessment, resolveRelation, recordOutcome, skipOutcome, finishTask, setOutcomeTestMode, resolveOutcomeLesson, decisionReport, aresKnowledge, setAlertGroup, resetSceneAlert, resetAlertNetwork, broadcastAlertNetwork, mark, plan, apply, undo, initiative, autoTargets, visionState, doorJournalSnapshot, markZone, setThreat, observe, stepObservation, stepAres, configureCamera, resetMemory, clearLastPositions, markPatrolPoints, createPatrolPointAt, setPatrolWeight, setProfile, setPanelView, assignPatrol, clearPatrol };
 });
 Hooks.on('getSceneControlButtons', controls => {
   if (!game.user.isGM) return;

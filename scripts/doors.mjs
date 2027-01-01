@@ -28,3 +28,45 @@ export function closedDoorBlocks(from,to,walls,openState=1) {
 export function passableClosedDoor(w,{normal=1,closed=0}={}){
   return Number(w.door)===normal&&w.ds===closed;
 }
+
+
+// Scene-local bookkeeping for ordinary doors on the virtual RPG map.
+export const ordinaryDoorGeometry=w=>Number(w?.door)===1&&typeof w.id==='string'&&Array.isArray(w.c)&&w.c.length===4&&w.c.every(Number.isFinite)&&Math.hypot(w.c[2]-w.c[0],w.c[3]-w.c[1])>0;
+export const sameDoor=(r,w)=>ordinaryDoorGeometry(w)&&r.id===w.id&&Array.isArray(r.c)&&r.c.length===4&&r.c.every((v,i)=>v===w.c[i]);
+export function doorSurfaceSamples(w){
+  if(!ordinaryDoorGeometry(w))return [];
+  const [x,y,bx,by]=w.c,dx=bx-x,dy=by-y,len=Math.hypot(dx,dy),mx=(x+bx)/2,my=(y+by)/2;
+  return [{x:mx-2*dy/len,y:my+2*dx/len},{x:mx+2*dy/len,y:my-2*dx/len}];
+}
+export function doorOccupied(w,rects){
+  if(!ordinaryDoorGeometry(w))return true;
+  const [x,y,bx,by]=w.c,a={x,y},b={x:bx,y:by};
+  return rects.some(r=>{
+    const l=r.x+1e-4,h=r.x+r.w-1e-4,t=r.y+1e-4,d=r.y+r.h-1e-4;
+    const inside=p=>p.x>l&&p.x<h&&p.y>t&&p.y<d;
+    return inside(a)||inside(b)||[[l,t,h,t],[h,t,h,d],[h,d,l,d],[l,d,l,t]].some(c=>crossesSegment(a,b,c)||crossesSegment(b,a,c));
+  });
+}
+export function advanceDoorQueue(queue,walls,crossings,rects,{open=1}={}){
+  const next=[],close=[];
+  for(const record of queue){
+    const w=walls.find(w=>sameDoor(record,w)&&w.ds===open);
+    if(!w)continue;
+    const crossed=Boolean(record.crossed||crossings.some(p=>p.id===record.owner&&crossesSegment(p.from,p.to,w.c)));
+    const updated={...record,crossed};
+    if(crossed&&!doorOccupied(w,rects))close.push(updated);else next.push(updated);
+  }
+  return {next,close};
+}
+export function noteDoorStates(journal,observations,{own=false}={}){
+  let records=(journal?.records??[]).slice(),events=(journal?.events??[]).slice();
+  for(const w of observations){
+    if(!ordinaryDoorGeometry(w)||![0,1,2].includes(w.ds))continue;
+    const previous=records.find(r=>sameDoor(r,w));
+    if(previous&&previous.ds===w.ds)continue;
+    records=records.filter(r=>r.id!==w.id);
+    records.push({id:w.id,c:[...w.c],ds:w.ds});
+    if(previous&&!own)events.push({id:w.id,c:[...w.c],from:previous.ds,to:w.ds});
+  }
+  return {records:records.slice(-1000),events:events.slice(-30)};
+}

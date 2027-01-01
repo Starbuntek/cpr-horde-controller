@@ -423,3 +423,6 @@ W trakcie patrolu każdy faktycznie wykonywany krok ustawia obrót w stronę nas
 ### v0.3.74
 - Optional tabletop RPG patrol look costs one MOVE per 90-degree glance. Movement-facing animation remains part of walking; an extra glance is deferred when the movement budget is exhausted. Pending glances reserve one point before planning, including a rotation-only turn with MOVE 1.
 - Region patrols respect the open-door policy: stop on the near side of an ordinary unlocked closed door, open it after GM approval, and continue the saved waypoint next step. Locked and secret doors remain blocked.
+
+### v0.3.75
+- RPG patrol NPCs close ordinary doors they opened after crossing and when the virtual doorway is clear. Externally opened doors are not closed by this mechanism. Changes to previously witnessed door states are recorded separately from NPC actions as descriptive clues, without revealing player locations or triggering aggression.
