@@ -163,3 +163,16 @@ test('Individual RPG task roster distinguishes GM assignment, scene goal and act
  assert.equal(npcTaskRoster([{id:'a',task}],[],[],goal,'scene')[0].regionAvailable,false);
  assert.match(npcTaskRosterMarkup(roster),/&lt;NPC&gt;/);assert.match(npcTaskEditorMarkup('Scene',roster,regions,['a']),/data-npc-task-members/);
 });
+
+test('RPG role suggestions compare actual MOVE and HP without overriding manual assignments or guessing missing stats',async()=>{
+ const {npcRoleSuggestions,npcTaskRoster}=await import('../scripts/npc-tasks.mjs');
+ const {npcTaskEditorMarkup}=await import('../scripts/panel.mjs');
+ const members=[{id:'fast',name:'Fast',move:7,hp:20,maxHp:25},{id:'durable',name:'Durable',move:4,hp:40,maxHp:45},{id:'balanced',move:5,hp:10},{id:'unknown',move:null,hp:100},{id:'paused',move:10,hp:90,paused:true},{id:'zero',move:0,hp:12}];
+ const s=npcRoleSuggestions(members,'test');
+ assert.equal(s.get('fast').kind,'patrol');assert.equal(s.get('durable').kind,'observe');assert.match(s.get('durable').reason,/40/);
+ assert.equal(s.get('balanced').kind,'patrol');assert.equal(s.get('unknown').kind,null);assert.equal(s.get('paused').kind,null);assert.equal(s.get('zero').kind,'observe');
+ assert.doesNotMatch(s.get('fast').reason,/10\)/);assert.equal(s.get('fast').stats.maxHp,25);
+ const view=npcTaskRoster(members,[],[],null,'test');assert.equal(view[1].suggestion.kind,'observe');
+ assert.match(npcTaskEditorMarkup('Board',view),/data-npc-suggestion="durable"/);
+ const same=npcRoleSuggestions([{id:'one',move:5,hp:10},{id:'two',move:5,hp:50}],null);assert.equal(same.get('two').kind,'patrol');
+});

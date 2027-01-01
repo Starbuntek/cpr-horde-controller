@@ -401,3 +401,6 @@ W **Cele sceny RPG** wybierz typ **Obserwuj i chroń region (RPG)** i co najmnie
 
 ### Indywidualne zadania NPC RPG (0.3.67)
 W sekcji Zadania NPC RPG panelu Sesja widać ręczne przydziały i podgląd lub ostatni wykonany plan. W edytorze **Przydziel zadania NPC** wybierz jednego lub kilka NPC. Obserwacja w miejscu (opcjonalnie z regionem fabularnym), oczekiwanie i rozmowa wstrzymują automatyczny ruch, zachowują trasę i punkt patrolu. Powrót do planu lub dotychczasowe Wznów NPC zdejmują zadanie. Powiązanie z celem sceny ma charakter informacyjny; nie przesuwa NPC ani nie zmienia kart postaci.
+
+### Propozycje zadań ze statystyk CPR (0.3.68)
+Lista zadań pokazuje MOVE i bieżące/maksymalne HP kart NPC. Uczestnicy RPG z najwyższym dostępnym MOVE otrzymują propozycję patrolu i sprawdzania sygnałów; wolniejszy NPC z wyższym aktualnym HP niż porównane szybsze jednostki może otrzymać propozycję stacjonarnej obserwacji. Brak danych nie jest uzupełniany domysłami. Ręczne zadania MG pozostają bez zmian. **Wybierz propozycję** wypełnia istniejący formularz, a dopiero **Zapisz przydział** zatwierdza wirtualne zadanie. Propozycje nie sterują ruchem, nie rozstrzygają walki i nie zmieniają kart.

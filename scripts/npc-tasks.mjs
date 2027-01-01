@@ -9,11 +9,35 @@ export function buildNpcTask(kind,regionId,regions=[],sceneId){
   return {kind,sceneId,region:region?{id:region.id,name:String(region.name??'Region')}:null};
 }
 export function holdingNpcTask(task,sceneId){return Boolean(task&&task.sceneId===sceneId&&['observe','wait','interact'].includes(task.kind));}
+// Compare only the attributes on the fictional CPR actor cards. This is
+// a recommendation for roleplay assignments, not a change to any gameplay state.
+const knownStat=value=>typeof value==='number'&&Number.isFinite(value)&&value>=0?value:null;
+export function npcRoleSuggestions(members=[],sceneId=null){
+  const cards=members.map(member=>({id:member.id,move:knownStat(member.move),hp:knownStat(member.hp),maxHp:knownStat(member.maxHp),manual:member.paused||holdingNpcTask(member.task,sceneId)}));
+  const available=cards.filter(c=>!c.manual&&c.move!==null);
+  const fastest=Math.max(0,...available.map(c=>c.move));
+  return new Map(cards.map(c=>{
+    const stats={move:c.move,hp:c.hp,maxHp:c.maxHp};
+    let recommendation;
+    if(c.manual)recommendation={kind:null,label:'Pozostaw ręczny przydział',reason:'NPC wykonuje zadanie wybrane przez MG.'};
+    else if(c.move===null)recommendation={kind:null,label:'Brak danych MOVE',reason:'Nie zgaduję statystyki. Przydział pozostaje MG.'};
+    else if(c.move===0)recommendation={kind:'observe',label:'Obserwacja w miejscu',reason:'MOVE 0 — postać RPG nie ma dostępnego ruchu.'};
+    else if(c.move===fastest)recommendation={kind:'patrol',label:'Patrol / sprawdzanie sygnałów RPG',reason:available.length>1?'Najwyższe dostępne MOVE ('+c.move+') w grupie.':'MOVE '+c.move+'; brak innych NPC do porównania.'};
+    else{
+      const faster=available.filter(o=>o.move>c.move&&o.hp!==null);
+      const fasterHp=faster.length?Math.max(...faster.map(o=>o.hp)):null;
+      if(c.hp!==null&&fasterHp!==null&&c.hp>fasterHp)recommendation={kind:'observe',label:'Obserwacja stacjonarna RPG',reason:'MOVE '+c.move+' poniżej '+fastest+'; aktualne HP '+c.hp+' wyższe niż u szybszych porównanych NPC ('+fasterHp+').'};
+      else recommendation={kind:'patrol',label:'Patrol / elastyczne zadanie RPG',reason:c.hp===null?'MOVE '+c.move+'; brak potwierdzonego HP.':'MOVE '+c.move+'; brak podstaw do przydziału stacjonarnego.'};
+    }
+    return [c.id,{stats,...recommendation}];
+  }));
+}
 export function npcTaskRoster(members=[],plans=[],regions=[],objective=null,sceneId=null,planState='none'){
   const byId=new Map(regions.map(r=>[r.id,r]));
   const knownPlans=new Map(plans.map(p=>[p.id,p]));
+  const suggestions=npcRoleSuggestions(members,sceneId);
   return members.map(member=>{
-    const row={id:member.id,name:String(member.name??'NPC')};
+    const row={id:member.id,name:String(member.name??'NPC'),suggestion:suggestions.get(member.id)};
     const task=holdingNpcTask(member.task,sceneId)?member.task:null;
     if(task){
       const region=task.region?byId.get(task.region.id):null;

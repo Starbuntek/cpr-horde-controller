@@ -330,7 +330,7 @@ function rollQueueMembers(){
 function npcTasksSnapshot(){
   gm();
   const sceneId=canvas.scene.id,planned=draft?.sceneId===sceneId?draft:lastPlan?.sceneId===sceneId?lastPlan:null;
-  const members=rollQueueMembers().map(t=>({id:t.id,name:t.name,task:npcTask(t),paused:roleplayPaused(t),route:activePatrolRoute(t)}));
+  const members=rollQueueMembers().map(t=>({id:t.id,name:t.name,task:npcTask(t),paused:roleplayPaused(t),route:activePatrolRoute(t),move:moveStat(t),hp:hp(t),maxHp:t.actor?.system?.derivedStats?.hp?.max??null}));
   return npcTaskRoster(members,planned?.output??[],reviewRegions(),currentSceneObjective(),sceneId,planned===draft?'draft':planned?'last':'none');
 }
 async function setNpcTask(input,sceneId=canvas.scene?.id){
@@ -359,6 +359,12 @@ function openNpcTaskEditor(){
       html.closest('.window-app').addClass('cpr-horde-dialog');
       const toggleRegion=()=>html.find('[data-npc-task-region]').prop('disabled',html.find('[data-npc-task-kind]').val()!=='observe');
       html.on('change','[data-npc-task-kind]',toggleRegion);toggleRegion();
+      html.on('click','[data-npc-suggestion]',ev=>{
+        const {npcSuggestion,npcSuggestionKind}=ev.currentTarget.dataset;
+        html.find('[data-npc-task-members]').val([npcSuggestion]);
+        html.find('[data-npc-task-kind]').val(npcSuggestionKind);
+        html.find('[data-npc-task-region]').val('');toggleRegion();
+      });
       html.on('click','[data-npc-task-save]',()=>{
         if(saving||busy)return;
         saving=true;html.find('[data-npc-task-save]').prop('disabled',true);
