@@ -1077,3 +1077,17 @@ test('Region RPG patrol is opt-in and keeps existing Tile routes and cursors int
   await api.setRegionPatrolEnabled(false);assert.equal(scene.getFlag(ns,'regionPatrolEnabled'),false);assert.equal(canvas.tiles?.placeables?.length??0,tileCount);
  }finally{canvas.regions=oldRegions;if(oldFlag===undefined)await scene.unsetFlag(ns,'regionPatrolEnabled');else await scene.setFlag(ns,'regionPatrolEnabled',oldFlag);if(oldExcluded===undefined)await a.document.unsetFlag(ns,'patrolExcluded');else await a.document.setFlag(ns,'patrolExcluded',oldExcluded);if(oldOverride!==undefined)await scene.setFlag(ns,'alertOverride',oldOverride);else await scene.unsetFlag(ns,'alertOverride');if(oldMemory!==undefined)await scene.setFlag(ns,'memory',oldMemory);else await scene.unsetFlag(ns,'memory');await game.settings.set(ns,'mode',oldMode);}
 });
+
+test('Approved RPG patrol pause applies only rotation and is reversible without changing Tile cursor',async()=>{
+ const ns='cpr-horde-controller',oldRegions=canvas.regions,oldMode=game.settings.get(ns,'mode'),oldOverride=scene.getFlag(ns,'alertOverride'),oldRegion=scene.getFlag(ns,'regionPatrolEnabled'),oldLook=scene.getFlag(ns,'regionLookEnabled'),oldPending=a.document.getFlag(ns,'regionLookPending'),oldRotation=a.document.rotation,oldExcluded=a.document.getFlag(ns,'patrolExcluded'),oldBExcluded=b.document.getFlag(ns,'patrolExcluded'),oldCursor=a.document.getFlag(ns,'patrolCursor');
+ const px=a.document.x+50,py=a.document.y+50,position=[a.document.x,a.document.y];
+ canvas.regions={placeables:[{document:{id:'pause-room',name:'Room',getFlag:(_ns,k)=>k==='generatedRegion'?true:undefined},center:{x:px,y:py},testPoint:p=>Math.abs(p.x-px)<50&&Math.abs(p.y-py)<50}]};
+ const restore=async(doc,k,v)=>{if(v===undefined)await doc.unsetFlag(ns,k);else await doc.setFlag(ns,k,v);};
+ try{
+  await a.document.unsetFlag(ns,'patrolExcluded');await b.document.setFlag(ns,'patrolExcluded',true);await a.document.setFlag(ns,'regionLookPending',true);await a.document.update({rotation:315});
+  await api.setAlertOverride(1);await api.setRegionPatrolEnabled(true);await api.setRegionLookEnabled(true);
+  const plan=api.plan(2,false),pause=plan.find(p=>p.id==='a');assert.ok(pause.lookPause);assert.equal(pause.rotationAfter,45);assert.equal(a.document.rotation,315);
+  await api.apply();assert.equal(a.document.rotation,45);assert.deepEqual([a.document.x,a.document.y],position);assert.equal(a.document.getFlag(ns,'regionLookPending'),false);assert.equal(a.document.getFlag(ns,'patrolCursor'),oldCursor);
+  await api.undo();assert.equal(a.document.rotation,315);assert.equal(a.document.getFlag(ns,'regionLookPending'),true);assert.deepEqual([a.document.x,a.document.y],position);
+ }finally{canvas.regions=oldRegions;await restore(scene,'regionPatrolEnabled',oldRegion);await restore(scene,'regionLookEnabled',oldLook);await restore(scene,'alertOverride',oldOverride);await restore(a.document,'regionLookPending',oldPending);await restore(a.document,'patrolExcluded',oldExcluded);await restore(b.document,'patrolExcluded',oldBExcluded);await a.document.update({rotation:oldRotation});await game.settings.set(ns,'mode',oldMode);}
+});

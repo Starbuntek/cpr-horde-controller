@@ -87,6 +87,14 @@ export function planPatrol({members,routes,obstacles,step,budget,bounds,canStep,
 }
 
 // Alternatywna mechanika gry: wybór punktów z ręcznie nadaną wagą, zamiast kolejki.
+// An optional turn of visual RPG token rotation after arrival. Fixed fictional-board
+// animation, independent of observed actors or their locations.
+export function planRegionPatrolWithPause(options){
+  const stops=options.members.filter(t=>t.route===regionPatrolRoute&&t.lookPending===true);
+  const rest=options.members.filter(t=>!stops.some(s=>s.id===t.id));
+  const planned=planPatrol({...options,members:rest,tolerance:0});
+  return [...stops.map(t=>({id:t.id,name:t.name,start:{x:t.x,y:t.y},end:{x:t.x,y:t.y},path:[],budget:0,mode:'patrol',targetName:'Rozglądanie',adjacent:false,arrived:false,patrolCursor:t.cursor,lookPause:true,rotationAfter:((Number(t.rotation)||0)+90)%360,coverName:null})),...planned];
+}
 export function planAdaptivePatrol({members,routes,obstacles,step,budget,bounds,canStep,history={},recent=[],tick=0,tolerance=0,random=Math.random}){
   const occupied=new Map(obstacles.map(o=>[o.id,o])),claimed=new Set(),result=[];
   const clock=Number(history.clock)||0,visits=history.visits??{};

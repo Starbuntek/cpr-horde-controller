@@ -119,3 +119,12 @@ test('Ordinary region RPG route uses marked/generated regions without Tiles',asy
  const p=planPatrol({members:[member],routes,obstacles:[member],step:100,budget:2,bounds:{x:0,y:0,w:400,h:100},canStep:()=>true,tolerance:0})[0];
  assert.equal(p.targetId,'patrol:region-board:r2');assert.equal(p.targetName,'Room B');assert.equal(p.arrived,true);
 });
+
+test('Optional RPG patrol pause turns a token one step in place and leaves other tokens on routine route',async()=>{
+ const {planRegionPatrolWithPause,regionPatrolRoute}=await import('../scripts/patrol.mjs');
+ const paused={id:'a',name:'A',route:regionPatrolRoute,x:0,y:0,w:100,h:100,budget:3,lookPending:true,rotation:315,cursor:'r'};
+ const b={id:'b',name:'B',route:regionPatrolRoute,x:100,y:100,w:100,h:100,budget:3};
+ const points=[{id:'room',order:1,weight:3,point:{x:350,y:150},contains:p=>p.x>=300&&p.x<400&&p.y>=100&&p.y<200}];
+ const plans=planRegionPatrolWithPause({members:[paused,b],routes:new Map([[regionPatrolRoute,points]]),obstacles:[paused,b],step:100,budget:3,bounds:{x:0,y:0,w:500,h:300},canStep:()=>true});
+ const p=plans.find(p=>p.id==='a');assert.ok(p.lookPause);assert.equal(p.rotationAfter,45);assert.deepEqual(p.start,p.end);assert.equal(p.path.length,0);assert.equal(plans.find(p=>p.id==='b').path.length,2);
+});

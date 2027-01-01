@@ -373,3 +373,6 @@ Przycisk wyboru jednej propozycji jest nieaktywny, gdy nie ma dokładnie jednej 
 ### 0.3.58 - Opcjonalny patrol po regionach RPG
 - W Sesji przycisk przełącza bieżącą płaską scenę między ręcznymi trasami Tile i zwykłym patrolem po oznaczonych/generated regionach gry. Nie tworzy Tile, nie nadpisuje ręcznych tras ani ich kursorów; oddzielne kursory regionów. Dostępne NPC na poziomie 0 poza rezerwą używają kolejności regionów.
 - Nadal obowiązują zwykłe zasady MOVE, kolizje i przerwanie przy wykryciu; ruch zatwierdza MG. Ten tryb nie przypisuje automatycznych zadań ochrony chronionych pomieszczeń ani nie zmienia mechaniki alarmu.
+
+### 0.3.59 - Pauza i obrót tokenów RPG
+- Opcjonalny krok w trybie patrolu regionów: po rzeczywistym dotarciu do regionu NPC w następnym zatwierdzonym kroku pozostaje na swoim polu i obraca token o 90 stopni. Inne tokeny kontynuują swój zwykły krok. Obrót używa zwykłej widoczności Foundry; nie zmienia zasięgu ani kąta widzenia. Cofnięcie przywraca pozycję/obrót i znacznik pauzy. Bez automatycznych ataków.
