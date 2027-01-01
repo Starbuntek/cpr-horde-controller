@@ -1,5 +1,5 @@
 /* Warstwa prezentacji. Nie steruje tokenami ani nie zmienia mechaniki gry. */
-import { objectiveStates, objectivePriorities } from './scene-objective.mjs';
+import { objectiveStates, objectivePriorities, objectivePurposes } from './scene-objective.mjs';
 import { domainNames, normalizeDomains, defaultDomains, domainProgress } from './development.mjs';
 import { outcomeKinds, outcomeResults, outcomeSummary, pendingOutcomes, executionLabels, activeOutcomeTask, confirmedRegionChecks, outcomeReasons, signalVerdicts } from './outcomes.mjs';
 import { relationEvents } from './relations.mjs';
@@ -23,7 +23,7 @@ function domainCardMarkup(key){
 export function panelMarkup({hasMembers=false,debug=false}={}) {
   const view=debug?'debug':'session';
   return `<section class="cpr-horde" data-view="${view}">
-    <header class="hc-header"><div><span class="hc-eyebrow">NARZĘDZIA MISTRZA GRY</span><h2>Sterowanie grupą NPC</h2><p>Planowanie ruchu na aktualnej scenie</p></div><span class="hc-version">v0.3.65 · CPR</span></header>
+    <header class="hc-header"><div><span class="hc-eyebrow">NARZĘDZIA MISTRZA GRY</span><h2>Sterowanie grupą NPC</h2><p>Planowanie ruchu na aktualnej scenie</p></div><span class="hc-version">v0.3.66 · CPR</span></header>
     <div class="hc-outcome-mode"><strong data-outcome-mode-status>Dziennik kampanii</strong><button type="button" data-action="outcome-mode-toggle" aria-pressed="false">Włącz testowe oceny</button></div>
     <nav class="hc-view-switch" aria-label="Widok panelu">
       <button type="button" data-action="view-session" aria-pressed="${!debug}"><i class="fas fa-dice" aria-hidden="true"></i> Sesja</button>
@@ -192,7 +192,7 @@ export function panelMarkup({hasMembers=false,debug=false}={}) {
 
 export function patrolEditorMarkup(){
   return `<section class="cpr-horde hc-patrol-editor">
-    <header class="hc-header"><div><span class="hc-eyebrow">TILE CONTROLS</span><h2>Edytor patroli Aresa</h2><p>Waga 0: punkt poszukiwania. Wagi 1–5: patrol.</p></div><span class="hc-version">v0.3.65 · CPR</span></header>
+    <header class="hc-header"><div><span class="hc-eyebrow">TILE CONTROLS</span><h2>Edytor patroli Aresa</h2><p>Waga 0: punkt poszukiwania. Wagi 1–5: patrol.</p></div><span class="hc-version">v0.3.66 · CPR</span></header>
     <div class="hc-section"><h3>Punkty patrolowe</h3><div class="hc-section-body">
       <div class="hc-fields"><label>Trasa<input data-patrol-name list="hc-patrol-route-options" type="text" maxlength="40" value="Patrol A"><datalist id="hc-patrol-route-options" data-patrol-options></datalist></label><label>Waga (0–5; 0 = szukanie)<input type="number" data-patrol-weight min="0" max="5" value="3"></label><label>Nr istniejącego Tile (0 = następny)<input type="number" data-patrol-order min="0" max="9999" value="0"></label><label>Losowe pole wokół punktu (0–2)<input type="number" data-point-tolerance min="0" max="2" value="1"></label><label>Strategia<select data-patrol-strategy><option value="ordered">Stała kolejność</option><option value="adaptive">Zmienne priorytety</option></select></label></div>
       <div class="hc-action-grid">${button('patrol-create','Umieść punkty patrolu','map-marker-alt','hc-primary')}${button('search-create','Umieść punkty poszukiwań','search','hc-primary')}${button('patrol-point','Oznacz istniejący Tile','map-pin')}${button('patrol-weight','Zmień wagę','sliders-h')}${button('patrol-unpoint','Usuń oznaczenie Tile','eraser')}</div>
@@ -352,21 +352,28 @@ export function regionInventoryMarkup(rows=[]){
 }
 export function objectiveMarkup(objective){
   if(!objective)return help('Brak zdefiniowanego celu sceny RPG.');
-  return '<strong>'+escape(objective.title)+'</strong>'+help(escape(objectiveStates[objective.status])+' • priorytet: '+escape(objectivePriorities[objective.priority]))+
-    '<p style="white-space:pre-wrap;overflow-wrap:anywhere">Warunek ukończenia: '+escape(objective.completion)+'</p>'+
-    (objective.regions.length?'<ul>'+objective.regions.map(r=>'<li>'+escape(r.name)+(r.available?'':' (niedostępny)')+'</li>').join('')+'</ul>':help('Bez przypisanych regionów.'));
+  const header='<strong>'+escape(objective.title)+'</strong>'+help(escape(objectivePurposes[objective.purpose??'narrative'])+' · '+escape(objectiveStates[objective.status])+' · priorytet: '+escape(objectivePriorities[objective.priority]))+
+    '<p style="white-space:pre-wrap;overflow-wrap:anywhere">Warunek ukończenia: '+escape(objective.completion)+'</p>';
+  const list=objective.regions.length?'<ul>'+objective.regions.map(r=>'<li>'+escape(r.name)+(r.available?'':' (niedostępny)')+'</li>').join('')+'</ul>':help('Bez przypisanych regionów.');
+  const monitor=objective.monitor;if(!monitor)return header+list;
+  if(monitor.status==='inactive')return header+list+help('Obserwacja tego celu wstrzymana.');
+  const message=monitor.status==='contact'?'Wykryto kontakt w regionie celu RPG — decyzja MG.':monitor.status==='unknown'?'Brak pełnej, potwierdzonej wizji regionów celu.':'Brak widocznych kontaktów w regionach celu.';
+  return header+'<div class="hc-objective-report '+(monitor.status==='contact'?'hc-objective-contact':'')+'" role="status"><strong>'+escape(message)+'</strong><ul>'+
+    monitor.rooms.map(r=>'<li>'+escape(r.name)+' — '+(!r.available?'region niedostępny':r.contacts===null?'brak potwierdzonej wizji':r.contacts.length?r.contacts.map(escape).join(', '):'brak widocznych kontaktów')+'</li>').join('')+'</ul>'+
+    help('Brak widocznych kontaktów nie oznacza pustego regionu. Cel nie blokuje ruchu graczy i sam nie zmienia alarmu.')+'</div>';
 }
 export function objectiveEditorMarkup(sceneName,objective,regions=[]){
   const stored=new Set((objective?.regions??[]).map(r=>r.id));
   const available=new Set(regions.map(r=>r.id));
   const options=[...regions,...(objective?.regions??[]).filter(r=>!available.has(r.id)).map(r=>({...r,name:r.name+' (niedostępny — odznacz)'}))];
   const choices=(labels,selected)=>Object.entries(labels).map(([k,label])=>'<option value="'+k+'" '+(k===selected?'selected':'')+'>'+escape(label)+'</option>').join('');
-  return '<section class="cpr-horde"><h3>'+escape(sceneName)+'</h3>'+help('Zapisuje aktualny cel fabularny tylko dla tej sceny. Nie planuje ruchu i nie zmienia alarmu.')+
+  return '<section class="cpr-horde"><h3>'+escape(sceneName)+'</h3>'+help('Zapisuje cel RPG tylko dla tej sceny. Typ „Obserwuj i chroń region” zgłasza potwierdzone kontakty. Nie blokuje wejścia ani nie zmienia alarmu.')+
+    '<label>Typ celu<select data-objective-purpose>'+choices(objectivePurposes,objective?.purpose??'narrative')+'</select></label>'+help('Dla celu obserwacji i ochrony wybierz region; pusty tytuł i warunek otrzymają domyślną treść.')+
     '<label>Cel<input type="text" data-objective-title maxlength="120" value="'+escape(objective?.title??'')+'"></label>'+
     '<label>Warunek ukończenia<textarea data-objective-completion maxlength="1000" rows="3">'+escape(objective?.completion??'')+'</textarea></label>'+
     '<label>Status<select data-objective-status>'+choices(objectiveStates,objective?.status??'active')+'</select></label>'+
     '<label>Priorytet<select data-objective-priority>'+choices(objectivePriorities,objective?.priority??'normal')+'</select></label>'+
-    '<label>Ważne regiony (opcjonalnie, Ctrl + klik)<select data-objective-regions multiple size="5">'+options.map(r=>'<option value="'+escape(r.id)+'" '+(stored.has(r.id)?'selected':'')+'>'+escape(r.name)+'</option>').join('')+'</select></label>'+
+    '<label>Regiony celu (Ctrl + klik)<select data-objective-regions multiple size="5">'+options.map(r=>'<option value="'+escape(r.id)+'" '+(stored.has(r.id)?'selected':'')+'>'+escape(r.name)+'</option>').join('')+'</select></label>'+
     '<button type="button" class="hc-primary" data-objective-save>Zapisz cel sceny</button></section>';
 }
 export function protectedRoomsMarkup(rooms=[]){

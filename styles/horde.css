@@ -281,3 +281,7 @@
 .cpr-horde .hc-playback input[type=range] {grid-column:1/-1;width:100%;margin:5px 0;accent-color:#6ad0da;}
 .cpr-horde .hc-playback strong {color:#b7e5eb;}
 .cpr-horde .hc-playback-scale {display:flex;justify-content:space-between;font-size:10px;color:var(--hc-muted);}
+
+.cpr-horde .hc-objective-report {margin:6px 0;padding:8px;border:1px solid var(--hc-line);border-radius:7px;background:#10252c;}
+.cpr-horde .hc-objective-report.hc-objective-contact {border-color:#e4bb70;color:#f5d399;}
+.cpr-horde .hc-objective-report ul {margin:5px 0;padding-left:17px;}

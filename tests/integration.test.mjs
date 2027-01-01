@@ -1012,12 +1012,12 @@ test('Scene RPG objective is GM-authored metadata, stays scene-local and cannot 
  scene.regions={contents:[doc]};
  const memory=JSON.stringify(scene.getFlag(ns,'memory')),coords=tokens.map(t=>[t.id,t.document.x,t.document.y]);
  const keys=['developmentStats','outcomeJournal','testOutcomeJournal','relationJournal','patternJournal','developmentJournal'],values=keys.map(k=>JSON.stringify(game.settings.get(ns,k)));
- const input={title:'Example board goal',completion:'GM decides',status:'active',priority:'normal',regionIds:[doc.id]};
+ const input={purpose:'protect',title:'Example board goal',completion:'GM decides',status:'active',priority:'normal',regionIds:[doc.id]};
  try{
   game.user.isGM=false;try{await assert.rejects(api.setSceneObjective(input),/Tylko MG/);}finally{game.user.isGM=true;}
   await assert.rejects(api.setSceneObjective(input,'wrong-scene'),/Scena/);
   const goal=await api.setSceneObjective(input,scene.id,null);
-  assert.equal(api.aresKnowledge().sceneObjective.title,goal.title);
+  assert.equal(api.aresKnowledge().sceneObjective.title,goal.title);assert.equal(api.aresKnowledge().sceneObjective.purpose,'protect');assert.equal(api.aresKnowledge().sceneObjective.monitor.status,'unknown');
   await assert.rejects(api.setSceneObjective(input,scene.id,null),/zmieniony/);
   canvas.scene={...scene,id:'separate-test-scene'};
   try{assert.equal(api.aresKnowledge().sceneObjective,null);}

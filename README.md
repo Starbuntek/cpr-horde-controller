@@ -395,3 +395,6 @@ Rozglądanie wykonywane jest po zakończeniu zatwierdzonego ruchu NPC, bez osobn
 
 ### Tempo animacji NPC (0.3.65)
 W zakładce Sesja suwak 1–11 steruje wyłącznie wizualną prędkością zatwierdzonego ruchu NPC. 1–3 spokojny chód, 4–6 chód, 7–8 trucht, 9–10 bieg, 11 natychmiast (jak we wcześniejszych wydaniach). Nie wpływa na MOVE, trasę, obrażenia ani kolejność decyzji. Ruch grupowy nadal sprawdza kolizje między kolejnymi krokami. Używa opcji animacji [Foundry VTT V12](https://foundryvtt.com/api/v12/classes/client.Token.html#animate).
+
+### Cel sceny: obserwuj i chroń region RPG (0.3.66)
+W **Cele sceny RPG** wybierz typ **Obserwuj i chroń region (RPG)** i co najmniej jeden region. Tytuł i warunek ukończenia mogą pozostać puste. Panel Sesja i Analiza zgłaszają wyłącznie potwierdzone widoczne kontakty w regionach tego aktywnego celu; brak kontaktu nie oznacza pustego pokoju. Cel nie zmienia alarmu, ruchu tokenów, kart postaci ani zasad gry. MG rozstrzyga reakcję i wynik zadania. Wcześniejsze cele tekstowe pozostają fabularne.

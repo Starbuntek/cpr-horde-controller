@@ -129,3 +129,23 @@ test('Protected RPG rooms are distinct designations and report only supplied obs
  assert.match(protectedRoomsEditorMarkup('Scene',saved,regions),/&lt;Room&gt;/);
  assert.deepEqual(buildProtectedRooms([],regions),[]);
 });
+
+test('Structured observe-and-protect RPG goal reports only confirmed contacts in its selected regions',async()=>{
+ const {buildSceneObjective,objectiveView}=await import('../scripts/scene-objective.mjs');
+ const {objectiveMarkup,objectiveEditorMarkup}=await import('../scripts/panel.mjs');
+ const regions=[{id:'room',name:'<Room>',contains:(p,e)=>p.x===1&&e===0},{id:'other',name:'Not selected',contains:p=>p.x===2}];
+ const input={purpose:'protect',title:'',completion:'',status:'active',priority:'important',regionIds:['room']};
+ assert.throws(()=>buildSceneObjective({...input,regionIds:[]},regions),/region/);
+ assert.throws(()=>buildSceneObjective({...input,purpose:'unrecognized'},regions),/typ/);
+ const saved=buildSceneObjective(input,regions);assert.equal(saved.title,'Obserwuj i chroń region');assert.equal(saved.purpose,'protect');
+ const contacts=[{name:'<Visible NPC>',point:{x:1},elevation:0},{name:'Outside',point:{x:2},elevation:0},{name:'Other floor',point:{x:1},elevation:1}];
+ const view=objectiveView(saved,regions,contacts,true);assert.equal(view.monitor.status,'contact');assert.deepEqual(view.monitor.rooms[0].contacts,['<Visible NPC>']);
+ const markup=objectiveMarkup(view);assert.match(markup,/&lt;Visible NPC&gt;/);assert.match(markup,/decyzja MG/);assert.doesNotMatch(markup,/Outside|Other floor/);
+ assert.equal(objectiveView(saved,regions,contacts,false).monitor.status,'unknown');
+ assert.equal(objectiveView(saved,regions,[],true).monitor.status,'noVisibleContact');
+ assert.equal(objectiveView(saved,[],contacts,true).monitor.status,'unknown');
+ const inactive=objectiveView({...saved,status:'paused'},regions,contacts,true);assert.equal(inactive.monitor.status,'inactive');assert.deepEqual(inactive.monitor.rooms,[]);
+ assert.doesNotMatch(objectiveMarkup(inactive),/Visible NPC/);
+ assert.match(objectiveEditorMarkup('Scene',saved,regions),/data-objective-purpose/);
+ assert.equal(objectiveView({title:'Legacy',status:'active',priority:'normal',regions:[]}).purpose,'narrative');
+});

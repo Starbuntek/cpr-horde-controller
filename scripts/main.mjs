@@ -262,7 +262,7 @@ function openSceneObjectiveEditor(){
       html.on('click','[data-objective-save]',()=>{
         if(saving)return;
         saving=true;html.find('[data-objective-save]').prop('disabled',true);
-        setSceneObjective({title:html.find('[data-objective-title]').val(),completion:html.find('[data-objective-completion]').val(),status:html.find('[data-objective-status]').val(),priority:html.find('[data-objective-priority]').val(),regionIds:html.find('[data-objective-regions]').val()??[]},sceneId,previous)
+        setSceneObjective({purpose:html.find('[data-objective-purpose]').val(),title:html.find('[data-objective-title]').val(),completion:html.find('[data-objective-completion]').val(),status:html.find('[data-objective-status]').val(),priority:html.find('[data-objective-priority]').val(),regionIds:html.find('[data-objective-regions]').val()??[]},sceneId,previous)
           .then(()=>{info('Zapisano cel sceny RPG.');objectiveEditor?.close();})
           .catch(error=>warn(error.message??String(error))).finally(()=>{saving=false;html.find('[data-objective-save]').prop('disabled',false);});
       });
@@ -284,7 +284,7 @@ async function setProtectedRooms(ids,sceneId=canvas.scene?.id,expected){
   await game.settings.set(ID,'protectedRooms',{...all,[sceneId]:next});
   refresh();return next;
 }
-function protectedRoomsSnapshot(state){
+function observedRegionInputs(state){
   const valid=Boolean(visionEnabled()&&state.enabled&&!state.errors.length);
   const placeables=canvas.regions?.placeables??[];
   const regions=reviewRegions().map(r=>{
@@ -292,8 +292,10 @@ function protectedRoomsSnapshot(state){
     return {...r,contains:typeof p?.testPoint==='function'?(point,e)=>p.testPoint(point,e??0):null};
   });
   const visible=valid?state.visible.map(t=>({name:t.name,point:t.center,elevation:t.document.elevation??0})).filter(t=>t.point):[];
-  return protectedRoomView(currentProtectedRooms(),regions,visible,valid);
+  return {regions,visible,valid};
 }
+function protectedRoomsSnapshot(state){const {regions,visible,valid}=observedRegionInputs(state);return protectedRoomView(currentProtectedRooms(),regions,visible,valid);}
+function sceneObjectiveSnapshot(state){const objective=currentSceneObjective();if(!objective)return null;const {regions,visible,valid}=observedRegionInputs(state);return objectiveView(objective,regions,visible,valid);}
 function openProtectedRoomsEditor(){
   gm();
   if(protectedRoomsEditor?.rendered){protectedRoomsEditor.bringToTop();return;}
@@ -375,7 +377,7 @@ function aresKnowledge(state=visionState(),view=memoryViewFor(state),behavior=be
     visible:valid?state.visible.map(t=>({id:t.id,name:t.name})):[],
     memory:view,expected:game.settings.get(ID,'expectedTargets'),
     // Rejestr wyłącznie geometrii zaakceptowanej przez MG, nie pozycji postaci.
-    mapRegions:reviewRegions(),sceneId:canvas.scene.id,sceneObjective:objectiveView(currentSceneObjective(),reviewRegions()),protectedRooms:protectedRoomsSnapshot(state),
+    mapRegions:reviewRegions(),sceneId:canvas.scene.id,sceneObjective:sceneObjectiveSnapshot(state),protectedRooms:protectedRoomsSnapshot(state),
     profile,behavior,local,network,override,effective:valid&&enabled?mergedAlertLevel(view,override,network):0,
     initialKnowledge:game.settings.get(ID,'initialKnowledge'),relation:relationAssessment(),outcomes:activeOutcomes(),outcomeTest:outcomeTestMode(),patterns:game.settings.get(ID,'patternJournal'),interpretations:game.settings.get(ID,'patternInterpretations')
   });
@@ -1332,7 +1334,7 @@ function refresh() {
   root.find('[data-action="outcome-mode-toggle"]').text(outcomeTestMode()?'Wróć do ocen kampanii':'Włącz testowe oceny').attr('aria-pressed',String(outcomeTestMode()));
   root.find('[data-outcome-mode-status]').toggleClass('hc-test-active',outcomeTestMode());
   root.find('[data-active-task]').html(activeTaskMarkup(outcomeState));
-  root.find('[data-scene-objective]').html(objectiveMarkup(objectiveView(currentSceneObjective(),reviewRegions())));
+  root.find('[data-scene-objective]').html(objectiveMarkup(sceneObjectiveSnapshot(state)));
   root.find('[data-protected-rooms]').html(protectedRoomsMarkup(protectedRoomsSnapshot(state)));
   root.find('[data-region-patrol-status]').text(regionPatrolEnabled()?'Patrol po regionach RPG ('+(routes.get(regionPatrolRoute)?.length??0)+' regionów).':'Patrol po ręcznie ustawionych Tile.');
   root.find('[data-action="region-patrol-toggle"]').text(regionPatrolEnabled()?'Wróć do patroli Tile':'Włącz patrole po regionach RPG').attr('aria-pressed',String(regionPatrolEnabled()));
