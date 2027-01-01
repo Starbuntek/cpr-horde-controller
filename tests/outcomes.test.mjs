@@ -259,3 +259,24 @@ test('Optional GM reason labels remain descriptive and preserve older RPG review
  const newer={...accepted,entries:[...accepted.entries,{kind:'patrol',result:'unknown',reason:'map'}]};
  assert.equal(outcomeLessons(newer)[0].id,p.id);
 });
+
+test('Distinct explicit fictional signal verdicts are not inferred from task success or absent contact',async()=>{
+ const {signalReview,outcomeLessons}=await import('../scripts/outcomes.mjs');
+ const {knowledgeSnapshot}=await import('../scripts/knowledge.mjs');
+ const {knowledgeMarkup}=await import('../scripts/panel.mjs');
+ let j=emptyOutcomes();
+ const ctx=planOutcomeContext({mode:'noise',output:[{}],scene:{id:'toy',name:'Toy board'},stats:{}});
+ for(const [result,signal] of [['success','falseAlarm'],['partial','real'],['failure','unknown'],['failure','']]){
+  const closed=finishOutcomeTask(addTaskStep(j,ctx,'completed').journal),key=pendingOutcomes(closed)[0].key;
+  assert.throws(()=>resolvePendingOutcome(closed,key,result,'',{},new Date(),null,'','invalid'),/Ocena sygnału/);
+  j=resolvePendingOutcome(closed,key,result,'',{},new Date(),null,'',signal);
+ }
+ assert.throws(()=>appendOutcome(j,{kind:'noise',result:'success',note:'manual',signal:'real'},{}),/Ocena sygnału/);
+ const patrol=finishOutcomeTask(addTaskStep(j,{...ctx,kind:'patrol'},'completed').journal);
+ assert.throws(()=>resolvePendingOutcome(patrol,pendingOutcomes(patrol).at(-1).key,'success','',{},new Date(),null,'','real'),/Ocena sygnału/);
+ assert.equal(j.entries[3].signal,undefined);assert.deepEqual(signalReview(j),{total:4,real:1,falseAlarm:1,unknown:1,unlabeled:1});
+ assert.deepEqual(outcomeLessons(j)[0].evidence.map(e=>e.signal),['falseAlarm','real','unknown',undefined]);
+ assert.match(outcomesMarkup(j),/Fałszywy alarm/);
+ assert.match(panelMarkup(),/data-outcome-signal/);
+ assert.match(knowledgeMarkup(knowledgeSnapshot({outcomes:j})),/fałszywe alarmy: 1/);
+});

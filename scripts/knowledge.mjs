@@ -3,7 +3,7 @@
  * Nie używa puli ukrytych kandydatów, aktualnych pozycji ani kart postaci.
  * Nie podejmuje decyzji, tylko rozdziela źródła istniejących danych.
  */
-import {outcomeSummary,outcomeReview,taskReviewJournal,confirmedRegionChecks,sceneOutcomeReview,outcomeLessons,outcomeReasonReview} from './outcomes.mjs';
+import {outcomeSummary,outcomeReview,taskReviewJournal,confirmedRegionChecks,sceneOutcomeReview,outcomeLessons,outcomeReasonReview,signalReview} from './outcomes.mjs';
 import {patternReview,patternHypotheses} from './patterns.mjs';
 // Wyłącznie spis geometrii gry i jawnych wpisów w bieżącej pamięci.
 // Odnotowane sprawdzenie nie oznacza, że region jest pusty ani bezpieczny.
@@ -51,7 +51,7 @@ export function knowledgeSnapshot({shared=false,observers=0,errors=0,memoryEnabl
     },
     inference:{expected:expectedCount,known:knownIds.size,unconfirmed:valid&&expectedCount!==null?Math.max(0,expectedCount-knownIds.size):null},
     regions:regionInventory(mapRegions,history,memoryEnabled&&shared,sceneId,outcomes),
-    outcomeTest,lessons:outcomeLessons(outcomes),lessonHistory:(outcomes.lessons??[]).filter(l=>l.status==='accepted'||l.status==='rejected').slice(-25),experiences:outcomeReview(taskReview),outcomeReasons:outcomeReasonReview(taskReview),sceneExperiences:sceneOutcomeReview(outcomes),legacyOutcomes:taskReview.legacy,patterns:patternReview(patterns),hypotheses:patternHypotheses(patterns,interpretations),
+    outcomeTest,lessons:outcomeLessons(outcomes),lessonHistory:(outcomes.lessons??[]).filter(l=>l.status==='accepted'||l.status==='rejected').slice(-25),experiences:outcomeReview(taskReview),outcomeReasons:outcomeReasonReview(taskReview),signalReview:signalReview(taskReview),sceneExperiences:sceneOutcomeReview(outcomes),legacyOutcomes:taskReview.legacy,patterns:patternReview(patterns),hypotheses:patternHypotheses(patterns,interpretations),
     judgment:{hostile:!!memory.hostile,score:Number(relation.score)||0,entries:Number(relation.entries)||0,recommendation:relation.recommendation??'unknown',dismissed:!!relation.dismissed,outcomes:counts},
     decision:{profile,mode:profile==='auto'?(behavior.mode??null):profile,reason:profile==='auto'?String(behavior.message??'Brak uzasadnienia.'):'Profil ręczny wybrany przez MG.',
       source:profile!=='auto'?'manual':!valid||!memoryEnabled?'unavailable':override!==null?'override':network>local?'network':'local',local,network,override,effective}

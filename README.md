@@ -350,3 +350,7 @@ Przycisk wyboru jednej propozycji jest nieaktywny, gdy nie ma dokładnie jednej 
 ### 0.3.52 - Wiedza początkowa RPG
 - MG zapisuje odrębny tekstowy profil fabularny postaci (cel, znane umiejętności, ograniczenia) w ustawieniach danego świata. Domyślnie pusty, wspólny dla obu dzienników ocen.
 - Analiza odróżnia zapisany profil od obserwacji, doświadczeń i ocen. Bez automatycznych zmian ruchu, alarmu, statystyk i kart postaci. Nie zawiera danych żadnej konkretnej kampanii w kodzie modułu.
+
+### 0.3.53 - Ocena sygnału RPG
+- Przy ocenie zamkniętego zadania sprawdzenia dywersji MG może opcjonalnie wskazać: rzeczywiste zdarzenie, fałszywy alarm, nierozstrzygnięte. Ocena niezależna od powodzenia zadania. Brak wyboru i wcześniejsze wpisy pozostają nieocenione; brak kontaktu nie oznacza fałszywego alarmu.
+- Analiza zlicza jawne oceny zadania, historia i opisowe wnioski pokazują etykiety źródłowe. Oba dzienniki pozostają oddzielne. Żadnej zmiany zachowania, alarmu ani mechaniki ruchu.

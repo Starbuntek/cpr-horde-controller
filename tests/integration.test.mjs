@@ -985,3 +985,23 @@ test('GM-only initial RPG knowledge persists separately without gameplay or outc
   assert.deepEqual(tokens.map(t=>[t.id,t.document.x,t.document.y]),coords);
  }finally{await api.setOutcomeTestMode(false);await game.settings.set(ns,'initialKnowledge',old);}
 });
+
+test('GM-only signal review remains in its fictional test journal and cannot change gameplay',async()=>{
+ const ns='cpr-horde-controller';
+ const {emptyOutcomes,planOutcomeContext,addTaskStep}=await import('../scripts/outcomes.mjs');
+ const oldCampaign=game.settings.get(ns,'outcomeJournal'),oldTest=game.settings.get(ns,'testOutcomeJournal');
+ const memory=JSON.stringify(scene.getFlag(ns,'memory')),coords=tokens.map(t=>[t.id,t.document.x,t.document.y]);
+ try{
+  await api.setOutcomeTestMode(true);
+  const ctx=planOutcomeContext({mode:'noise',output:[{}],scene:{id:scene.id,name:'Test only'},stats:{}});
+  await game.settings.set(ns,'testOutcomeJournal',addTaskStep(emptyOutcomes(),ctx,'completed').journal);
+  const task=await api.finishTask();
+  game.user.isGM=false;try{await assert.rejects(api.recordOutcome('pending:'+task.key,'success','','','','falseAlarm'),/Tylko MG/);}finally{game.user.isGM=true;}
+  const entry=await api.recordOutcome('pending:'+task.key,'success','','','','falseAlarm');assert.equal(entry.signal,'falseAlarm');
+  assert.equal(api.aresKnowledge().signalReview.falseAlarm,1);
+  await api.setOutcomeTestMode(false);
+  assert.deepEqual(game.settings.get(ns,'outcomeJournal'),oldCampaign);
+  assert.equal(JSON.stringify(scene.getFlag(ns,'memory')),memory);
+  assert.deepEqual(tokens.map(t=>[t.id,t.document.x,t.document.y]),coords);
+ }finally{await api.setOutcomeTestMode(false);await game.settings.set(ns,'testOutcomeJournal',oldTest);await game.settings.set(ns,'outcomeJournal',oldCampaign);}
+});

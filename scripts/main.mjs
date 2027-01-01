@@ -512,6 +512,7 @@ async function setOutcomeTestMode(enabled){
     panel.element.find('[data-outcome-note]').val('');
     panel.element.find('[data-outcome-result]').val('unknown');
     panel.element.find('[data-outcome-reason]').val('');
+    panel.element.find('[data-outcome-signal]').val('');
   }
   refresh();
 }
@@ -599,7 +600,7 @@ async function recordPattern(kind,scope,subject,incident,note=''){
   const next=await writePatterns(old=>appendPattern(old,{kind,scope,subject,incident,note}));
   return next.entries.at(-1);
 }
-async function recordOutcome(kind,result,note='',regionKey='',reason=''){
+async function recordOutcome(kind,result,note='',regionKey='',reason='',signal=''){
   gm();
   const regionCheck=[];
   const selected=Array.isArray(regionKey)?regionKey:regionKey?[regionKey]:[];
@@ -611,7 +612,7 @@ async function recordOutcome(kind,result,note='',regionKey='',reason=''){
   }
   const next=await updateOutcomes(old=>{
     const key=outcomeKey(kind,old);
-    return key===null?appendOutcome(old,{kind,result,note,regionCheck,reason},developmentStats()):resolvePendingOutcome(old,key,result,note,developmentStats(),new Date(),regionCheck,reason);
+    return key===null?appendOutcome(old,{kind,result,note,regionCheck,reason,signal},developmentStats()):resolvePendingOutcome(old,key,result,note,developmentStats(),new Date(),regionCheck,reason,signal);
   });
   refresh();return next.entries.at(-1);
 }
@@ -1054,7 +1055,13 @@ function refreshRegionReview(root,journal,reset=false){
   if(reset)root.find('[data-outcome-reason]').val('');
   const selection=root.find('[data-outcome-kind]').val();
   const key=typeof selection==='string'&&/^pending:[0-9]+$/.test(selection)?Number(selection.slice(8)):null;
-  const proposals=pendingOutcomes(journal).find(p=>p.key===key)?.regionProposals??[];
+  const pending=pendingOutcomes(journal).find(p=>p.key===key);
+  const signalAvailable=pending?.kind==='noise'&&pending.execution==='task';
+  const signalField=root.find('[data-outcome-signal]');
+  if(reset||!signalAvailable)signalField.val('');
+  signalField.prop('disabled',!signalAvailable);
+  root.find('[data-signal-review-field]').toggle(Boolean(signalAvailable));
+  const proposals=pending?.regionProposals??[];
   const sceneId=canvas.scene.id,regions=reviewRegions();
   const field=root.find('[data-outcome-region]'),old=field.val();
   const markup=regionReviewOptions(sceneId,regions,proposals);
@@ -1338,9 +1345,10 @@ function open() {
             info('Zapisano obserwację RPG. Nie zmieniono alarmu ani oceny relacji.');
           },
           'outcome-save':async()=>{
-            await recordOutcome(html.find('[data-outcome-kind]').val(),html.find('[data-outcome-result]').val(),html.find('[data-outcome-note]').val(),html.find('[data-outcome-region]').val()??'',html.find('[data-outcome-reason]').val()??'');
+            await recordOutcome(html.find('[data-outcome-kind]').val(),html.find('[data-outcome-result]').val(),html.find('[data-outcome-note]').val(),html.find('[data-outcome-region]').val()??'',html.find('[data-outcome-reason]').val()??'',html.find('[data-outcome-signal]').val()??'');
             html.find('[data-outcome-region]').val([]);
             html.find('[data-outcome-reason]').val('');
+            html.find('[data-outcome-signal]').val('');
             html.find('[data-outcome-note]').val('');
             info('Zapisano wynik decyzji w pamięci długoterminowej.');
           },
