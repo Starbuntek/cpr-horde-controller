@@ -1135,9 +1135,10 @@ test('GM-approved regional RPG patrol opens an ordinary door before crossing; lo
  const oldRegions=canvas.regions,oldRect=canvas.dimensions.sceneRect,oldWalls=[...scene.walls],oldCollision=a.checkCollision,oldMode=game.settings.get(ns,'mode'),oldPolicy=game.settings.get(ns,'doorPolicy'),oldUsers=game.users,oldTargets=game.user.targets;
  const flags=['patrolExcluded','npcRoleplayTask','roleplayPaused','regionPatrolCursor','regionPatrolWaypoint','regionLookPending','regionLookTravel'];
  const saved=flags.map(k=>[k,a.document.getFlag(ns,k)]),oldB=b.document.getFlag(ns,'patrolExcluded');
- const sceneKeys=['regionPatrolEnabled','regionLookEnabled','alertOverride','memory'];
+ const sceneKeys=['regionPatrolEnabled','regionLookEnabled','alertOverride','memory','rpgDoorQueue','rpgDoorJournal','testRpgDoorJournal'];
  const savedScene=sceneKeys.map(k=>[k,scene.getFlag(ns,k)]);
  const oldPos={x:a.document.x,y:a.document.y,rotation:a.document.rotation};
+ const oldSight=a.document.sight,oldVision=game.settings.get(ns,'sharedVision'),oldMemoryEnabled=game.settings.get(ns,'memoryEnabled'),oldBackend=CONFIG.Canvas.polygonBackends.sight.create;
  const hidden=tokens.map(t=>[t,t.document.hidden,t.document.x,t.document.y]);
  const restore=async(doc,k,v)=>v===undefined?doc.unsetFlag(ns,k):doc.setFlag(ns,k,v);
  const door={id:'virtual-rpg-door',door:1,ds:2,move:20,sight:20,c:[200,100,200,200],update:async(ch)=>Object.assign(door,ch)};
@@ -1155,8 +1156,18 @@ test('GM-approved regional RPG patrol opens an ordinary door before crossing; lo
   await api.apply();assert.equal(door.ds,1);assert.equal(a.document.x,100);
   const next=api.plan(3,false).find(q=>q.id==='a');assert.equal(next.arrived,true);assert.equal(next.end.x,300);
   await api.apply();assert.equal(a.document.x,300);assert.equal(door.ds,0);await api.undo();assert.equal(a.document.x,100);assert.equal(door.ds,1);
+  // A new, independently opened door is a virtual RPG clue, not a player target.
+  await scene.unsetFlag(ns,'rpgDoorQueue');await scene.unsetFlag(ns,'rpgDoorJournal');await scene.unsetFlag(ns,'testRpgDoorJournal');await scene.unsetFlag(ns,'memory');
+  await game.settings.set(ns,'memoryEnabled',true);await game.settings.set(ns,'sharedVision',true);
+  a.document.sight={enabled:true,range:null,angle:360};CONFIG.Canvas.polygonBackends.sight.create=()=>({contains:()=>true});
+  door.ds=0;await api.setProfile('auto');await api.setAlertOverride(null);await api.observe();
+  door.ds=1;await api.observe();
+  const clue=api.plan(3,false).find(q=>q.id==='a');assert.ok(clue.doorClueKey!==undefined);assert.equal(clue.arrived,true);assert.match(clue.targetName,/Sprawd/);
+  assert.equal(a.document.x,100);await api.apply();assert.equal(a.document.x,300);
+  assert.equal(api.doorJournalSnapshot().events.find(e=>e.key===clue.doorClueKey).status,'checked');
+  assert.equal(api.plan(3,false).some(q=>q.doorClueKey===clue.doorClueKey),false);
  }finally{
   scene.walls.splice(0,scene.walls.length,...oldWalls);canvas.regions=oldRegions;canvas.dimensions.sceneRect=oldRect;a.checkCollision=oldCollision;game.users=oldUsers;game.user.targets=oldTargets;
-  for(const [t,v,x,y] of hidden){t.document.hidden=v;t.document.x=x;t.document.y=y;}await a.document.update(oldPos);for(const [k,v] of saved)await restore(a.document,k,v);await restore(b.document,'patrolExcluded',oldB);for(const [k,v] of savedScene)await restore(scene,k,v);await game.settings.set(ns,'mode',oldMode);await game.settings.set(ns,'doorPolicy',oldPolicy);
+  for(const [t,v,x,y] of hidden){t.document.hidden=v;t.document.x=x;t.document.y=y;}await a.document.update(oldPos);for(const [k,v] of saved)await restore(a.document,k,v);await restore(b.document,'patrolExcluded',oldB);for(const [k,v] of savedScene)await restore(scene,k,v);await game.settings.set(ns,'mode',oldMode);await game.settings.set(ns,'doorPolicy',oldPolicy);a.document.sight=oldSight;CONFIG.Canvas.polygonBackends.sight.create=oldBackend;await game.settings.set(ns,'sharedVision',oldVision);await game.settings.set(ns,'memoryEnabled',oldMemoryEnabled);
  }
 });

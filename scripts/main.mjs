@@ -8,7 +8,7 @@ import { openRegionEditor, previewMapRegions, createMapRegions } from './region-
 import { planHorde, planSearch, overlaps, selectStepBatch, planNoise } from './planner.mjs';
 import { createObserver, sharedSight, tokenSamples, fullyOutsideSight, adjustedOrigin, nearWall, distanceToSegment } from './vision.mjs';
 import { planRoomSearch, planContactInvestigation, ordinaryDoor } from './room-search.mjs';
-import { closedDoorBlocks, crossesSegment, passableClosedDoor, ordinaryDoorGeometry, sameDoor, doorSurfaceSamples, doorOccupied, advanceDoorQueue, noteDoorStates } from './doors.mjs';
+import { closedDoorBlocks, crossesSegment, passableClosedDoor, ordinaryDoorGeometry, sameDoor, doorSurfaceSamples, doorOccupied, advanceDoorQueue, noteDoorStates, oppositeDoorRegion, updateDoorClue } from './doors.mjs';
 import { collectZones } from './zones.mjs';
 import { assessRisk, threatValue } from './risk.mjs';
 import { decisionReport as buildDecisionReport } from './diagnostics.mjs';
@@ -452,9 +452,44 @@ async function saveDoorFlag(scene,key,value,before){if(JSON.stringify(before)!==
 async function noteRpgDoors(scene,state,ownDoor=null){
   if(!regionPatrolEnabled()||!memoryEnabled()||(!ownDoor&&!visionEnabled())||canvas.scene.id!==scene.id)return;
   const key=doorJournalKey(),before=readDoorFlag(scene,key,{records:[],events:[]});
-  const visible=ownDoor?[ownDoor]:Array.from(scene.walls).filter(w=>ordinaryDoorGeometry(w)&&doorSurfaceSamples(w).some(p=>(state.eyes??[]).some(e=>e.seesPoint(p,!e.lightOnly||Boolean(canvas.effects.testInsideLight(p,byId(e.id)?.document.elevation??0))))));
+  const visible=ownDoor?[ownDoor]:Array.from(scene.walls).filter(ordinaryDoorGeometry).flatMap(w=>{
+    const witness=(state.eyes??[]).find(e=>doorSurfaceSamples(w).some(p=>e.seesPoint(p,!e.lightOnly||Boolean(canvas.effects.testInsideLight(p,byId(e.id)?.document.elevation??0)))));
+    const t=witness&&byId(witness.id);
+    return t?[{id:w.id,door:w.door,ds:w.ds,c:w.c,witness:{id:t.id,...t.getCenterPoint()}}]:[];
+  });
   const next=noteDoorStates(before,visible,{own:Boolean(ownDoor)});
   await saveDoorFlag(scene,key,next,before);
+}
+// One virtual NPC gets a temporary region-inspection task. The regular
+// patrol cursor belongs to the original route, not to this clue.
+function planRpgDoorClue({members,routes,obstacles,step,budget,bounds,canStep,patrolPlanner}){
+  const events=doorJournalSnapshot().events??[],points=routes.get(regionPatrolRoute)??[];
+  const eligible=members.filter(t=>t.route===regionPatrolRoute&&(t.budget??budget)>0);
+  for(const e of [...events].reverse()){
+    if(e.status!=='pending'||e.to!==1||!e.witness||!Number.isInteger(e.key))continue;
+    const wall=Array.from(canvas.scene.walls).find(w=>sameDoor(e,w));
+    if(!wall||wall.ds!==1)continue;
+    const point=oppositeDoorRegion(e.c,e.witness,points,step);
+    if(!point)continue;
+    const ordered=[...eligible].sort((a,b)=>Number(b.id===e.assignee)-Number(a.id===e.assignee)||Number(b.id===e.witness.id)-Number(a.id===e.witness.id)||String(a.id).localeCompare(String(b.id)));
+    for(const t of ordered){
+      const temporary={...t,cursor:point.id,regionWaypoint:e.assignee===t.id?e.waypoint:null};
+      const p=patrolPlanner({members:[temporary],routes:new Map([[regionPatrolRoute,[point]]]),obstacles,step,budget,bounds,canStep})[0];
+      if(!p||(!p.arrived&&!p.path.length&&!p.doorId))continue;
+      return {...p,targetName:'Sprawdź otwarte drzwi: '+point.name,doorClueKey:e.key,clueWaypoint:p.regionWaypointAfter??null,patrolCursor:t.cursor??null,regionWaypointAfter:t.regionWaypoint??null};
+    }
+  }
+  return null;
+}
+async function retainRpgDoorClue(scene,current,run){
+  const p=current.output.find(p=>p.doorClueKey!==undefined);
+  if(!p||canvas.scene.id!==scene.id)return;
+  const t=byId(p.id),key=doorJournalKey(),before=readDoorFlag(scene,key,{records:[],events:[]});
+  const old=before.events.find(e=>e.key===p.doorClueKey);
+  if(!old||old.status!=='pending'||!t||t.document.x!==p.end.x||t.document.y!==p.end.y)return;
+  const next=updateDoorClue(before,old.key,{status:p.arrived?'checked':'pending',assignee:p.id,waypoint:p.clueWaypoint,region:p.targetName});
+  await saveDoorFlag(scene,key,next,before);
+  run.clueJournal={key,before:old,after:next.events.find(e=>e.key===old.key)};
 }
 async function openRpgDoor(scene,door,owner,run){
   const closed=CONST.WALL_DOOR_STATES?.CLOSED??0,open=CONST.WALL_DOOR_STATES?.OPEN??1;
@@ -598,7 +633,7 @@ function snap() {
     scene:canvas.scene.id, distance:canvas.scene.grid.distance, mode:cfg(),development:development(),alertOverride:alertOverride(),network:sceneGroup()?.key??null,networkLevel:sharedLevel(), pointTolerance:pointTolerance(), alarmResponse:alarmResponse(),alarmTrigger:alarmTrigger(), doorPolicy:doorPolicy(), vision:visionEnabled(), targetMode, priorityId, distribution, target:targets().map(t => t.id).sort(), candidates:targetCandidates().map(t=>t.id).sort(),
     tokens:all().map(t => [t.id,t.document.x,t.document.y,t.document.width,t.document.height,t.document.hidden,role(t),hp(t),moveStat(t),t.document.sight?.enabled,t.document.sight?.range,t.document.sight?.angle,t.document.rotation,roleplayPaused(t)]).sort(compare),
     walls:canvas.scene.walls.map(w => [w.id,w.c,w.move,w.sight,w.door,w.ds,w.dir,w.threshold]).sort(compare),
-    memory:['search','patrol','auto'].includes(cfg())?[memoryEnabled(),memoryTTL(),currentMemory()]:null,
+    memory:['search','patrol','auto'].includes(cfg())?[memoryEnabled(),memoryTTL(),currentMemory(),doorJournalSnapshot()]:null,
     patrol:['patrol','auto'].includes(cfg())?{regions:regionPatrolEnabled(),look:regionLookEnabled(),strategy:adaptivePatrol(),history:patrolHistory(),routes:[...activePatrolRoutes(),...patrolRoutes()].map(([key,v])=>[key,v.map(p=>[p.id,p.order,p.weight,p.stamp])]),members:horde().map(t=>[t.id,activePatrolRoute(t),activePatrolCursor(t),t.document.elevation??0,t.document.getFlag(ID,'regionLookPending')===true,t.document.getFlag(ID,'regionLookTravel')??null,t.document.getFlag(ID,'regionPatrolWaypoint')??null])}:null,
     zones:retreatZones().map(z=>[z.id,z.kind,z.stamp]).sort(compare),riskSettings:[game.settings.get(ID,'expectedTargets'),game.settings.get(ID,'riskRadius'),game.settings.get(ID,'threatRatings')]
   });
@@ -1136,6 +1171,11 @@ function plan(budget, autoMove = false) {
     },
     doorAtStep:rpgDoor
   }:options);
+  const clue=auto&&regionRoutine&&patrolling&&!forcedCalm&&!marked.length?planRpgDoorClue({members,routes,obstacles:searchObstacles,step,budget,bounds,canStep:collision,patrolPlanner}):null;
+  if(clue){
+    members=members.filter(t=>t.id!==clue.id);
+    searchObstacles=searchObstacles.map(t=>t.id===clue.id?{...t,...clue.end}:t);
+  }
   const noise=noiseMode?memoryViewFor(state).noise:null;
   const keepers=noiseMode&&caps.guards?protectedPatrolIds(members,routes,step,pointTolerance()):new Set();
   // Jeśli nikt nie zastępuje patrolu ważnego punktu, nie odrywamy go.
@@ -1163,7 +1203,7 @@ function plan(budget, autoMove = false) {
       x:to.x+(to.w-token.w)/2, y:to.y+(to.h-token.h)/2
     })
   }));
-  const output=[...guards,...tasks].map(p=>regionRoutine&&p.mode==='patrol'?{...p,patrolCursorFlag:'regionPatrolCursor'}:p);
+  const output=[...guards,...(clue?[clue]:[]),...tasks].map(p=>regionRoutine&&p.mode==='patrol'?{...p,patrolCursorFlag:'regionPatrolCursor'}:p);
   draft = { sceneId:canvas.scene.id, stamp:snap(), output, mode, auto, adapting,forcedCalm,visibleAtPlan:marked.map(t=>t.id), roomDone:roomPlan?.done?[roomGoal.id]:[], searchRooms:searching&&!noiseMode&&!investigating&&!marked.length&&searchZones.length>0 };
   refresh();
   if(noiseMode&&!noiseTasks.length)info(noiseCandidates.some(t=>t.budget>0)?'Brak dostępnej drogi do punktu dywersji.':'Dostępni NPC są zajęci ważnymi punktami. Patrole kontynuowane.');
@@ -1425,6 +1465,7 @@ async function apply() {
       await canvas.scene.setFlag(ID,'patrolHistory',history);last.historyAfter=history;
     }
     await finishRpgDoors(canvas.scene,outcomeRun);outcomeRun.doorQueueAfter=doorQueue(canvas.scene);
+    await retainRpgDoorClue(canvas.scene,current,outcomeRun);
     lastPlan = { sceneId:canvas.scene.id, output:current.output };
     let regionProposals=[];
     if(memoryEnabled()&&visionEnabled()&&canvas.scene.id===current.sceneId){
@@ -1465,6 +1506,9 @@ async function undo() {
     await door.update({ds:r.from});await noteRpgDoors(canvas.scene,null,door);
   }
   if(last.doorQueueAfter&&JSON.stringify(doorQueue(canvas.scene))===JSON.stringify(last.doorQueueAfter))await saveDoorFlag(canvas.scene,'rpgDoorQueue',last.doorQueueBefore,last.doorQueueAfter);
+  if(last.clueJournal){const {key,before,after}=last.clueJournal,journal=readDoorFlag(canvas.scene,key,{records:[],events:[]});
+    if(JSON.stringify(journal.events.find(e=>e.key===after.key))===JSON.stringify(after)){const next={...journal,events:journal.events.map(e=>e.key===after.key?before:e)};await saveDoorFlag(canvas.scene,key,next,journal);}
+  }
   for(const entry of last.entries)if(Object.hasOwn(entry,'patrolBefore')){const t=byId(entry.id);if(entry.patrolBefore===null)await t.document.unsetFlag(ID,entry.patrolFlag??'patrolCursor');else await t.document.setFlag(ID,entry.patrolFlag??'patrolCursor',entry.patrolBefore);}
   for(const entry of last.entries)if(Object.hasOwn(entry,'waypointBefore')){const t=byId(entry.id);if(entry.waypointBefore===null)await t.document.unsetFlag(ID,'regionPatrolWaypoint');else await t.document.setFlag(ID,'regionPatrolWaypoint',entry.waypointBefore);}
   for(const entry of last.entries)if(Object.hasOwn(entry,'lookBefore')){const t=byId(entry.id);if(entry.lookBefore===null)await t.document.unsetFlag(ID,'regionLookPending');else await t.document.setFlag(ID,'regionLookPending',entry.lookBefore);}

@@ -426,3 +426,6 @@ W trakcie patrolu każdy faktycznie wykonywany krok ustawia obrót w stronę nas
 
 ### v0.3.75
 - RPG patrol NPCs close ordinary doors they opened after crossing and when the virtual doorway is clear. Externally opened doors are not closed by this mechanism. Changes to previously witnessed door states are recorded separately from NPC actions as descriptive clues, without revealing player locations or triggering aggression.
+
+### v0.3.76
+- In automatic RPG region patrol, a newly observed ordinary door opening can propose one temporary inspection of the adjacent region opposite the witnessing NPC. Existing patrols continue, GM still approves movement, and no player position or automatic attack is inferred. An inspected clue is not repeated; regular patrol cursors are retained.

@@ -40,3 +40,16 @@ test('Previously seen ordinary virtual doors yield a single change clue; own cha
  journal=noteDoorStates(journal,[{...door,ds:1}]);assert.equal(journal.events.length,1);
  assert.equal(noteDoorStates(journal,[{...door,door:2,ds:2}]).events.length,1);
 });
+
+
+test('Virtual door clue points to the region on the opposite side of the actual observer',async()=>{
+ const {oppositeDoorRegion,noteDoorStates,updateDoorClue}=await import('../scripts/doors.mjs');
+ const left={id:'left',contains:p=>p.x<200&&p.x>0&&p.y>0&&p.y<400};
+ const right={id:'right',contains:p=>p.x>200&&p.x<400&&p.y>0&&p.y<400};
+ const door={id:'d',door:1,ds:0,c:[200,100,200,200]};
+ assert.equal(oppositeDoorRegion(door.c,{x:250,y:150},[left,right],100),left);
+ assert.equal(oppositeDoorRegion(door.c,{x:150,y:150},[left,right],100),right);
+ assert.equal(oppositeDoorRegion(door.c,{x:150,y:150},[left],100),null);
+ let j=noteDoorStates(null,[door]);j=noteDoorStates(j,[{...door,ds:1,witness:{id:'npc',x:250,y:150}}]);
+ assert.equal(j.events[0].status,'pending');assert.equal(j.events[0].witness.id,'npc');j=updateDoorClue(j,j.events[0].key,{status:'checked'});assert.equal(j.events[0].status,'checked');
+});

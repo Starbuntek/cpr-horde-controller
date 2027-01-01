@@ -59,14 +59,38 @@ export function advanceDoorQueue(queue,walls,crossings,rects,{open=1}={}){
   return {next,close};
 }
 export function noteDoorStates(journal,observations,{own=false}={}){
-  let records=(journal?.records??[]).slice(),events=(journal?.events??[]).slice();
+  let records=(journal?.records??[]).slice(),events=(journal?.events??[]).slice(),sequence=Number(journal?.sequence)||0;
   for(const w of observations){
     if(!ordinaryDoorGeometry(w)||![0,1,2].includes(w.ds))continue;
     const previous=records.find(r=>sameDoor(r,w));
     if(previous&&previous.ds===w.ds)continue;
     records=records.filter(r=>r.id!==w.id);
     records.push({id:w.id,c:[...w.c],ds:w.ds});
-    if(previous&&!own)events.push({id:w.id,c:[...w.c],from:previous.ds,to:w.ds});
+    if(previous&&!own)events.push({key:++sequence,id:w.id,c:[...w.c],from:previous.ds,to:w.ds,...(w.witness?{witness:w.witness}:{}),status:'pending'});
   }
-  return {records:records.slice(-1000),events:events.slice(-30)};
+  return {records:records.slice(-1000),events:events.slice(-30),sequence};
+}
+
+
+// On a flat virtual RPG board, the region beyond a witnessed doorway is
+// the narrative place to inspect. This never uses any player token data.
+export function oppositeDoorRegion(c,witness,points,step){
+  if(!Array.isArray(c)||c.length!==4||!witness||!Number.isFinite(step)||step<=0)return null;
+  const [x,y,bx,by]=c,dx=bx-x,dy=by-y,len=Math.hypot(dx,dy);
+  if(!len)return null;
+  const mx=(x+bx)/2,my=(y+by)/2,nx=-dy/len,ny=dx/len;
+  const side=Math.sign((witness.x-mx)*nx+(witness.y-my)*ny);
+  if(!side)return null;
+  const originRegion=new Set(points.filter(r=>r.contains(witness)).map(r=>r.id));
+  for(const distance of [.35,.55,.8,1.15]){
+    const before={x:mx+side*nx*step*distance,y:my+side*ny*step*distance};
+    const after={x:mx-side*nx*step*distance,y:my-side*ny*step*distance};
+    const here=new Set(points.filter(r=>r.contains(before)).map(r=>r.id));
+    const there=points.find(r=>!originRegion.has(r.id)&&!here.has(r.id)&&r.contains(after));
+    if(there)return there;
+  }
+  return null;
+}
+export function updateDoorClue(journal,key,patch){
+  return {...journal,events:(journal.events??[]).map(e=>e.key===key?{...e,...patch}:e)};
 }
