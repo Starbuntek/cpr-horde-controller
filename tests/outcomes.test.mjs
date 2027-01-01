@@ -230,3 +230,32 @@ test('RPG lesson suggestions need three resolved same-scene tasks and explicit r
  assert.equal(revised.lessons[0].status,'accepted');
  assert.equal(reviewOutcomeLesson(revised,next.id,'rejected').lessons.length,2);
 });
+
+test('Optional GM reason labels remain descriptive and preserve older RPG review history',async()=>{
+ const {outcomeReasonReview,outcomeLessons,reviewOutcomeLesson}=await import('../scripts/outcomes.mjs');
+ const {knowledgeSnapshot}=await import('../scripts/knowledge.mjs');
+ const {knowledgeMarkup}=await import('../scripts/panel.mjs');
+ const ctx=planOutcomeContext({mode:'patrol',output:[{}],scene:{id:'toy',name:'Toy board'},stats:{}});
+ let j=emptyOutcomes();
+ const grade=(result,reason)=>{
+   const closed=finishOutcomeTask(addTaskStep(j,ctx,'completed').journal),key=pendingOutcomes(closed)[0].key;
+   assert.throws(()=>resolvePendingOutcome(closed,key,result,'',{},new Date(),null,'invalid'),/przyczyn/);
+   assert.equal(pendingOutcomes(closed).length,1);
+   return resolvePendingOutcome(closed,key,result,'',{},new Date(),null,reason);
+ };
+ j=grade('failure','map');j=grade('partial','interruption');j=grade('success','');
+ assert.equal(j.entries[2].reason,undefined);
+ assert.deepEqual(outcomeReasonReview(j),[{kind:'patrol',total:3,unlabeled:1,counts:[{reason:'map',result:'failure',count:1},{reason:'interruption',result:'partial',count:1}]}]);
+ assert.equal(outcomeReview(j)[0].resolved,3);
+ const p=outcomeLessons(j)[0];assert.equal(p.evidence[0].reason,'map');assert.equal(p.evidence[2].reason,undefined);
+ assert.equal(p.reasonReview.unlabeled,1);
+ const accepted=reviewOutcomeLesson(j,p.id,'accepted');
+ assert.deepEqual(accepted.lessons[0].reasonReview,p.reasonReview);
+ assert.match(outcomesMarkup(j),/Przyczyna \(MG\): Warunki/);
+ assert.match(panelMarkup(),/data-outcome-reason/);
+ const html=knowledgeMarkup(knowledgeSnapshot({outcomes:accepted}));
+ assert.match(html,/Przyczyny wyników/);assert.match(html,/Bez określonej przyczyny: 1 z 3/);
+ assert.match(html,/Warunki \/ przeszkoda na mapie/);
+ const newer={...accepted,entries:[...accepted.entries,{kind:'patrol',result:'unknown',reason:'map'}]};
+ assert.equal(outcomeLessons(newer)[0].id,p.id);
+});

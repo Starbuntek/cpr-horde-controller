@@ -948,11 +948,13 @@ test('test journal isolates task reviews and approved descriptive lessons from c
     const ctx=planOutcomeContext({mode:'patrol',output:[{}],stats:{},scene:{id:scene.id,name:'Test only'}});
     await game.settings.set(ns,'testOutcomeJournal',addTaskStep(j,ctx,'completed').journal);
     const task=await api.finishTask();
-    await api.recordOutcome('pending:'+task.key,result);
+    const entry=await api.recordOutcome('pending:'+task.key,result,'','',result==='partial'?'map':'');
+    assert.equal(entry.reason,result==='partial'?'map':undefined);
   }
   let view=api.aresKnowledge();
   assert.equal(view.outcomeTest,true);assert.equal(view.lessons.length,1);
   assert.equal(view.lessons[0].report.success,2);
+  assert.deepEqual(view.lessons[0].reasonReview.counts,[{reason:'map',result:'partial',count:1}]);
   const p=view.lessons[0];
   game.user.isGM=false;
   try{await assert.rejects(api.resolveOutcomeLesson(p.id,'accepted'),/Tylko MG/);}finally{game.user.isGM=true;}

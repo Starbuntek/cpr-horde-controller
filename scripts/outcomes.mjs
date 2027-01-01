@@ -10,6 +10,8 @@ export const outcomeKinds=Object.freeze({
   dialogue:'Kontakt fabularny',other:'Inna decyzja'
 });
 export const outcomeResults=Object.freeze({success:'Powodzenie',partial:'Częściowe powodzenie',failure:'Niepowodzenie',unknown:'Brak rozstrzygnięcia'});
+// Opcjonalny kontekst wyniku, jawnie wskazany przez MG. Brak pola nie oznacza żadnej przyczyny.
+export const outcomeReasons=Object.freeze({map:'Warunki / przeszkoda na mapie',interruption:'Przerwanie zadania',decision:'Decyzja NPC (ocena MG)',other:'Inna przyczyna'});
 export const emptyOutcomes=()=>({entries:[]});
 export const pendingOutcomeLimit=50;
 export const pendingOutcomes=journal=>Array.isArray(journal?.pending)?journal.pending:[];
@@ -89,10 +91,10 @@ export function removePendingOutcome(journal,key){
   const pending=pendingOutcomes(journal);
   return pending.some(p=>p.key===key)?{...journal,pending:pending.filter(p=>p.key!==key)}:journal;
 }
-export function resolvePendingOutcome(journal,key,result,note,stats,now=new Date(),regionCheck=null){
+export function resolvePendingOutcome(journal,key,result,note,stats,now=new Date(),regionCheck=null,reason=''){
   const context=pendingOutcomes(journal).find(p=>p.key===key);
   if(!context)throw new Error('Nie znaleziono decyzji do oceny. Odśwież listę.');
-  return removePendingOutcome(appendOutcome(journal,{kind:context.kind,result,note,context,regionCheck},stats,now),key);
+  return removePendingOutcome(appendOutcome(journal,{kind:context.kind,result,note,context,regionCheck,reason},stats,now),key);
 }
 export function planOutcomeContext({mode,auto,output,stats,scene=null},now=new Date()){
   if(!Object.hasOwn(outcomeKinds,mode))return null;
@@ -100,7 +102,7 @@ export function planOutcomeContext({mode,auto,output,stats,scene=null},now=new D
   return {kind:mode,auto:Boolean(auto),participants:output.length,at:now.toISOString(),stats:normalizeDomains(stats),...(scene?.id?{scenes:mergeTaskScenes([scene])}:{})};
 }
 // MG sam potwierdza historyczne sprawdzenie regionu w zamknietym zadaniu RPG.
-export function appendOutcome(journal,{kind,result,note,context=null,regionCheck=null},stats,now=new Date()){
+export function appendOutcome(journal,{kind,result,note,context=null,regionCheck=null,reason=''},stats,now=new Date()){
   const selected=Array.isArray(regionCheck)?regionCheck:regionCheck?[regionCheck]:[];
   if(selected.length&&(context?.execution!=='task'||!['success','partial'].includes(result)))throw new Error('Sprawdzenie regionu wymaga zamkniętego zadania z powodzeniem lub częściowym powodzeniem.');
   if(selected.some(r=>!r?.sceneId||!r?.regionId))throw new Error('Brak identyfikatora sceny lub regionu.');
@@ -109,6 +111,7 @@ export function appendOutcome(journal,{kind,result,note,context=null,regionCheck
 
   if(!Object.hasOwn(outcomeKinds,kind))throw new Error('Wybierz rodzaj decyzji.');
   if(!Object.hasOwn(outcomeResults,result))throw new Error('Wybierz wynik decyzji.');
+  if(reason!==''&&!Object.hasOwn(outcomeReasons,reason))throw new Error('Wybierz prawidłową przyczynę wyniku.');
   const text=String(note??'').trim();
   if(text.length>1000)throw new Error('Opis: maksymalnie 1000 znaków.');
   if(!context&&!text)throw new Error('Dodaj opis ręcznie zapisanej decyzji.');
@@ -117,7 +120,7 @@ export function appendOutcome(journal,{kind,result,note,context=null,regionCheck
   if(entries.length>=1000)throw new Error('Dziennik ma 1000 wpisów. Zachowaj historię przed rozszerzeniem.');
   // Jawna allowlista pól eliminuje prywatne identyfikatory oraz pozycje.
   const source=context?{auto:Boolean(context.auto),participants:Math.max(0,Math.trunc(Number(context.participants)||0)),at:String(context.at??now.toISOString()),...(Object.hasOwn(executionLabels,context.execution)?{execution:context.execution}:{}),...taskCounts(context),...(context.scenes?.length?{scenes:mergeTaskScenes(context.scenes)}:{}),...(context.sceneIncomplete?{sceneIncomplete:true}:{})}:null;
-  return {...journal,entries:[...entries,{kind,result,note:text,at:now.toISOString(),stats:normalizeDomains(context?.stats??stats),source,...(checkedRegions.length===1?{regionCheck:checkedRegions[0]}:checkedRegions.length?{regionChecks:checkedRegions}:{})}]};
+  return {...journal,entries:[...entries,{kind,result,note:text,...(reason?{reason}:{}),at:now.toISOString(),stats:normalizeDomains(context?.stats??stats),source,...(checkedRegions.length===1?{regionCheck:checkedRegions[0]}:checkedRegions.length?{regionChecks:checkedRegions}:{})}]};
 }
 export function outcomeSummary(journal){
   const summary={};
@@ -136,6 +139,22 @@ export function outcomeSummary(journal){
 export function taskReviewJournal(journal){
   const entries=Array.isArray(journal?.entries)?journal.entries:[];
   return {entries:entries.filter(e=>!e?.source||e.source.execution==='task'),legacy:entries.filter(e=>e?.source&&e.source.execution!=='task').length};
+}
+// Descriptive counts of explicit GM labels; never infer causal relationships.
+export function outcomeReasonReview(journal){
+  const groups=new Map();
+  for(const entry of journal?.entries??[]){
+    if(!Object.hasOwn(outcomeKinds,entry?.kind)||!Object.hasOwn(outcomeResults,entry?.result))continue;
+    const g=groups.get(entry.kind)??{kind:entry.kind,total:0,unlabeled:0,counts:[]};
+    g.total++;
+    if(Object.hasOwn(outcomeReasons,entry.reason)){
+      let row=g.counts.find(r=>r.reason===entry.reason&&r.result===entry.result);
+      if(!row){row={reason:entry.reason,result:entry.result,count:0};g.counts.push(row);}
+      row.count++;
+    }else g.unlabeled++;
+    groups.set(entry.kind,g);
+  }
+  return [...groups.values()];
 }
 export function outcomeReview(journal){
   const summary=outcomeSummary(journal);
@@ -174,13 +193,13 @@ export function outcomeLessons(journal){
        !Object.hasOwn(outcomeKinds,e.kind)||!['success','partial','failure'].includes(e.result))continue;
     const scene=scenes[0],key=JSON.stringify([scene.id,e.kind]);
     const g=groups.get(key)??{scene,kind:e.kind,entries:[],evidence:[]};
-    g.scene=scene;g.entries.push(e);g.evidence.push({number:index+1,at:String(e.at??''),result:e.result});groups.set(key,g);
+    g.scene=scene;g.entries.push(e);g.evidence.push({number:index+1,at:String(e.at??''),result:e.result,...(Object.hasOwn(outcomeReasons,e.reason)?{reason:e.reason}:{})});groups.set(key,g);
   }
   const decisions=Array.isArray(journal?.lessons)?journal.lessons:[];
   return [...groups.values()].filter(g=>g.entries.length>=3).map(g=>{
     const report=outcomeReview(g)[0];
     const id=JSON.stringify([g.scene.id,g.kind,g.evidence.map(e=>[e.number,e.at,e.result])]);
-    return {id,scene:g.scene.name,kind:g.kind,evidence:g.evidence,report,status:decisions.find(d=>d.id===id)?.status??'pending'};
+    return {id,scene:g.scene.name,kind:g.kind,evidence:g.evidence,report,reasonReview:outcomeReasonReview(g)[0],status:decisions.find(d=>d.id===id)?.status??'pending'};
   });
 }
 export function reviewOutcomeLesson(journal,id,status,now=new Date()){

@@ -503,6 +503,7 @@ async function setOutcomeTestMode(enabled){
     panel.element.find('[data-outcome-region]').val([]);
     panel.element.find('[data-outcome-note]').val('');
     panel.element.find('[data-outcome-result]').val('unknown');
+    panel.element.find('[data-outcome-reason]').val('');
   }
   refresh();
 }
@@ -590,7 +591,7 @@ async function recordPattern(kind,scope,subject,incident,note=''){
   const next=await writePatterns(old=>appendPattern(old,{kind,scope,subject,incident,note}));
   return next.entries.at(-1);
 }
-async function recordOutcome(kind,result,note='',regionKey=''){
+async function recordOutcome(kind,result,note='',regionKey='',reason=''){
   gm();
   const regionCheck=[];
   const selected=Array.isArray(regionKey)?regionKey:regionKey?[regionKey]:[];
@@ -602,7 +603,7 @@ async function recordOutcome(kind,result,note='',regionKey=''){
   }
   const next=await updateOutcomes(old=>{
     const key=outcomeKey(kind,old);
-    return key===null?appendOutcome(old,{kind,result,note,regionCheck},developmentStats()):resolvePendingOutcome(old,key,result,note,developmentStats(),new Date(),regionCheck);
+    return key===null?appendOutcome(old,{kind,result,note,regionCheck,reason},developmentStats()):resolvePendingOutcome(old,key,result,note,developmentStats(),new Date(),regionCheck,reason);
   });
   refresh();return next.entries.at(-1);
 }
@@ -1042,6 +1043,7 @@ function refreshPatrolEditor(){
   root.find('[data-action]').prop('disabled',busy);
 }
 function refreshRegionReview(root,journal,reset=false){
+  if(reset)root.find('[data-outcome-reason]').val('');
   const selection=root.find('[data-outcome-kind]').val();
   const key=typeof selection==='string'&&/^pending:[0-9]+$/.test(selection)?Number(selection.slice(8)):null;
   const proposals=pendingOutcomes(journal).find(p=>p.key===key)?.regionProposals??[];
@@ -1315,8 +1317,9 @@ function open() {
             info('Zapisano obserwację RPG. Nie zmieniono alarmu ani oceny relacji.');
           },
           'outcome-save':async()=>{
-            await recordOutcome(html.find('[data-outcome-kind]').val(),html.find('[data-outcome-result]').val(),html.find('[data-outcome-note]').val(),html.find('[data-outcome-region]').val()??'');
+            await recordOutcome(html.find('[data-outcome-kind]').val(),html.find('[data-outcome-result]').val(),html.find('[data-outcome-note]').val(),html.find('[data-outcome-region]').val()??'',html.find('[data-outcome-reason]').val()??'');
             html.find('[data-outcome-region]').val([]);
+            html.find('[data-outcome-reason]').val('');
             html.find('[data-outcome-note]').val('');
             info('Zapisano wynik decyzji w pamięci długoterminowej.');
           },

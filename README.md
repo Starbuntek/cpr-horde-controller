@@ -342,3 +342,7 @@ Przycisk wyboru jednej propozycji jest nieaktywny, gdy nie ma dokładnie jednej 
 ### 0.3.50 – testowe oceny i opisowe wnioski
 - Na górze panelu można przełączyć niezależny dziennik testowy. Zadania, oceny i wnioski są oddzielone od dziennika kampanii. Zmiana trybu nie usuwa wpisów i nie przywraca mapy ani pamięci sceny.
 - Analiza sugeruje opis wyniku po minimum 3 rozstrzygniętych zadaniach tego samego rodzaju na tej samej scenie. MG może zatwierdzić lub odrzucić; zapisywane są konkretne oceny źródłowe, a nie hipotezy o przyczynie. Bez automatycznej zmiany zachowania.
+
+### 0.3.51 - Przyczyna wyniku zadania RPG
+- MG może opcjonalnie wskazać przyczynę wyniku oceny: warunki mapy, przerwanie zadania, decyzja NPC lub inna. Brak wyboru pozostaje brakiem danych, także w starych wpisach.
+- Analiza pokazuje zliczenia kategorii przyczyn według wyniku; tylko jawne etykiety MG. Wnioski pokazują przyczyny w ocenach źródłowych bez przewidywania przyszłych wyników. Zapis nadal odseparowany w trybie testowym; bez zmian w ruchu, alarmie i rozwoju.
