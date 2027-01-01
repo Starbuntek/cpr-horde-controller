@@ -449,3 +449,7 @@ W panelu Sesja rozwiń **Pamięć fabularna poszczególnych postaci RPG**. Wpisz
 ## 0.3.82 — Perspektywa fabularna Aresa
 
 Behawiorystyka 0–2: zbiorowa interpretacja zapisanych kontaktów, bez przypisywania intencji jednostkom. B 3–5: rozpoznawanie różnic w potwierdzonych zachowaniach poszczególnych fikcyjnych postaci. B 6–10: odróżnianie potwierdzonego kontekstu samoobrony od agresji i przedstawianie niejednoznacznych kontaktów, bez odgadywania myśli. Przebudowa interpretacji korzysta z istniejących zapisów; historia nie znika ani nie zmienia się. Wyniki są wyłącznie fabularną pomocą MG, nie sterują alarmem, ruchem ani walką. W panelu Rozwój widać progi, a w dzienniku postaci w Sesji aktualną perspektywę i dotychczasowe notatki MG.
+
+## 0.3.83 — Kontrola gotowości sceny RPG
+
+W panelu Sesja rozwiń **Kontrola gotowości sceny RPG**. Przegląd pokazuje wybraną scenę, wersję Foundry i system, typ siatki, tryb ocen (kampania/test), liczbę regionów, oznaczenia NPC, ustawienie Vision i zapisany cel fabularny (w tym niedostępne odwołania do regionów). Informacje aktualizują się wraz z panelem. Brak uwag oznacza tylko brak niezgodności wykrywanych przez tę listę. To nie test linii widzenia, ruchu ani rozstrzygania reguł. Funkcja nie zmienia danych, nie wykonuje ruchu i nie ujawnia pozycji postaci.

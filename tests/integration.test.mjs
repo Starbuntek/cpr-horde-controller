@@ -1304,3 +1304,14 @@ test('MG-only character RPG journal persists independently of map and group rela
     game.user.isGM=false;await assert.rejects(api.recordCharacterRelation('NPC','aid'),/Tylko MG/);
   }finally{game.user.isGM=true;for(const [k,v] of original)settings.set(k,v);}
 });
+
+test('GM scene readiness uses only configuration and leaves state unmodified',async()=>{
+  const before=JSON.stringify([...sceneFlags]),positions=tokens.map(t=>[t.id,t.document.x,t.document.y]),originalSettings=[...settings];
+  const report=api.sceneReadiness();
+  assert.ok(report.checks.some(c=>c.id==='journal'));
+  assert.ok(report.checks.some(c=>c.id==='regions'));
+  assert.equal(JSON.stringify([...sceneFlags]),before);
+  assert.deepEqual(tokens.map(t=>[t.id,t.document.x,t.document.y]),positions);
+  assert.deepEqual([...settings],originalSettings);
+  game.user.isGM=false;try{assert.throws(()=>api.sceneReadiness(),/Tylko MG/);}finally{game.user.isGM=true;}
+});
