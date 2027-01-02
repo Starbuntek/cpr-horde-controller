@@ -12,6 +12,13 @@ export const escape = text => String(text ?? '').replace(/[&<>"']/g,
   c => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[c]));
 const button=(action,label,icon,cls='')=>`<button type="button" class="${cls}" data-action="${action}"><i class="fas fa-${icon}" aria-hidden="true"></i> ${label}</button>`;
 const help=(s)=>`<p class="hc-help">${s}</p>`;
+// Preserve an unsaved RPG scene group draft during ordinary panel refreshes.
+export function syncNetworkName(field,sceneId,setting){
+  setting=setting??null;
+  if(field.data('networkScene')===sceneId&&Object.is(field.data('networkSetting'),setting)&&field.data('networkLoaded')===true)return;
+  field.val(typeof setting==='string'?setting:'');
+  field.data('networkScene',sceneId);field.data('networkSetting',setting??null);field.data('networkLoaded',true);
+}
 export function signalLearningMarkup(journal,active,testMode=false){
   const rows=Object.entries(signalKinds).map(([kind,label])=>{const c=signalConfidence(journal,kind);return help(escape(label)+': '+c.falseAlarm+' fałszywych, '+c.real+' potwierdzonych; pominięcie '+c.skipFaces+'/6');}).join('');
   const live=active&&active.testMode===Boolean(testMode)?help('Obecny sygnał: '+escape(signalKinds[active.kind])+' · k6 = '+escape(active.roll)+' · '+(active.forced?'MG wymusił sprawdzenie':active.skip?'wynik: pominięcie':'wynik: sprawdzenie'))+(active.skip&&!active.forced?button('rpg-signal-force','Sprawdź mimo oceny','check','hc-subtle'):''):'';

@@ -1335,3 +1335,29 @@ test('MG local backup adapter invokes only file download and preserves test vers
     game.user.isGM=false;assert.throws(()=>api.exportMemoryBackup('test'),/Tylko MG/);assert.equal(files.length,2);
   }finally{game.user.isGM=true;moduleRecord.version=previousVersion;if(original===undefined)delete globalThis.saveDataToFile;else globalThis.saveDataToFile=original;}
 });
+
+test('named RPG floor network transmits contact level to its sibling only and keeps local records separate',async()=>{
+ const ns='cpr-horde-controller';
+ const oldScene=canvas.scene,oldScenes=game.scenes,oldTokens=canvas.tokens.placeables,oldControlled=canvas.tokens.controlled,oldUsers=game.users,oldTargets=game.user.targets,oldSettings=[...settings],oldBackend=CONFIG.Canvas.polygonBackends.sight.create;
+ function floor(id,docs){const f=new Map();return {...scene,id,name:id,tokens:docs.map(t=>t.document),walls:[],getFlag:(_n,k)=>f.get(k),setFlag:async(_n,k,v)=>f.set(k,v),unsetFlag:async(_n,k)=>f.delete(k)};}
+ const g0=token('test-floor0-npc',100,100),g1=token('test-floor1-npc',100,100),gc=token('campaign-npc',100,100),pc=token('test-floor0-contact',200,100);
+ for(const t of [g0,g1,gc])await t.document.setFlag(ns,'role','horde');
+ await pc.document.setFlag(ns,'role','target');
+ const f0=floor('test-floor0',[g0,pc]),f1=floor('test-floor1',[g1]),campaign=floor('campaign-fixture',[gc]);
+ const show=(s,docs)=>{canvas.scene=s;canvas.tokens.placeables=docs;canvas.tokens.controlled=[];};
+ try{
+  game.scenes=[f0,f1,campaign];game.users=[];game.user.targets=new Set();CONFIG.Canvas.polygonBackends.sight.create=()=>({contains:()=>true});
+  for(const [key,value] of Object.entries({developmentStats:{strategy:0,technology:5,adaptation:0,behaviorism:0},memoryEnabled:true,sharedVision:true,mode:'auto',alarmTrigger:'aggression',alertNetworks:{auto:1},outcomeTestMode:true,autoProposals:false}))await game.settings.set(ns,key,value);
+  show(f1,[g1]);await api.setAlertGroup('TEST isolated floors');
+  show(f0,[g0,pc]);await api.setAlertGroup('TEST isolated floors');await api.observe();
+  assert.ok(f0.getFlag(ns,'memory').records.some(r=>r.id===pc.id));
+  const contact=api.decisionReport().alert.network;assert.ok(contact>=2);
+  assert.equal(api.decisionReport().alert.groupSize,2);
+  show(f1,[g1]);await api.observe();const remote=api.decisionReport();
+  assert.equal(remote.alert.network,contact);assert.equal(remote.alert.local,1);
+  assert.equal(remote.vision.visible,0);assert.equal(remote.memory.remembered,0);
+  show(campaign,[gc]);await api.observe();
+  assert.equal(api.decisionReport().alert.network,1);assert.equal(api.decisionReport().alert.groupSize,1);
+  assert.equal(game.settings.get(ns,'alertNetworks').auto,1);
+ }finally{canvas.scene=oldScene;game.scenes=oldScenes;canvas.tokens.placeables=oldTokens;canvas.tokens.controlled=oldControlled;game.users=oldUsers;game.user.targets=oldTargets;CONFIG.Canvas.polygonBackends.sight.create=oldBackend;settings.clear();for(const [k,v] of oldSettings)settings.set(k,v);}
+});

@@ -24,7 +24,7 @@ import { appendPattern, emptyPatterns, emptyInterpretations, reviewHypothesis, v
 import { limitBehavior, defaultDomains, normalizeDomains, domainCapabilities, appendExperience } from './development.mjs';
 import { emptyMemory, observeMemory, memoryView, forgetLastPositions, setHostility, checkMemory, updateRoomMemory, updateInspectionMemory, cameraSweep, nextCamera, aresBehavior, alertLevel, setNoise, mergedAlertLevel, localBroadcastLevel, nextSharedAlert, networkBehavior } from './memory.mjs';
 import { collectRoutes, collectRegionPatrolRoutes, regionPatrolRoute, routeName, patrolWeight, regularRoutes, planPatrol, planRegionPatrolWithPause, regionLookDistance, regionLookAfterMove, planAdaptivePatrol, advancePatrolHistory, autoAssignRoutes, planGuards, protectedPatrolIds } from './patrol.mjs';
-import { escape, panelMarkup, experienceMarkup, relationMarkup, characterRelationsMarkup, sceneReadinessMarkup, outcomesMarkup, pendingOutcomeOptionsMarkup, regionReviewOptions, activeTaskMarkup, patternJournalMarkup, proposalMarkup, knowledgeMarkup, domainProgressMarkup, patrolEditorMarkup, objectiveMarkup, objectiveEditorMarkup, protectedRoomsMarkup, protectedRoomsEditorMarkup, rollQueueMarkup, npcTaskEditorMarkup, npcTaskRosterMarkup, patrolJournalMarkup, signalLearningMarkup, alertMeterMarkup, metricsMarkup, detectedMarkup, tokenLabels, stateMarkup, visibilityMarkup, membersMarkup, planMarkup, riskMarkup, memoryMarkup, patrolMarkup } from './panel.mjs';
+import { escape, syncNetworkName, panelMarkup, experienceMarkup, relationMarkup, characterRelationsMarkup, sceneReadinessMarkup, outcomesMarkup, pendingOutcomeOptionsMarkup, regionReviewOptions, activeTaskMarkup, patternJournalMarkup, proposalMarkup, knowledgeMarkup, domainProgressMarkup, patrolEditorMarkup, objectiveMarkup, objectiveEditorMarkup, protectedRoomsMarkup, protectedRoomsEditorMarkup, rollQueueMarkup, npcTaskEditorMarkup, npcTaskRosterMarkup, patrolJournalMarkup, signalLearningMarkup, alertMeterMarkup, metricsMarkup, detectedMarkup, tokenLabels, stateMarkup, visibilityMarkup, membersMarkup, planMarkup, riskMarkup, memoryMarkup, patrolMarkup } from './panel.mjs';
 
 // Identyfikator modułu jest również przestrzenią nazw dla flag i ustawień Foundry.
 const ID = 'cpr-horde-controller';
@@ -1768,7 +1768,7 @@ function refresh() {
   root.find('[data-network-status]').text(!dev.network?'Sieć wymaga Technologii 5':group?group.name+' · poziom '+network+' · '+group.scenes.length+' scen':'Scena poza siecią Aresa');
   root.find('[data-network-scenes]').text(group?group.scenes.map(s=>(s.id===canvas.scene.id?'▸ ':'')+(s.name??s.id)+(s.active?' [aktywna]':'')).join(' · '):'');
   const networkInput=root.find('[data-network-name]'),setting=canvas.scene.getFlag(ID,'alertNetwork');
-  if(!networkInput.is(':focus'))networkInput.val(typeof setting==='string'?setting:'');
+  syncNetworkName(networkInput,canvas.scene.id,setting);
   root.find('[data-action="network-reset"],[data-action="network-broadcast"]').toggle(Boolean(group));
   root.find('[data-ares-status]').text(cfg()==='auto'?behavior.message:'Stan pamięci niezależny od wybranego profilu ręcznego.');
   root.find('[data-active-profile]').text('Profil: '+profileName(cfg())+(cfg()==='auto'&&behavior.mode?' → '+profileName(behavior.mode):''));
@@ -1965,6 +1965,15 @@ function open() {
           if(!busy)setPanelView(name.replace('view-','')).catch(error=>warn(error.message));
           return;
         }
+        // Capture the draft before run() refreshes the UI. Never carry it to another scene.
+        if(name==='network-save'){
+          const field=html.find('[data-network-name]'),sceneId=canvas.scene.id,value=String(field.val()??'').trim();
+          return run(async()=>{
+            if(canvas.scene.id!==sceneId)throw new Error('Zmieniono scenę.');
+            await setAlertGroup(value);
+            if(canvas.scene.id===sceneId)field.val(value);
+          });
+        }
         const actions = { horde:()=>mark('horde'), target:()=>mark('target'), 'auto-targets':autoTargets,
           cover:()=>mark('cover'), sensor:()=>mark('sensor'), clear:()=>mark(null), select:chooseAll,
           'retreat-tile':()=>markZone('exit'),'retreat-room':()=>markZone('room'),'risk-room':()=>markZone('area'),'clear-zone':()=>markZone(null),
@@ -2001,7 +2010,7 @@ function open() {
             html.find('[data-experience-note]').val('');
             info('Zapisano doświadczenie. Poziomy pozostają decyzją MG.');
           },
-          'network-save':()=>setAlertGroup(html.find('[data-network-name]').val()),'network-off':()=>setAlertGroup(false),'network-reset':resetAlertNetwork,'network-broadcast':broadcastAlertNetwork,
+          'network-off':async()=>{const sceneId=canvas.scene.id;await setAlertGroup(false);if(canvas.scene.id===sceneId)html.find('[data-network-name]').val('');},'network-reset':resetAlertNetwork,'network-broadcast':broadcastAlertNetwork,
           'npc-task-editor':openNpcTaskEditor,'roleplay-pause':()=>setRoleplayPause(true),'roleplay-resume':()=>setRoleplayPause(false),'region-look-toggle':()=>setRegionLookEnabled(!regionLookEnabled()),'region-patrol-toggle':()=>setRegionPatrolEnabled(!regionPatrolEnabled()),'alert-reset':resetSceneAlert,'alert-auto':()=>setAlertOverride(null),'alert-level-1':()=>setAlertOverride(1),'alert-level-2':()=>setAlertOverride(2),'alert-level-3':()=>setAlertOverride(3),'alert-level-4':()=>setAlertOverride(4),
           'open-patrol-editor':openPatrolEditor,'noise-placement':()=>toggleNoisePlacement(Number(html.find('[data-noise-ttl]').val()),html.find('[data-noise-kind]').val()??'generic'),'clear-noise':clearNoise,'rpg-signal-force':forceActiveGameSignal,'rpg-signal-real':()=>reviewGameSignal(ev.currentTarget.dataset.signalId,'real'),'rpg-signal-false':()=>reviewGameSignal(ev.currentTarget.dataset.signalId,'falseAlarm'),'rpg-signal-unknown':()=>reviewGameSignal(ev.currentTarget.dataset.signalId,'unknown'),'clear-last-positions':clearLastPositions,
           'report-aggression':async()=>{await reportAggression(true);if(cfg()==='auto')plan(Number(html.find('[data-budget]').val()),html.find('[data-auto-move]').prop('checked'));},'clear-aggression':()=>reportAggression(false),

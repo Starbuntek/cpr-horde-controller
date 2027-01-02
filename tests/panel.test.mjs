@@ -161,3 +161,15 @@ test('domain progress reflects actual game capabilities and highlights next know
  const html=domainProgressMarkup('adaptation',{adaptation:2});assert.match(html,/aria-valuenow="2"/);assert.match(html,/class="unlocked"/);assert.match(html,/class="locked"/);
  assert.match(panelMarkup(),/data-domain-progress="strategy"/);
 });
+
+test('network name draft survives ordinary refresh and reloads when scene or stored group changes',async()=>{
+ const {syncNetworkName}=await import('../scripts/panel.mjs');
+ let input='';const values=new Map();
+ const field={val(v){if(arguments.length)input=v;return input;},data(k,v){if(arguments.length>1)values.set(k,v);return values.get(k);}};
+ syncNetworkName(field,'floor0',undefined);assert.equal(input,'');
+ field.val('ARES LAB TEST');syncNetworkName(field,'floor0',undefined);assert.equal(input,'ARES LAB TEST');
+ syncNetworkName(field,'floor0','ARES LAB TEST');assert.equal(input,'ARES LAB TEST');
+ field.val('unsaved');syncNetworkName(field,'floor1',undefined);assert.equal(input,'');
+ syncNetworkName(field,'floor1','different');assert.equal(input,'different');
+ syncNetworkName(field,'floor1',false);assert.equal(input,'');
+});

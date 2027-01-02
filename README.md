@@ -461,3 +461,7 @@ Rozwój → **Kopia zapasowa pamięci Aresa** pozwala pobrać osobno JSON kampan
 ## 0.3.85 — Korekta wersji kopii i raportów
 
 Nagłówek raportów i kopii zapasowych jest zgodny z rzeczywiście załadowanym kodem, nawet jeśli Forge zwraca starszą wersję metadanych. Wersja kodu, paneli i manifestu musi być zgodna (test regresji). Format eksportu oraz zawartość dzienników bez zmian.
+
+## 0.3.86 - Zapis grupy scen RPG
+
+Nazwa wpisana w panelu MG pozostaje podczas odświeżania i jest odczytywana przed zapisem. Zmiana sceny wczytuje jej własną grupę. Nazwane grupy pozwalają odseparować alarm scen testowych od kampanii.
