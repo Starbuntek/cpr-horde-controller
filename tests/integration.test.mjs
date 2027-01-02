@@ -1361,3 +1361,21 @@ test('named RPG floor network transmits contact level to its sibling only and ke
   assert.equal(game.settings.get(ns,'alertNetworks').auto,1);
  }finally{canvas.scene=oldScene;game.scenes=oldScenes;canvas.tokens.placeables=oldTokens;canvas.tokens.controlled=oldControlled;game.users=oldUsers;game.user.targets=oldTargets;CONFIG.Canvas.polygonBackends.sight.create=oldBackend;settings.clear();for(const [k,v] of oldSettings)settings.set(k,v);}
 });
+
+test('GM read-only scene links respects named group and never reads outside scene regions',async()=>{
+ const ns='cpr-horde-controller';
+ const oldScene=canvas.scene,oldScenes=game.scenes,oldSettings=[...settings],beforeFlags=JSON.stringify([...sceneFlags]);
+ const make=(id,name,group,regions)=>({id,name,regions,tokens:[],getFlag:(_n,k)=>k==='alertNetwork'?group:undefined});
+ const upper=make('upper','Parter','LAB',[{id:'exit',behaviors:[{type:'teleportToken',system:{destination:'Scene.lower.Region.arrival'}}]}]);
+ const lower=make('lower','Minus 1','LAB',[{id:'arrival'}]);
+ const outside=make('outside','Unrelated',undefined,[]);Object.defineProperty(outside,'regions',{get(){throw Error('Outside region read')}});Object.defineProperty(outside,'tokens',{get(){throw Error('Outside token read')}});
+ try{
+   canvas.scene=upper;game.scenes={contents:[upper,lower,outside]};
+   const before=JSON.stringify([upper,lower]);
+   const report=api.sceneLinks();assert.equal(report.linked,1);assert.equal(report.scenes.length,2);
+   assert.equal(report.links[0].toScene,'lower');assert.equal(report.links[0].returnLink,false);
+   assert.equal(JSON.stringify([upper,lower]),before);assert.deepEqual([...settings],oldSettings);
+   assert.equal(JSON.stringify([...sceneFlags]),beforeFlags);
+   game.user.isGM=false;assert.throws(()=>api.sceneLinks(),/Tylko MG/);
+ }finally{game.user.isGM=true;canvas.scene=oldScene;game.scenes=oldScenes;}
+});

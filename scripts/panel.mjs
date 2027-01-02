@@ -121,6 +121,10 @@ export function panelMarkup({hasMembers=false,debug=false}={}) {
     <details class="hc-section"><summary><i class="fas fa-clipboard-check" aria-hidden="true"></i> Kontrola gotowości sceny RPG <span class="hc-meta" data-readiness-count></span></summary>
       <div class="hc-section-body" data-scene-readiness aria-live="polite"></div>
     </details>
+    <details class="hc-section">
+      <summary><i class="fas fa-map" aria-hidden="true"></i> Połączenia scen RPG <span class="hc-meta" data-scene-links-count></span></summary>
+      <div class="hc-section-body" data-scene-links aria-live="polite"></div>
+    </details>
     <details class="hc-section" data-debug-only ${debug||!hasMembers?'open':''}>
       <summary><span class="hc-step">1</span> Przygotowanie sceny <span class="hc-meta">Oznaczenia tokenów</span></summary>
       <div class="hc-section-body">
@@ -352,6 +356,15 @@ export function sceneReadinessMarkup(report){
   return `<strong>${escape(report.scene)} · ${report.warnings?report.warnings+' uwag':'Brak uwag'} </strong>`+
     help('Podgląd konfiguracji aktualnie przeglądanej sceny. Nie zmienia danych i nie gwarantuje prawidłowego działania wszystkich reguł gry.')+
     `<ul class="hc-relation-history">${report.checks.map(c=>`<li><strong>${escape(labels[c.status]??'INFORMACJA')} · ${escape(c.label)}</strong>${help(escape(c.detail))}</li>`).join('')}</ul>`;
+}
+export function sceneLinksMarkup(report){
+  const status={linked:'Połączone',disabled:'Wyłączone',missing:'Brak poprawnego regionu docelowego',outside:'Cel poza zakresem przeglądu',local:'Przejście na tej samej scenie'};
+  const scope=report.groupName?'Grupa: '+escape(report.groupName):'Tylko bieżąca scena. Nazwij grupę, aby sprawdzić połączenia pięter.';
+  const label=link=>escape(link.fromName)+' / '+escape(link.fromRegion)+' → '+(link.toName?escape(link.toName)+' / '+escape(link.toRegion):'cel niezweryfikowany');
+  const details=report.links.map(link=>'<li><strong>'+label(link)+'</strong>'+help(status[link.status]+(link.status==='linked'?(link.returnLink?' · istnieje połączenie powrotne':' · brak połączenia powrotnego'):'')+(link.choice?' · wybór gracza':'') )+'</li>').join('');
+  return '<strong>'+scope+'</strong>'+help('Skonfigurowane regiony Teleport Token w Foundry V12. To tylko odczyt; nie sprawdza przechodzenia i nie przenosi tokenów.')+
+    '<ul class="hc-relation-history">'+report.scenes.map(s=>'<li>'+escape(s.name)+' · wyjścia: '+s.outgoing+' · wejścia: '+s.incoming+'</li>').join('')+'</ul>'+
+    (details?'<ul class="hc-relation-history">'+details+'</ul>':help('Nie wykryto zachowań teleportacji w tym zakresie.'));
 }
 export function activeTaskMarkup(journal){
   const t=activeOutcomeTask(journal);

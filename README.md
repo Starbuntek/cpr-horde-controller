@@ -465,3 +465,9 @@ Nagłówek raportów i kopii zapasowych jest zgodny z rzeczywiście załadowanym
 ## 0.3.86 - Zapis grupy scen RPG
 
 Nazwa wpisana w panelu MG pozostaje podczas odświeżania i jest odczytywana przed zapisem. Zmiana sceny wczytuje jej własną grupę. Nazwane grupy pozwalają odseparować alarm scen testowych od kampanii.
+
+## 0.3.87 - Połączenia scen RPG
+
+Panel MG **Połączenia scen RPG** odczytuje regiony Teleport Token (Foundry V12) aktualnej sceny lub jej nazwanej grupy. Pokazuje kierunki, połączenia powrotne, wyłączone zachowania, brak regionu docelowego i cele poza zakresem. Region lądowania bez zachowania nie jest wyjściem. Nie modyfikuje świata, nie przenosi tokenów i nie potwierdza przechodniości.
+
+API: [Foundry V12 TeleportTokenRegionBehaviorType](https://foundryvtt.com/api/v12/classes/foundry.data.foundry_data_regionBehaviors.TeleportTokenRegionBehaviorType.html).

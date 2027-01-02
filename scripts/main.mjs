@@ -13,6 +13,7 @@ import { closedDoorBlocks, crossesSegment, passableClosedDoor, ordinaryDoorGeome
 import { collectZones } from './zones.mjs';
 import { assessRisk, threatValue } from './risk.mjs';
 import { decisionReport as buildDecisionReport } from './diagnostics.mjs';
+import {buildSceneLinks} from './scene-links.mjs';
 import {buildSceneReadiness} from './scene-readiness.mjs';
 import {buildMemoryBackup} from './memory-backup.mjs';
 import {MODULE_VERSION} from './version.mjs';
@@ -24,7 +25,7 @@ import { appendPattern, emptyPatterns, emptyInterpretations, reviewHypothesis, v
 import { limitBehavior, defaultDomains, normalizeDomains, domainCapabilities, appendExperience } from './development.mjs';
 import { emptyMemory, observeMemory, memoryView, forgetLastPositions, setHostility, checkMemory, updateRoomMemory, updateInspectionMemory, cameraSweep, nextCamera, aresBehavior, alertLevel, setNoise, mergedAlertLevel, localBroadcastLevel, nextSharedAlert, networkBehavior } from './memory.mjs';
 import { collectRoutes, collectRegionPatrolRoutes, regionPatrolRoute, routeName, patrolWeight, regularRoutes, planPatrol, planRegionPatrolWithPause, regionLookDistance, regionLookAfterMove, planAdaptivePatrol, advancePatrolHistory, autoAssignRoutes, planGuards, protectedPatrolIds } from './patrol.mjs';
-import { escape, syncNetworkName, panelMarkup, experienceMarkup, relationMarkup, characterRelationsMarkup, sceneReadinessMarkup, outcomesMarkup, pendingOutcomeOptionsMarkup, regionReviewOptions, activeTaskMarkup, patternJournalMarkup, proposalMarkup, knowledgeMarkup, domainProgressMarkup, patrolEditorMarkup, objectiveMarkup, objectiveEditorMarkup, protectedRoomsMarkup, protectedRoomsEditorMarkup, rollQueueMarkup, npcTaskEditorMarkup, npcTaskRosterMarkup, patrolJournalMarkup, signalLearningMarkup, alertMeterMarkup, metricsMarkup, detectedMarkup, tokenLabels, stateMarkup, visibilityMarkup, membersMarkup, planMarkup, riskMarkup, memoryMarkup, patrolMarkup } from './panel.mjs';
+import { escape, syncNetworkName, panelMarkup, experienceMarkup, relationMarkup, characterRelationsMarkup, sceneReadinessMarkup, sceneLinksMarkup, outcomesMarkup, pendingOutcomeOptionsMarkup, regionReviewOptions, activeTaskMarkup, patternJournalMarkup, proposalMarkup, knowledgeMarkup, domainProgressMarkup, patrolEditorMarkup, objectiveMarkup, objectiveEditorMarkup, protectedRoomsMarkup, protectedRoomsEditorMarkup, rollQueueMarkup, npcTaskEditorMarkup, npcTaskRosterMarkup, patrolJournalMarkup, signalLearningMarkup, alertMeterMarkup, metricsMarkup, detectedMarkup, tokenLabels, stateMarkup, visibilityMarkup, membersMarkup, planMarkup, riskMarkup, memoryMarkup, patrolMarkup } from './panel.mjs';
 
 // Identyfikator modułu jest również przestrzenią nazw dla flag i ustawień Foundry.
 const ID = 'cpr-horde-controller';
@@ -249,6 +250,18 @@ function reviewRegions(){
     .map(r=>({id:r.id,name:r.name,generated:r.getFlag(ID,'generatedRegion')===true}));
 }
 // Przegląd konfiguracji MG: bez ruchu, widzenia celów i zmiany flag.
+// Only inspect the viewed scene or its explicitly named RPG group.
+function sceneLinks(){
+  gm();
+  const scene=canvas.scene,group=sceneGroup(scene);
+  if(!group||group.automatic)return buildSceneLinks([scene],scene.id);
+  const scenes=Array.from(game.scenes?.contents??game.scenes??[]).filter(s=>{
+    const name=s.getFlag?.(ID,'alertNetwork');
+    return typeof name==='string'&&'group:'+name.normalize('NFKC').trim().toLowerCase()===group.key;
+  });
+  if(!scenes.some(s=>s.id===scene.id))scenes.push(scene);
+  return buildSceneLinks(scenes,scene.id,group.name);
+}
 function sceneReadiness(){
   gm();
   const scene=canvas.scene,rawRegions=Array.from(scene.regions?.contents??scene.regions??[]);
@@ -1673,6 +1686,9 @@ function refresh() {
   const readiness=sceneReadiness();
   root.find('[data-readiness-count]').text(readiness.warnings?'Uwagi: '+readiness.warnings:'Brak uwag');
   root.find('[data-scene-readiness]').html(sceneReadinessMarkup(readiness));
+  const links=sceneLinks();
+  root.find('[data-scene-links-count]').text(links.linked+' przejść');
+  root.find('[data-scene-links]').html(sceneLinksMarkup(links));
   const view=memoryViewFor(state);
   root.find('[data-noise-status]').text(patrolPlacement?.kind==='noise'?'Kliknij pole dywersji na mapie (Esc anuluje).':view.noise?'Dywersja aktywna · '+Math.max(0,view.noise.until-view.tick)+' kroków do wygaśnięcia':'Brak aktywnej dywersji');
   root.find('[data-action="clear-noise"]').toggle(Boolean(view.noise));
@@ -2075,7 +2091,7 @@ Hooks.once('init', () => {
   });
 });
 Hooks.once('ready', () => {
-  if (game.user.isGM) game.modules.get(ID).api = { open, openPatrolEditor, openSceneObjectiveEditor, setSceneObjective, openProtectedRoomsEditor, setProtectedRooms, openNativeRollQueue, nativeQueueRoster, setRegionPatrolEnabled, setRegionLookEnabled, setRoleplayPause, setNpcTask, npcTasksSnapshot, openNpcTaskEditor, setPlaybackPace, openRegionEditor, previewMapRegions, createMapRegions, autoAssignPatrols, includePatrol, reportAggression, reportNoise, clearNoise, reviewGameSignal, forceActiveGameSignal, setAlertOverride, setDevelopmentStat, setInitialKnowledge, addExperience, recordRelation, recordCharacterRelation, characterRelationAssessment, recordPattern, resolveHypothesis, setAutoProposals, resolveObservationProposal, relationAssessment, resolveRelation, recordOutcome, skipOutcome, finishTask, setOutcomeTestMode, resolveOutcomeLesson, decisionReport, exportMemoryBackup, sceneReadiness, aresKnowledge, setAlertGroup, resetSceneAlert, resetAlertNetwork, broadcastAlertNetwork, mark, plan, apply, undo, initiative, autoTargets, visionState, doorJournalSnapshot, markZone, setThreat, observe, stepObservation, stepAres, configureCamera, resetMemory, clearLastPositions, markPatrolPoints, createPatrolPointAt, setPatrolWeight, setProfile, setPanelView, assignPatrol, clearPatrol };
+  if (game.user.isGM) game.modules.get(ID).api = { open, openPatrolEditor, openSceneObjectiveEditor, setSceneObjective, openProtectedRoomsEditor, setProtectedRooms, openNativeRollQueue, nativeQueueRoster, setRegionPatrolEnabled, setRegionLookEnabled, setRoleplayPause, setNpcTask, npcTasksSnapshot, openNpcTaskEditor, setPlaybackPace, openRegionEditor, previewMapRegions, createMapRegions, autoAssignPatrols, includePatrol, reportAggression, reportNoise, clearNoise, reviewGameSignal, forceActiveGameSignal, setAlertOverride, setDevelopmentStat, setInitialKnowledge, addExperience, recordRelation, recordCharacterRelation, characterRelationAssessment, recordPattern, resolveHypothesis, setAutoProposals, resolveObservationProposal, relationAssessment, resolveRelation, recordOutcome, skipOutcome, finishTask, setOutcomeTestMode, resolveOutcomeLesson, decisionReport, exportMemoryBackup, sceneReadiness, sceneLinks, aresKnowledge, setAlertGroup, resetSceneAlert, resetAlertNetwork, broadcastAlertNetwork, mark, plan, apply, undo, initiative, autoTargets, visionState, doorJournalSnapshot, markZone, setThreat, observe, stepObservation, stepAres, configureCamera, resetMemory, clearLastPositions, markPatrolPoints, createPatrolPointAt, setPatrolWeight, setProfile, setPanelView, assignPatrol, clearPatrol };
 });
 Hooks.on('getSceneControlButtons', controls => {
   if (!game.user.isGM) return;
@@ -2095,4 +2111,5 @@ Hooks.on('targetToken', () => { draft=null; refresh();queueObservation(); });
 for (const event of ['createWall','updateWall','deleteWall','updateActor','createAmbientLight','updateAmbientLight','deleteAmbientLight','updateScene','createTile','updateTile','deleteTile','createRegion','updateRegion','deleteRegion']) Hooks.on(event, () => { if(!busy) {draft=null;visionCache=null;refresh();queueObservation();} });
 
 // Gdy Foundry przeliczy oświetlenie, odśwież wynik bez ingerencji w źródła widzenia.
+for(const event of ['createRegionBehavior','updateRegionBehavior','deleteRegionBehavior'])Hooks.on(event,()=>{if(!busy&&canvas?.ready)refresh();});
 Hooks.on('lightingRefresh', () => { if (!busy) {visionCache=null;refresh();queueObservation();} });
